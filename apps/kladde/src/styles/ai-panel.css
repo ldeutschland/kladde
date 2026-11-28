@@ -652,3 +652,40 @@ button.chip {
       0 0 0 3px var(--ai-soft);
   }
 }
+.semanticstatus {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.semanticstatus .settingrow {
+  padding: 0;
+}
+.semanticstatus progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.semanticstatus small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.semanticstatus .syncbadge.failed,
+.semanticstatus .syncbadge.paused {
+  color: var(--star);
+}
+.semanticactions {
+  display: flex;
+  gap: 8px;
+}
+.semanticactions button {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.semanticmode {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.semanticmode .segmented.wide {
+  margin-bottom: 0;
+}

@@ -94,6 +94,7 @@ function settingsActionsFor(
     close: () => setModal(null),
     sync: () => setModal("sync"),
     ai: workspace.setupAi,
+    semantic: () => setModal("semantic"),
     transfer: () => setModal("transfer"),
     clipper: () => setModal("clipper"),
     privacy: () => setModal("privacy"),

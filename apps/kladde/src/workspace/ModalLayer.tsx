@@ -5,6 +5,7 @@ import type { Ask } from "../ui/dialog";
 import { Panel } from "../ui/dialog";
 import type { NoteBlock } from "../capture/Recorder";
 import { SyncPanel } from "../sync/SyncPanel";
+import { SemanticSettings } from "../search/SemanticSettings";
 import {
   Capture,
   HistoryPanel,
@@ -162,6 +163,12 @@ function ToolModal({
         </Suspense>
       </Panel>
     );
+  if (modal === "semantic")
+    return (
+      <Panel title={t("semanticSearch")} t={t} close={actions.close}>
+        <SemanticSettings book={book} ask={ask} t={t} />
+      </Panel>
+    );
   if (modal === "sync")
     return (
       <Panel title={t("sync")} t={t} close={actions.close}>
@@ -217,6 +224,7 @@ export function ModalLayer({
     modal === "licenses" ||
     modal === "support" ||
     modal === "sync" ||
+    modal === "semantic" ||
     modal === "transfer"
   )
     return <ToolModal key={modal} state={state} actions={actions} />;

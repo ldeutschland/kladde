@@ -8,6 +8,7 @@ export type ModelState =
 
 export interface LocalModelInfo {
   id: string;
+  kind: "chat" | "search";
   bytes: number;
   state: ModelState;
   received: number;
@@ -25,6 +26,7 @@ const MODEL_EVENT = "local-model";
 const MODEL_NAMES: Record<string, string> = {
   "gemma-4-e2b": "Gemma 4 E2B",
   "gemma-4-e4b": "Gemma 4 E4B",
+  "embeddinggemma-2-270m": "EmbeddingGemma 2",
 };
 const PROGRESS_STATES = new Set<string>(["downloading", "verifying"]);
 

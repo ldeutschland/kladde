@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import type { Policy } from "../ai/assistant";
 import { localFailure, type LocalStatus } from "../ai/localModel";
 import {
@@ -17,17 +17,18 @@ const PERCENT = 100;
 const MODEL_TRAITS: Record<string, Word> = {
   "gemma-4-e2b": "modelFast",
   "gemma-4-e4b": "modelThorough",
+  "embeddinggemma-2-270m": "modelSearch",
 };
 const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
-interface ModelActions {
+export interface ModelActions {
   t: T;
   ask: Ask;
   refresh: () => Promise<void>;
   fail: (reason: string) => void;
 }
 
-function gigabytes(bytes: number) {
+export function gigabytes(bytes: number) {
   return sizes.format(bytes / BYTES_PER_GIGABYTE) + " GB";
 }
 
@@ -43,7 +44,7 @@ async function act(actions: ModelActions, work: () => Promise<unknown>) {
   await actions.refresh();
 }
 
-function download(model: LocalModelInfo, t: T) {
+export function startDownload(model: LocalModelInfo, t: T) {
   const title = t("modelDownloadTitle").replace("{name}", modelName(model.id));
 
   return downloadModel(model.id, title);
@@ -82,7 +83,7 @@ function Progress({
   );
 }
 
-function ModelAction({
+export function ModelAction({
   model,
   actions,
 }: {
@@ -101,7 +102,7 @@ function ModelAction({
     );
 
   return (
-    <button onClick={() => void act(actions, () => download(model, t))}>
+    <button onClick={() => void act(actions, () => startDownload(model, t))}>
       {t(model.state === "partial" ? "modelResume" : "modelDownload")}
     </button>
   );
@@ -177,8 +178,12 @@ export function LocalModels({
 }) {
   const { models, loaded, failure, setFailure, refresh } = useLocalModels();
   const actions = { t, ask, refresh, fail: setFailure };
+  const chat = useMemo(
+    () => models.filter((model) => model.kind !== "search"),
+    [models],
+  );
 
-  useReadyModel(models, loaded, policy.model, choose);
+  useReadyModel(chat, loaded, policy.model, choose);
 
   return (
     <div className="localmodels">
@@ -186,7 +191,7 @@ export function LocalModels({
       {local && !local.available && (
         <p role="status">{localFailure(local.reason, t)}</p>
       )}
-      {models.map((model) => (
+      {chat.map((model) => (
         <ModelRow
           key={model.id}
           model={model}

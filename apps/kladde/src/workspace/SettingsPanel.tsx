@@ -20,6 +20,7 @@ import type { Ask } from "../ui/dialog";
 import { Panel } from "../ui/dialog";
 import { Select } from "../ui/Select";
 import { syncLabel, type SyncStatus } from "../sync/sync";
+import { SemanticEntry } from "../search/SemanticSettings";
 import { DestinationSettings, Templates } from "./lazyParts";
 
 const THEMES = [
@@ -33,6 +34,7 @@ export interface SettingsActions {
   close: () => void;
   sync: () => void;
   ai: () => void;
+  semantic: () => void;
   transfer: () => void;
   clipper: () => void;
   privacy: () => void;
@@ -116,6 +118,7 @@ function WorkspaceSettings({
         {t("ai")}
         <ChevronRight className="trail" />
       </button>
+      <SemanticEntry book={book} t={t} open={actions.semantic} />
       <button onClick={actions.transfer}>
         <ArrowLeftRight />
         {t("transfer")}

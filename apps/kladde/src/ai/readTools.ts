@@ -2,8 +2,11 @@ import type { Entry, Page } from "../notebook/notebook";
 import { command } from "../platform/native";
 import {
   readPassage,
+  fusedHits,
+  hitKey,
   searchContent,
   searchTerms,
+  semanticContent,
   type SearchHit,
 } from "../search/search";
 import { blocks } from "../notebook/content";
@@ -140,11 +143,13 @@ async function shownSnippet(
   request: ToolRequest,
   hit: SearchHit,
   page: Page,
+  onlySimilar: boolean,
 ) {
   if (hit.file) return hit.snippet;
   const entry = await run.book.load(page.id);
 
   if (!linksHidden(entry, request)) return hit.snippet;
+  if (onlySimilar) return null;
   const visible = folded(
     page.title + "\n" + markdownForAi(entry, request.excluded),
   );
@@ -160,12 +165,13 @@ async function search(run: AgentRun, request: ToolRequest) {
   if (!query) throw Error("Enter search terms");
   await run.book.flush();
   const scope = args.database || args.parent;
-  const result = await searchContent(
-    run.book.id,
-    query,
-    scope ? textArg(scope, ID_LENGTH) : undefined,
-  );
-  const hits = [...result.hits];
+  const parent = scope ? textArg(scope, ID_LENGTH) : undefined;
+  const [result, similar] = await Promise.all([
+    searchContent(run.book.id, query, parent),
+    semanticContent(run.book.id, query, parent),
+  ]);
+  const exact = new Set(result.hits.map(hitKey));
+  const hits = fusedHits([result.hits, similar]);
 
   hits.push(...titleHits(visible, new Set(hits.map((hit) => hit.doc)), query));
   const matches = [];
@@ -174,7 +180,8 @@ async function search(run: AgentRun, request: ToolRequest) {
     const page = pages.get(hit.doc);
 
     if (!page || hiddenFromSearch(run, request, page)) continue;
-    const snippet = await shownSnippet(run, request, hit, page);
+    const onlySimilar = !exact.has(hitKey(hit));
+    const snippet = await shownSnippet(run, request, hit, page, onlySimilar);
 
     if (snippet === null) continue;
     run.shared.add(page.id);
