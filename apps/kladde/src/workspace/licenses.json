@@ -7569,6 +7569,15 @@
      "texts": [
       67
      ]
+    },
+    {
+     "name": "EmbeddingGemma 2",
+     "version": "",
+     "license": "Apache-2.0",
+     "url": "https://huggingface.co/google/embeddinggemma-2",
+     "texts": [
+      67
+     ]
     }
    ]
   }

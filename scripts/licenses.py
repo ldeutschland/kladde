@@ -39,6 +39,7 @@ LITERT_URL = "https://github.com/google-ai-edge/LiteRT-LM"
 MODELS = (
     ("Gemma 4 E2B", "https://huggingface.co/google/gemma-4-E2B-it"),
     ("Gemma 4 E4B", "https://huggingface.co/google/gemma-4-E4B-it"),
+    ("EmbeddingGemma 2", "https://huggingface.co/google/embeddinggemma-2"),
 )
 HTTPS = "https://"
 GITHUB = "https://github.com/"
