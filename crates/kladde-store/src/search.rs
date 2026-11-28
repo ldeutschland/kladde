@@ -54,6 +54,7 @@ const EXCERPT_WINDOW: u32 = 240;
 
 pub(super) fn index_words(db: &Connection, id: &str) -> Result<(), Error> {
     db.execute("DELETE FROM words WHERE id=?1", [id])?;
+    db.execute("UPDATE embedded SET stale=1 WHERE doc=?1 AND file=''", [id])?;
     let listed: Option<(String, String, String)> = db
         .query_row(
             "SELECT space,title,body FROM notes WHERE id=?1 AND archived=0 AND kind!='index'",
@@ -559,6 +560,10 @@ impl Store {
             tx.execute(
                 "UPDATE file_words SET body=?1 WHERE rowid=?2",
                 params![text, row],
+            )?;
+            tx.execute(
+                "UPDATE embedded SET stale=1 WHERE doc=?1 AND file=?2",
+                params![job.doc.to_string(), job.file.to_string()],
             )?;
         }
 

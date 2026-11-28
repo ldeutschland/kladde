@@ -11,6 +11,7 @@ mod opening;
 mod outbox;
 mod part_hashes;
 mod parts;
+mod passages;
 mod private_state;
 mod readable;
 mod search;
@@ -24,6 +25,7 @@ pub use history::Version;
 pub use merge::{Incoming, wire_form};
 pub use part_hashes::{Hash, Listing};
 pub use parts::MAX_FILE_PARTS;
+pub use passages::{EmbeddedPassage, PassageProgress, PassageSource, PassageVector};
 pub use search::{Attachment, AttachmentJob, ExtractedText, Passage, SearchHit};
 pub use shared_versions::{SharedVersion, Shares};
 
