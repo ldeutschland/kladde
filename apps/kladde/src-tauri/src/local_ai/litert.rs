@@ -26,12 +26,12 @@ unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
-type Status = c_int;
-type Handle = *mut c_void;
-type Delete = unsafe extern "C" fn(Handle);
+pub(super) type Status = c_int;
+pub(super) type Handle = *mut c_void;
+pub(super) type Delete = unsafe extern "C" fn(Handle);
 type ChunkCallback = unsafe extern "C" fn(*mut c_void, *const c_void);
 
-struct Api {
+pub(super) struct Api {
     last_error: unsafe extern "C" fn() -> *const c_char,
     settings_create: unsafe extern "C" fn(
         *const c_char,
@@ -85,7 +85,7 @@ struct Api {
 unsafe impl Send for Api {}
 unsafe impl Sync for Api {}
 
-fn symbol<T: Copy>(library: Handle, name: &str) -> Result<T, String> {
+pub(super) fn symbol<T: Copy>(library: Handle, name: &str) -> Result<T, String> {
     let name = CString::new(name).map_err(|_| LOAD_FAILED)?;
     let address = unsafe { dlsym(library, name.as_ptr()) };
 
@@ -141,24 +141,38 @@ impl Api {
     }
 }
 
+struct Library(Handle);
+
+unsafe impl Send for Library {}
+unsafe impl Sync for Library {}
+
+static LIBRARY: OnceLock<Result<Library, String>> = OnceLock::new();
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 
-fn api(library: &Path) -> Result<&'static Api, String> {
-    API.get_or_init(|| {
-        let path = c_text(library.to_str().ok_or(LOAD_FAILED)?)?;
-        let handle = unsafe { dlopen(path.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
+pub(super) fn library(path: &Path) -> Result<Handle, String> {
+    LIBRARY
+        .get_or_init(|| {
+            let path = c_text(path.to_str().ok_or(LOAD_FAILED)?)?;
+            let handle = unsafe { dlopen(path.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
 
-        if handle.is_null() {
-            return Err(LOAD_FAILED.into());
-        }
+            if handle.is_null() {
+                return Err(LOAD_FAILED.into());
+            }
 
-        Api::load(handle)
-    })
-    .as_ref()
-    .map_err(Clone::clone)
+            Ok(Library(handle))
+        })
+        .as_ref()
+        .map(|library| library.0)
+        .map_err(Clone::clone)
 }
 
-fn c_text(text: &str) -> Result<CString, String> {
+pub(super) fn api(path: &Path) -> Result<&'static Api, String> {
+    API.get_or_init(|| Api::load(library(path)?))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+pub(super) fn c_text(text: &str) -> Result<CString, String> {
     CString::new(text).map_err(|_| "Invalid text".into())
 }
 
@@ -172,7 +186,7 @@ fn clean(text: *const c_char) -> Option<String> {
     Some(raw.into_owned())
 }
 
-fn checked(api: &Api, status: Status) -> Result<(), String> {
+pub(super) fn checked(api: &Api, status: Status) -> Result<(), String> {
     if status == STATUS_OK {
         return Ok(());
     }
@@ -187,8 +201,8 @@ fn checked(api: &Api, status: Status) -> Result<(), String> {
     Err(format!("{} ({status})", message.trim()))
 }
 
-struct Owned {
-    raw: Handle,
+pub(super) struct Owned {
+    pub(super) raw: Handle,
     delete: Delete,
 }
 
@@ -200,7 +214,7 @@ impl Drop for Owned {
     }
 }
 
-fn created(
+pub(super) fn created(
     api: &Api,
     delete: Delete,
     make: impl FnOnce(*mut Handle) -> Status,

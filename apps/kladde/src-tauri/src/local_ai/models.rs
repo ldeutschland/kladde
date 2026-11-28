@@ -73,6 +73,31 @@ pub const MODELS: [LocalModel; 2] = [
     },
 ];
 
+pub const SEARCH_MODEL: LocalModel = LocalModel {
+    id: "embeddinggemma-2-270m",
+    file: "embeddinggemma-2-text-270m.litertlm",
+    url: "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m.litertlm",
+    sha256: "2d079ee2f6f066b1f368e8d7c819f55214eaef1d0513b312321901f30ab286fb",
+    bytes: 164_626_432,
+    memory: GIB,
+};
+
+fn listed() -> impl Iterator<Item = &'static LocalModel> {
+    MODELS.iter().chain(std::iter::once(&SEARCH_MODEL))
+}
+
+fn downloadable(id: &str) -> Result<&'static LocalModel, String> {
+    listed().find(|model| model.id == id).ok_or(UNKNOWN.into())
+}
+
+pub fn search_supported() -> bool {
+    super::SUPPORTED && fits_device(&SEARCH_MODEL)
+}
+
+fn is_search(model: &LocalModel) -> bool {
+    model.id == SEARCH_MODEL.id
+}
+
 pub fn model(id: &str) -> Result<&'static LocalModel, String> {
     MODELS
         .iter()
@@ -222,6 +247,7 @@ impl Downloads {
 #[derive(Serialize)]
 pub struct ModelInfo {
     id: &'static str,
+    kind: &'static str,
     bytes: u64,
     state: &'static str,
     received: u64,
@@ -245,6 +271,7 @@ fn info(app: &AppHandle, downloads: &Downloads, model: &'static LocalModel) -> M
 
     ModelInfo {
         id: model.id,
+        kind: if is_search(model) { "search" } else { "chat" },
         bytes: model.bytes,
         state,
         received,
@@ -497,6 +524,10 @@ async fn download(
     app.state::<Downloads>().finish(model.id);
     work.finish(result.is_ok());
 
+    if result.is_ok() && is_search(model) {
+        super::semantic::wake();
+    }
+
     match result {
         Ok(()) => emit(&app, model, "ready", model.bytes, ""),
         Err(reason) => emit(&app, model, "failed", 0, &reason),
@@ -505,8 +536,7 @@ async fn download(
 
 #[tauri::command]
 pub fn local_models(app: AppHandle, downloads: State<Downloads>) -> Vec<ModelInfo> {
-    MODELS
-        .iter()
+    listed()
         .map(|model| info(&app, &downloads, model))
         .collect()
 }
@@ -559,7 +589,7 @@ pub fn local_model_download(
     id: String,
     title: String,
 ) -> Result<(), String> {
-    let model = model(&id)?;
+    let model = downloadable(&id)?;
     let title = download_title(&title)?;
 
     if !super::SUPPORTED || !fits_device(model) {
@@ -580,7 +610,7 @@ pub fn local_model_download(
 
 #[tauri::command]
 pub fn local_model_cancel(downloads: State<Downloads>, id: String) -> Result<(), String> {
-    downloads.cancel(model(&id)?.id);
+    downloads.cancel(downloadable(&id)?.id);
 
     Ok(())
 }
@@ -591,11 +621,15 @@ pub fn local_model_delete(
     downloads: State<Downloads>,
     id: String,
 ) -> Result<(), String> {
-    let model = model(&id)?;
+    let model = downloadable(&id)?;
     let folder = folder(&app)?;
 
     downloads.cancel(model.id);
     super::release_model(model.id);
+
+    if is_search(model) {
+        super::semantic::forget(&app)?;
+    }
 
     for path in [folder.join(model.file), partial(&folder, model)] {
         if path.exists() {

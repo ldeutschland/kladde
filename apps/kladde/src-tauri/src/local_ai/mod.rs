@@ -1,6 +1,8 @@
 mod agent;
+mod embedding;
 mod litert;
 pub mod models;
+pub mod semantic;
 
 use crate::{ai::policy, notebook::vault::Vault};
 

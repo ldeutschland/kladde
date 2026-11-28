@@ -73,6 +73,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(all(target_os = "macos", feature = "browser-extension"))]
     capture::browser_extension_setup::refresh();
     tauri::async_runtime::spawn(attachments::search_index::index_files(app.handle().clone()));
+    tauri::async_runtime::spawn(local_ai::semantic::index(app.handle().clone()));
     platform::app_lifecycle::start(app.handle().clone());
     capture::audio_notes::start(app.handle().clone());
 
@@ -101,6 +102,11 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::pages::save,
         notebook::pages::search,
         attachments::search_index::search_content,
+        local_ai::semantic::search::semantic_search,
+        local_ai::semantic::controls::semantic_status,
+        local_ai::semantic::controls::semantic_set,
+        local_ai::semantic::controls::semantic_pause,
+        local_ai::semantic::controls::semantic_rebuild,
         attachments::attachment_text::list_attachments,
         attachments::attachment_text::read_attachment,
         attachments::previews::preview_attachment,

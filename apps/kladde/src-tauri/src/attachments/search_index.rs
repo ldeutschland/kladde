@@ -17,6 +17,7 @@ static WORK: Notify = Notify::const_new();
 
 pub fn wake() {
     WORK.notify_one();
+    crate::local_ai::semantic::wake();
 }
 
 const MEDIA_SUFFIXES: [&str; 14] = [
