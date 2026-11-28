@@ -39,6 +39,7 @@ place_mac_library() {
   else
     cp "$fat" "$placed.tmp"
   fi
+  chmod 755 "$placed.tmp"
   mv "$placed.tmp" "$placed"
 }
 
