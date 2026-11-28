@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { Select } from "../ui/Select";
+import { SwitchItem } from "../ui/SwitchItem";
 import { memoryAuto, setMemoryAuto } from "../ai/aiPages";
 import { onDevice, providerOf, type Policy } from "../ai/assistant";
 import { localOffered, type LocalStatus } from "../ai/localModel";
@@ -32,23 +33,6 @@ function validBudget(budget: number) {
 
 function validSteps(steps: number) {
   return Number.isInteger(steps) && steps >= 1 && steps <= STEPS_MAX;
-}
-
-function SwitchItem({
-  label,
-  pressed,
-  toggle,
-}: {
-  label: string;
-  pressed: boolean;
-  toggle: () => void;
-}) {
-  return (
-    <button className="switchitem" aria-pressed={pressed} onClick={toggle}>
-      {label}
-      <span className="switch" />
-    </button>
-  );
 }
 
 function KeyForm({ settings, t }: Omit<SectionProps, "policy">) {
