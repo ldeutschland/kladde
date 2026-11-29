@@ -473,6 +473,15 @@ const copy = {
   searchWords: ["Wörtern", "Words"],
   searchMeaning: ["Bedeutung", "Meaning"],
   searchBoth: ["Beidem", "Both"],
+  searchWordsShort: ["Wörter", "Words"],
+  searchWordsHint: [
+    "Findet Seiten mit den eingegebenen Wörtern",
+    "Finds pages with the words you type",
+  ],
+  searchMeaningHint: [
+    "Findet Seiten mit ähnlicher Bedeutung",
+    "Finds pages with a similar meaning",
+  ],
   similarMatch: ["ähnliche Bedeutung", "similar meaning"],
   modelDownload: ["Laden", "Download"],
   modelResume: ["Fortsetzen", "Resume"],

@@ -8,6 +8,7 @@ export const SEARCH_MODEL_ID = "embeddinggemma-2-270m";
 export const SEARCH_MODES = ["words", "meaning", "both"] as const;
 
 export type SearchMode = (typeof SEARCH_MODES)[number];
+export type SearchPart = Exclude<SearchMode, "both">;
 export type SemanticPhase =
   | "unsupported"
   | "off"
@@ -58,6 +59,16 @@ function knownMode(value: unknown): value is SearchMode {
 
 export function modeWord(mode: SearchMode) {
   return MODE_WORDS[mode];
+}
+
+export function searchesBy(mode: SearchMode, part: SearchPart) {
+  return mode === "both" || mode === part;
+}
+
+export function toggledMode(mode: SearchMode, part: SearchPart): SearchMode {
+  if (mode === "both") return part === "words" ? "meaning" : "words";
+
+  return mode === part ? mode : "both";
 }
 
 export function defaultSearchMode(book: Notebook): SearchMode {

@@ -1,4 +1,11 @@
-import { FilePlus, Search, Settings, Sparkles, Table2 } from "lucide-react";
+import {
+  FilePlus,
+  Search,
+  Settings,
+  Sparkles,
+  Table2,
+  Type,
+} from "lucide-react";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Reveal } from "../search/reveal";
@@ -10,15 +17,29 @@ import { FileResult } from "../search/FileResult";
 import { hitKey, searchTerms, type SearchHit } from "../search/search";
 import {
   meaningAvailable,
-  modeWord,
-  SEARCH_MODES,
+  searchesBy,
   semanticLabel,
+  toggledMode,
 } from "../search/semantic";
 import { wantsNewTab } from "./PageButton";
 import { resultKey, type Search as SearchState } from "./useSearch";
 
 const RECENT_COUNT = 8;
 const QUERY_LENGTH = 256;
+const SEARCH_PARTS = [
+  {
+    part: "words",
+    Icon: Type,
+    word: "searchWordsShort",
+    hint: "searchWordsHint",
+  },
+  {
+    part: "meaning",
+    Icon: Sparkles,
+    word: "searchMeaning",
+    hint: "searchMeaningHint",
+  },
+] as const;
 
 interface Found {
   page: Page;
@@ -120,7 +141,10 @@ function SearchResult({
           <span>
             <Highlight text={page.title || t("untitled")} query={lowerQuery} />
             {marked && found.similar && (
-              <em className="similartag">{t("similarMatch")}</em>
+              <em className="similartag">
+                <Sparkles />
+                {t("similarMatch")}
+              </em>
             )}
           </span>
           {!files.length && snippet && (
@@ -231,20 +255,21 @@ function SearchModes({ search, t }: { search: SearchState; t: T }) {
   if (!meaningAvailable(search.semantic)) return null;
 
   return (
-    <div className="searchmodes">
-      <span>{t("searchMode")}</span>
-      <div className="segmented" role="radiogroup" aria-label={t("searchMode")}>
-        {SEARCH_MODES.map((mode) => (
-          <button
-            key={mode}
-            role="radio"
-            aria-checked={search.mode === mode}
-            onClick={() => search.setMode(mode)}
-          >
-            {t(modeWord(mode))}
-          </button>
-        ))}
-      </div>
+    <div className="searchmodes" role="group" aria-label={t("searchMode")}>
+      {SEARCH_PARTS.map(({ part, Icon, word, hint }) => (
+        <button
+          key={part}
+          role="switch"
+          aria-checked={searchesBy(search.mode, part)}
+          aria-disabled={search.mode === part || undefined}
+          title={t(hint)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => search.setMode(toggledMode(search.mode, part))}
+        >
+          <Icon />
+          {t(word)}
+        </button>
+      ))}
     </div>
   );
 }
@@ -303,18 +328,20 @@ export function SearchPalette({
       className="palette"
     >
       <div className="palettebody" onKeyDown={listKeys}>
-        <label className="searchbox">
-          <Search />
-          <input
-            autoFocus
-            aria-label={t("search")}
-            placeholder={t(mobile ? "search" : "searchContents")}
-            maxLength={QUERY_LENGTH}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-        <SearchModes search={search} t={t} />
+        <div className="searchrow">
+          <label className="searchbox">
+            <Search />
+            <input
+              autoFocus
+              aria-label={t("search")}
+              placeholder={t(mobile ? "search" : "searchContents")}
+              maxLength={QUERY_LENGTH}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <SearchModes search={search} t={t} />
+        </div>
         <div className="results">
           {found.length > 0 && <h4>{searching ? t("pages") : t("recent")}</h4>}
           {found.map((item) => (

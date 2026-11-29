@@ -106,6 +106,26 @@ body:has(.phone) .searchbox input {
   font-size: 17px;
   text-overflow: ellipsis;
 }
+body:has(.phone) .searchrow {
+  flex-wrap: wrap;
+}
+body:has(.phone) .searchrow .searchbox {
+  flex-basis: 100%;
+}
+body:has(.phone) .searchmodes {
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+body:has(.phone) .searchmodes > button {
+  height: 34px;
+  padding: 0 14px 0 11px;
+  border-radius: 17px;
+  font-size: 15px;
+}
+body:has(.phone) .searchmodes > button svg.lucide {
+  width: 16px;
+  height: 16px;
+}
 body:has(.phone) .searchhit > span {
   overflow: hidden;
   text-overflow: ellipsis;
