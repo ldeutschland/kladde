@@ -192,6 +192,10 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 pub fn run() {
     attachments::text_and_previews::restrict_image_types();
     with_shared_state(with_plugins(tauri::Builder::default()))
+        .register_asynchronous_uri_scheme_protocol(
+            attachments::media_stream::SCHEME,
+            attachments::media_stream::serve,
+        )
         .setup(start_background_work)
         .invoke_handler(commands())
         .run(tauri::generate_context!())

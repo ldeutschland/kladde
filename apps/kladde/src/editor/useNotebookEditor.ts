@@ -6,7 +6,7 @@ import type { BlockNoteEditor } from "@blocknote/core";
 import { syntaxHighlighter } from "@blocknote/code-block";
 import type { Entry, Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
-import { localFile, saveFile } from "../files/attachments";
+import { localFile, saveFile, streamedFile } from "../files/attachments";
 import { isValidLink } from "../notebook/links";
 import { schema } from "./schema";
 import { usePageLinkMigration } from "./usePageLinkMigration";
@@ -80,7 +80,8 @@ export function useNotebookEditor(options: EditorOptions) {
         const cached = files.get(url);
 
         if (cached) return cached;
-        const local = await localFile(book, entry, url);
+        const local =
+          streamedFile(book, entry, url) || (await localFile(book, entry, url));
 
         if (local) files.set(url, local);
 

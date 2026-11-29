@@ -3,6 +3,7 @@ pub mod downloads_folder;
 pub mod encrypted_files;
 pub mod file_reading;
 pub mod ipc_file_data;
+pub mod media_stream;
 pub mod pdf_editing;
 pub mod previews;
 pub mod relay_blobs;
