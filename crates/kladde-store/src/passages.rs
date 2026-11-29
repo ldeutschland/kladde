@@ -30,9 +30,11 @@ const VECTORS: &str = "SELECT p.rowid,p.doc||'/'||p.file,p.vector FROM passages 
      AND (?3 IS NULL OR n.parent=?3)
      AND (p.file='' OR EXISTS(SELECT 1 FROM page_files f WHERE f.doc=p.doc AND f.file=p.file AND f.status IN ('ready','partial')))";
 
-const FOUND: &str = "SELECT p.doc,NULLIF(p.file,''),COALESCE(f.name,''),CASE WHEN p.file='' THEN 0 ELSE p.start END,p.text,
+const FOUND: &str = "SELECT p.doc,NULLIF(p.file,''),COALESCE(f.name,''),CASE WHEN p.file='' THEN 0 ELSE p.start END,
+     CASE WHEN e.stale=0 THEN p.text ELSE '' END,
      COALESCE(length(substr(w.body,1,p.start))-length(replace(substr(w.body,1,p.start),char(12),'')),0)
-     FROM passages p LEFT JOIN page_files f ON f.doc=p.doc AND f.file=p.file
+     FROM passages p JOIN embedded e ON e.doc=p.doc AND e.file=p.file
+     LEFT JOIN page_files f ON f.doc=p.doc AND f.file=p.file
      LEFT JOIN file_words w ON w.rowid=f.rowid WHERE p.rowid=?1";
 
 const PAGE_NOW: &str = "SELECT title,body FROM notes WHERE id=?1";
