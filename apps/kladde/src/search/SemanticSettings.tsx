@@ -32,6 +32,7 @@ import {
 
 const counts = new Intl.NumberFormat();
 const DOWNLOADABLE = new Set(["missing", "partial"]);
+const isSearchModel = (id: string) => id === SEARCH_MODEL_ID;
 
 interface Controls {
   book: Notebook;
@@ -212,8 +213,7 @@ export function SemanticSettings({
   t: T;
 }) {
   const semantic = useSemanticStatus(book.id);
-  const models = useLocalModels();
-  const [failure, setFailure] = useState("");
+  const models = useLocalModels(isSearchModel);
   const { status } = semantic;
 
   if (!status) return null;
@@ -224,9 +224,9 @@ export function SemanticSettings({
     await Promise.all([semantic.refresh(), models.refresh()]);
   };
   const model = models.models.find((entry) => entry.id === SEARCH_MODEL_ID);
-  const controls = { book, status, model, ask, t, fail: setFailure, refresh };
-  const actions = { t, ask, refresh, fail: setFailure };
-  const shown = failure || models.failure;
+  const fail = models.setFailure;
+  const controls = { book, status, model, ask, t, fail, refresh };
+  const actions = { t, ask, refresh, fail };
 
   return (
     <div className="aisettings semanticsettings">
@@ -237,7 +237,7 @@ export function SemanticSettings({
       />
       <p className="settinghint">{t("semanticHint")}</p>
       {status.enabled && <EnabledParts controls={controls} actions={actions} />}
-      {shown && <p role="alert">{localFailure(shown, t)}</p>}
+      {models.failure && <p role="alert">{localFailure(models.failure, t)}</p>}
     </div>
   );
 }

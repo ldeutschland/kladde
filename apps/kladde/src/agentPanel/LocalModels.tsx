@@ -11,6 +11,7 @@ import {
 } from "../ai/localModels";
 import type { Ask } from "../ui/dialog";
 import type { T, Word } from "../locale/locale";
+import { SEARCH_MODEL_ID } from "../search/semantic";
 
 const BYTES_PER_GIGABYTE = 1e9;
 const PERCENT = 100;
@@ -20,6 +21,7 @@ const MODEL_TRAITS: Record<string, Word> = {
   "embeddinggemma-2-270m": "modelSearch",
 };
 const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const isChatModel = (id: string) => id !== SEARCH_MODEL_ID;
 
 export interface ModelActions {
   t: T;
@@ -176,7 +178,8 @@ export function LocalModels({
   ask: Ask;
   t: T;
 }) {
-  const { models, loaded, failure, setFailure, refresh } = useLocalModels();
+  const { models, loaded, failure, setFailure, refresh } =
+    useLocalModels(isChatModel);
   const actions = { t, ask, refresh, fail: setFailure };
   const chat = useMemo(
     () => models.filter((model) => model.kind !== "search"),

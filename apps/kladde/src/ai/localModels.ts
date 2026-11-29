@@ -67,7 +67,7 @@ function progressed(models: LocalModelInfo[], event: ModelEvent) {
   );
 }
 
-export function useLocalModels() {
+export function useLocalModels(shows: (id: string) => boolean) {
   const [models, setModels] = useState<LocalModelInfo[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState("");
@@ -83,7 +83,11 @@ export function useLocalModels() {
     if (!isTauri()) return;
     const attached = listen<ModelEvent>(MODEL_EVENT, ({ payload }) => {
       if (!live) return;
-      if (payload.state === "failed")
+      if (
+        payload.state === "failed" &&
+        typeof payload.id === "string" &&
+        shows(payload.id)
+      )
         setFailure(typeof payload.reason === "string" ? payload.reason : "");
       if (payload.state === "failed" || payload.state === "ready")
         void refresh();
@@ -94,7 +98,7 @@ export function useLocalModels() {
       live = false;
       void attached.then((stop) => stop());
     };
-  }, [refresh]);
+  }, [refresh, shows]);
 
   return { models, loaded, failure, setFailure, refresh };
 }
