@@ -14,7 +14,8 @@ use kladde_crypto as c;
 use kladde_protocol::{
     Certificate,
     account::{
-        ChainHead, Closing, ClosingProof, DeviceClosing, SpaceClosings, SpaceHeads, closing_message,
+        ChainHead, Closing, ClosingProof, DeviceClosing, MAX_CLOSING_HEADS, SpaceClosings,
+        SpaceHeads, closing_message,
     },
     decode, decode_attachment, encode,
 };
@@ -143,6 +144,16 @@ pub async fn closings(
     Ok(Json(space_lists(&mut conn, space).await?))
 }
 
+fn check_heads(heads: &[u8]) -> Result<()> {
+    let listed = decode_attachment::<Vec<ChainHead>>(heads)?;
+
+    if listed.len() > MAX_CLOSING_HEADS || !listed.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(bad());
+    }
+
+    Ok(())
+}
+
 pub async fn share_closing(
     State(relay): State<App>,
     headers: HeaderMap,
@@ -152,6 +163,7 @@ pub async fn share_closing(
     let (account, device) = request_owner(&relay, &headers).await?;
 
     require_member(&relay, account, space).await?;
+    check_heads(&input.heads)?;
     let message = closing_message(account, space, &c::digest(&input.heads))?;
 
     device_signed(&relay, account, device, &message, &input.proof).await?;
@@ -184,7 +196,7 @@ async fn close_space(
         return Err(Fault(StatusCode::PRECONDITION_FAILED));
     }
 
-    decode_attachment::<Vec<ChainHead>>(&closing.heads)?;
+    check_heads(&closing.heads)?;
     let message = closing_message(account, closing.space, &c::digest(&closing.heads))?;
 
     verify_signature(identity, &message, &closing.proof)?;
@@ -221,4 +233,50 @@ pub(crate) async fn close_spaces(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn head(counter: u64) -> ChainHead {
+        (Uuid::nil(), Uuid::nil(), counter, [0; 32])
+    }
+
+    fn listed(heads: &[ChainHead]) -> Vec<u8> {
+        encode(&heads).unwrap()
+    }
+
+    fn numbered(count: usize) -> Vec<u8> {
+        listed(&(1..).take(count).map(head).collect::<Vec<_>>())
+    }
+
+    fn refused(heads: &[u8]) -> bool {
+        check_heads(heads).is_err_and(|fault| fault.0 == StatusCode::BAD_REQUEST)
+    }
+
+    #[test]
+    fn a_closing_list_names_each_head_once_and_in_order() {
+        assert!(check_heads(&listed(&[])).is_ok());
+        assert!(check_heads(&listed(&[head(1), head(2)])).is_ok());
+        assert!(refused(&listed(&[head(2), head(1)])));
+        assert!(refused(&listed(&[head(1), head(1)])));
+    }
+
+    #[test]
+    fn a_closing_list_may_hold_every_allowed_head_but_nothing_beyond() {
+        assert!(check_heads(&numbered(MAX_CLOSING_HEADS)).is_ok());
+        assert!(refused(&numbered(MAX_CLOSING_HEADS + 1)));
+    }
+
+    #[test]
+    fn a_closing_list_holds_chain_heads_and_nothing_else() {
+        let mut trailing = listed(&[head(1)]);
+
+        trailing.push(0);
+
+        assert!(refused(&[]));
+        assert!(refused(b"not a list of heads"));
+        assert!(refused(&trailing));
+    }
 }

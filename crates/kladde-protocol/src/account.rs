@@ -139,6 +139,8 @@ pub struct Erase {
 
 pub type ChainHead = (Uuid, Uuid, u64, [u8; 32]);
 
+pub const MAX_CLOSING_HEADS: usize = 65_536;
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SpaceHeads {
     pub space: Uuid,

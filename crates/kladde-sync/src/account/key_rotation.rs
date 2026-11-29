@@ -18,6 +18,7 @@ use kladde_crypto::{self as c, Key, Purpose};
 use kladde_protocol::{account::*, decode, encode};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -223,10 +224,21 @@ impl Rotation {
     }
 }
 
-fn lists_of(info: &RecoveryInfo, space: Uuid) -> &[Closing] {
-    info.closings
-        .iter()
-        .find(|listed| listed.space == space)
+fn by_space<T>(entries: &[T], space_of: impl Fn(&T) -> Uuid) -> Result<BTreeMap<Uuid, &T>, Error> {
+    let mut indexed = BTreeMap::new();
+
+    for entry in entries {
+        if indexed.insert(space_of(entry), entry).is_some() {
+            return Err(Error::Conflict);
+        }
+    }
+
+    Ok(indexed)
+}
+
+fn lists_of<'a>(lists_by_space: &BTreeMap<Uuid, &'a SpaceClosings>, space: Uuid) -> &'a [Closing] {
+    lists_by_space
+        .get(&space)
         .map(|listed| listed.lists.as_slice())
         .unwrap_or_default()
 }
@@ -239,25 +251,23 @@ fn closings_for(
 ) -> Result<Vec<ClosingProof>, Error> {
     let account = info.bundle.account;
     let current = current_devices(identity, account, &info.signers);
-    let rotated =
-        |space: Uuid| space == info.bundle.space || spaces.iter().any(|(id, _)| *id == space);
+    let lists_by_space = by_space(&info.closings, |listed| listed.space)?;
+    let rotated: BTreeSet<Uuid> = spaces
+        .iter()
+        .map(|(id, _)| *id)
+        .chain([info.bundle.space])
+        .collect();
+    let rotated_heads = by_space(&info.heads, |listed| listed.space)?
+        .into_iter()
+        .filter(|(space, _)| rotated.contains(space));
     let mut closings = Vec::new();
 
-    for listed in info.heads.iter().filter(|listed| rotated(listed.space)) {
-        let lists = lists_of(info, listed.space);
-        let heads = rotation_heads(
-            account,
-            listed.space,
-            identity,
-            &current,
-            &listed.heads,
-            lists,
-        )?;
+    for (space, listed) in rotated_heads {
+        let lists = lists_of(&lists_by_space, space);
+        let heads = rotation_heads(account, space, identity, &current, &listed.heads, lists)?;
 
-        closings.push(fresh.close(account, listed.space, listed.mark, heads)?);
+        closings.push(fresh.close(account, space, listed.mark, heads)?);
     }
-
-    closings.sort_by_key(|closing| closing.space);
 
     Ok(closings)
 }

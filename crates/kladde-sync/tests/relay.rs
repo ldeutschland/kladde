@@ -2,8 +2,8 @@ use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use kladde_crypto::{self as c};
 use kladde_protocol::account::{
-    NewSpace, PROOF_HEADER, erase_blob_message, purge_message, remove_space_message,
-    space_key_message,
+    ChainHead, DeviceClosing, MAX_CLOSING_HEADS, NewSpace, PROOF_HEADER, closing_message,
+    erase_blob_message, purge_message, remove_space_message, space_key_message,
 };
 
 use kladde_protocol::{self as p, Client, Server};
@@ -1170,4 +1170,54 @@ async fn removing_a_notebook_closes_its_sockets() {
     assert!(closes(&mut watcher).await);
     push_page(&mut pushes, &phone, page, b"ungesichert").await;
     assert!(closes(&mut pushes).await);
+}
+
+fn chain_heads(a: &Access, counters: impl IntoIterator<Item = u64>) -> Vec<u8> {
+    let heads: Vec<ChainHead> = counters
+        .into_iter()
+        .map(|counter| (Uuid::nil(), a.cert.device, counter, [0; 32]))
+        .collect();
+
+    p::encode(&heads).unwrap()
+}
+
+async fn share_closing(http: &reqwest::Client, base: &str, a: &Access, heads: Vec<u8>) -> u16 {
+    let message = closing_message(a.account, a.space, &c::digest(&heads)).unwrap();
+    let closing = DeviceClosing {
+        proof: SigningKey::from_bytes(&a.device_key)
+            .sign(&message)
+            .to_bytes()
+            .to_vec(),
+        heads,
+    };
+
+    status_of(
+        http.put(format!("{base}v1/spaces/{}/closing", a.space))
+            .bearer_auth(&a.token)
+            .headers(current_headers())
+            .json(&closing),
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
+async fn the_relay_refuses_closing_lists_out_of_order_or_beyond_the_limit() {
+    let base = std::env::var("KLADDE_TEST_RELAY").unwrap();
+    let http = reqwest::Client::new();
+    let a = logged_in(&http, &base).await;
+    let refused = [
+        b"no heads".to_vec(),
+        chain_heads(&a, [2, 1]),
+        chain_heads(&a, [1, 1]),
+        chain_heads(&a, (1..).take(MAX_CLOSING_HEADS + 1)),
+    ];
+
+    for heads in refused {
+        assert_eq!(share_closing(&http, &base, &a, heads).await, 400);
+    }
+
+    let most = chain_heads(&a, (1..).take(MAX_CLOSING_HEADS));
+
+    assert_eq!(share_closing(&http, &base, &a, most).await, 204);
 }
