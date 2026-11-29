@@ -2442,11 +2442,11 @@ dependencies = [
  "kladde-ai",
  "kladde-clip",
  "kladde-crypto",
+ "kladde-files",
  "kladde-protocol",
  "kladde-store",
  "kladde-sync",
  "postcard",
- "quick-xml",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "security-framework",
@@ -2460,7 +2460,6 @@ dependencies = [
  "url",
  "uuid",
  "zeroize",
- "zip",
 ]
 
 [[package]]
@@ -2515,6 +2514,14 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "kladde-files"
+version = "1.2.0"
+dependencies = [
+ "quick-xml",
+ "zip",
 ]
 
 [[package]]

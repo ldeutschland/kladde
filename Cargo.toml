@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["apps/kladde/src-tauri", "crates/kladde-protocol", "crates/kladde-store", "crates/kladde-ai", "crates/kladde-clip", "crates/kladde-crypto", "crates/kladde-sync", "server"]
+members = ["apps/kladde/src-tauri", "crates/kladde-protocol", "crates/kladde-store", "crates/kladde-ai", "crates/kladde-clip", "crates/kladde-crypto", "crates/kladde-files", "crates/kladde-sync", "server"]
 exclude = ["fuzz", "vendor/yrs"]
 
 [workspace.package]
@@ -24,6 +24,7 @@ hkdf = { version = "=0.12.4" }
 kladde-ai = { path = "crates/kladde-ai" }
 kladde-clip = { path = "crates/kladde-clip" }
 kladde-crypto = { path = "crates/kladde-crypto" }
+kladde-files = { path = "crates/kladde-files" }
 kladde-protocol = { path = "crates/kladde-protocol" }
 kladde-store = { path = "crates/kladde-store" }
 kladde-sync = { path = "crates/kladde-sync" }

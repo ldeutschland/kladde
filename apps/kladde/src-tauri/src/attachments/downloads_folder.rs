@@ -3,10 +3,10 @@ use crate::{
     notebook::vault::Vault,
 };
 
+use kladde_files::names::{clean_name, numbered};
 use std::{
     fs::{File, OpenOptions},
     io::{ErrorKind, Write},
-    ops::RangeInclusive,
     path::{Path, PathBuf},
 };
 
@@ -14,98 +14,8 @@ use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
 const DOWNLOAD_LIMIT: usize = 1024 * 1024 * 1024;
-const NAME_LIMIT: usize = 180;
 const ATTEMPTS: u32 = 1000;
 const SAVE_FAILED: &str = "File could not be saved";
-const INVISIBLE: [RangeInclusive<char>; 9] = [
-    '\u{AD}'..='\u{AD}',
-    '\u{61C}'..='\u{61C}',
-    '\u{180E}'..='\u{180E}',
-    '\u{200B}'..='\u{200F}',
-    '\u{2028}'..='\u{202E}',
-    '\u{2060}'..='\u{206F}',
-    '\u{FEFF}'..='\u{FEFF}',
-    '\u{FFF9}'..='\u{FFFB}',
-    '\u{E0000}'..='\u{E007F}',
-];
-const LAUNCHABLE: &[&str] = &[
-    "applescript",
-    "bash",
-    "command",
-    "csh",
-    "fileloc",
-    "inetloc",
-    "jar",
-    "ksh",
-    "pkg",
-    "py",
-    "scpt",
-    "sh",
-    "terminal",
-    "tool",
-    "webloc",
-    "zsh",
-];
-
-fn visible(c: char) -> char {
-    if c.is_control()
-        || matches!(c, '/' | '\\' | ':')
-        || INVISIBLE.iter().any(|range| range.contains(&c))
-    {
-        '_'
-    } else {
-        c
-    }
-}
-
-fn defused(name: &str) -> String {
-    let launchable = Path::new(name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| LAUNCHABLE.contains(&extension.to_ascii_lowercase().as_str()));
-    if launchable {
-        format!("{name}.txt")
-    } else {
-        name.into()
-    }
-}
-
-fn clean_name(name: &str) -> String {
-    let mut cleaned = String::new();
-
-    for c in name.chars().map(visible) {
-        if cleaned.len() + c.len_utf8() > NAME_LIMIT {
-            break;
-        }
-
-        cleaned.push(c);
-    }
-
-    let trimmed = cleaned.trim().trim_start_matches('.');
-
-    if trimmed.is_empty() {
-        "Kladde".into()
-    } else {
-        defused(trimmed)
-    }
-}
-
-fn numbered(name: &str, number: u32) -> String {
-    if number == 0 {
-        return name.into();
-    }
-
-    let path = Path::new(name);
-
-    match (path.file_stem(), path.extension()) {
-        (Some(stem), Some(extension)) => format!(
-            "{} ({number}).{}",
-            stem.to_string_lossy(),
-            extension.to_string_lossy()
-        ),
-        _ => format!("{name} ({number})"),
-    }
-}
 
 fn create_new(folder: &Path, name: &str) -> Result<(PathBuf, File), String> {
     for number in 0..ATTEMPTS {
@@ -205,6 +115,7 @@ fn shown_name(path: &Path) -> String {
 pub fn reveal(path: &Path) {
     #[cfg(target_os = "macos")]
     reveal_in_finder(path);
+
     #[cfg(target_os = "ios")]
     share(path);
 
