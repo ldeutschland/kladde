@@ -136,6 +136,7 @@
 }
 .palettehints {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 4px 16px;
   padding: 8px 16px;
@@ -160,6 +161,7 @@
 }
 .searchbox {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   height: 52px;
