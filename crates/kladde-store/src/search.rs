@@ -197,6 +197,7 @@ fn refresh_artwork(db: &Connection, note: &Note) -> Result<(), Error> {
     for id in changed {
         if let Some(page) = Store::read_note(db, id)?
             && page.space == note.space
+            && !listing::lists(&page.kind)
         {
             refresh_files(db, &page)?;
         }
@@ -367,7 +368,8 @@ const CONTENT_SEARCH: &str = "WITH hits AS MATERIALIZED (
 
 fn search_terms(query: &str) -> Vec<String> {
     query
-        .split_whitespace()
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|term| !term.is_empty())
         .take(MAX_QUERY_TERMS)
         .map(|term| format!("\"{}\"*", term.replace('"', "\"\"")))
         .collect()
