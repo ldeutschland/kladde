@@ -17,6 +17,8 @@
     "**/target/**",
     "vendor/**",
     "fuzz/corpus/**",
+    "fuzz/seeds/**",
+    "fuzz/dicts/**",
     "fuzz/artifacts/**"
   ],
   "osvVulnerabilityAlerts": true,

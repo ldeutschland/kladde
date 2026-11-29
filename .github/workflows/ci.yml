@@ -44,15 +44,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ripgrep && rustup update stable
       - run: sh scripts/test-postgres-container.sh
       - run: docker build -t kladde-ci -f deploy/Dockerfile . && cd deploy && POSTGRES_PASSWORD=ci-only DOMAIN=localhost docker compose config -q
-  parsers:
+  fuzz:
     runs-on: ubuntu-latest
     strategy:
-      matrix: {target: [envelope, protocol, snapshot]}
+      fail-fast: false
+      matrix:
+        target: [backup_stream, clip_address, clip_html, download_names, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_json, snapshot, sync_cursor, sync_keys]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: {persist-credentials: false}
       - run: rustup toolchain install nightly && cargo install --locked cargo-fuzz@0.13.2
-      - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=60 -rss_limit_mb=768
+      - run: FUZZ_SECONDS=120 sh scripts/fuzz.sh ${{ matrix.target }}
   supply-chain:
     runs-on: macos-latest
     steps:

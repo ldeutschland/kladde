@@ -29,6 +29,17 @@ pub use passages::{EmbeddedPassage, PassageProgress, PassageSource, PassageVecto
 pub use search::{Attachment, AttachmentJob, ExtractedText, Passage, SearchHit};
 pub use shared_versions::{SharedVersion, Shares};
 
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing {
+    pub fn readable(markdown: &str) -> String {
+        crate::readable::readable(markdown)
+    }
+
+    pub fn excerpt(window: &str, lead: usize, cut_before: bool, cut_after: bool) -> String {
+        crate::readable::excerpt(window, lead, cut_before, cut_after)
+    }
+}
+
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

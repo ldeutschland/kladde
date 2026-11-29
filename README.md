@@ -90,8 +90,9 @@ With OpenRouter, the content the AI works with is sent in plaintext to OpenRoute
 | Path | Contents |
 | --- | --- |
 | `apps/kladde` | Tauri app: React renderer and Rust core |
-| `crates/` | Cryptography, storage (SQLCipher), sync protocol, AI and web clips |
+| `crates/` | Cryptography, storage (SQLCipher), sync protocol, AI, web clips and attachment files |
 | `server/` | Relay server (Rust, PostgreSQL) |
+| `fuzz/` | Fuzz targets, seed inputs and dictionaries |
 | `deploy/` | Dockerfile, Compose setup and Caddy |
 
 ## How the encryption works
@@ -379,6 +380,17 @@ pnpm exec playwright install webkit && pnpm e2e
 cargo test --locked --workspace
 python3 scripts/licenses.py --check
 ```
+
+The fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, envelopes and sync cursors, encrypted files and backups, web pages and addresses for clips, Yjs updates, notebook restores and searches, office documents and download names. They need a nightly toolchain and cargo-fuzz:
+
+```sh
+rustup toolchain install nightly
+cargo install --locked cargo-fuzz@0.13.2
+FUZZ_SECONDS=300 sh scripts/fuzz.sh
+sh scripts/fuzz.sh clip_html notebook
+```
+
+Without arguments the script runs every target for `FUZZ_SECONDS` (60 by default). New inputs land in `fuzz/corpus/`, which git ignores. Inputs worth keeping, such as past crashes, go into `fuzz/seeds/<target>/`; `fuzz/dicts/` holds the dictionaries.
 
 ## License
 
