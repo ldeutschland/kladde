@@ -197,7 +197,7 @@ function SearchActions({
   actions: PaletteActions;
 }) {
   const lowerQuery = query.trim().toLowerCase();
-  const aiOn = useAiOn();
+  const askable = useAiOn() && !!lowerQuery;
   const quickActions = (
     [
       ["newPage", FilePlus, actions.createPage],
@@ -208,8 +208,8 @@ function SearchActions({
 
   return (
     <>
-      {(quickActions.length > 0 || lowerQuery) && <h4>{t("actions")}</h4>}
-      {aiOn && lowerQuery && (
+      {(quickActions.length > 0 || askable) && <h4>{t("actions")}</h4>}
+      {askable && (
         <button onClick={() => actions.askAi(query.trim())}>
           <Sparkles />
           <span className="grow">
