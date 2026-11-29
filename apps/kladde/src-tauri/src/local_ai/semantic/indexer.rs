@@ -66,24 +66,32 @@ fn interrupted(epoch: u64) -> bool {
     controls::paused() || controls::epoch() != epoch
 }
 
+fn worth_embedding(text: &str) -> Vec<(u32, String)> {
+    chunks::passages(text)
+        .into_iter()
+        .filter(|(_, text)| chunks::meaningful(text))
+        .collect()
+}
+
+fn source_passages(source: &PassageSource) -> Vec<(u32, String)> {
+    let found = worth_embedding(&source.text);
+
+    if !found.is_empty() || source.file.is_some() {
+        return found;
+    }
+
+    worth_embedding(&source.title)
+}
+
 fn embedded_passages(
     app: &AppHandle,
     source: &PassageSource,
     epoch: u64,
 ) -> Result<Option<Vec<EmbeddedPassage>>, String> {
     let title = chunks::shown_title(&source.title);
-    let text = if source.text.trim().is_empty() {
-        &source.title
-    } else {
-        &source.text
-    };
-
     let mut embedded = Vec::new();
 
-    for (start, text) in chunks::passages(text)
-        .into_iter()
-        .filter(|(_, text)| chunks::meaningful(text))
-    {
+    for (start, text) in source_passages(source) {
         if interrupted(epoch) {
             return Ok(None);
         }
