@@ -118,7 +118,9 @@ export function Popover({
 }
 export function listKeys(e: KeyboardEvent<HTMLElement>) {
   const items = Array.from(
-    e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)"),
+    e.currentTarget.querySelectorAll<HTMLElement>(
+      "button:not(:disabled):not([role=radio])",
+    ),
   );
 
   if (!items.length || e.nativeEvent.isComposing) return;
