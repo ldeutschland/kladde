@@ -113,17 +113,31 @@ function titleHits(visible: Page[], matched: Set<string>, query: string) {
     }));
 }
 
+function withheld(run: AgentRun, request: ToolRequest, page: Page) {
+  const { args } = request;
+
+  return (
+    request.excluded(page.id) ||
+    (!!args.since && run.book.editedAt(page) < Number(args.since))
+  );
+}
+
 function hiddenFromSearch(run: AgentRun, request: ToolRequest, page: Page) {
   const { args } = request;
 
   return (
     page.archived ||
     page.kind === "chat" ||
-    request.excluded(page.id) ||
+    withheld(run, request, page) ||
     (!!args.parent && page.parent !== args.parent) ||
-    (!!args.database && page.parent !== args.database) ||
-    (!!args.since && run.book.editedAt(page) < Number(args.since))
+    (!!args.database && page.parent !== args.database)
   );
+}
+
+function withheldPages(run: AgentRun, request: ToolRequest) {
+  return [...request.pages.values()]
+    .filter((page) => withheld(run, request, page))
+    .map((page) => page.id);
 }
 
 function rankedHits(
@@ -185,7 +199,7 @@ async function search(run: AgentRun, request: ToolRequest) {
   const parent = scope ? textArg(scope, ID_LENGTH) : undefined;
   const [result, similar] = await Promise.all([
     searchContent(run.book.id, query, parent),
-    semanticContent(run.book.id, query, parent),
+    semanticContent(run.book.id, query, parent, withheldPages(run, request)),
   ]);
   const { hits, exact } = rankedHits(request, result.hits, similar, query);
   const matches = [];

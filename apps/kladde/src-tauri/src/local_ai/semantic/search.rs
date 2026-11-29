@@ -20,6 +20,7 @@ const MAX_GAP: f32 = 0.1;
 const FLOAT_BYTES: usize = 4;
 const QUERY_PREFIX: &str = "task: search result | query: ";
 const INVALID: &str = "Invalid request";
+const MAX_HIDDEN: usize = 100_000;
 
 fn score(wanted: &[f32], stored: &[u8]) -> Option<f32> {
     if stored.len() != DIMENSIONS * FLOAT_BYTES {
@@ -56,15 +57,22 @@ fn best_passages(wanted: &[f32], vectors: &[PassageVector]) -> Vec<i64> {
         .collect()
 }
 
+fn source_doc(source: &str) -> &str {
+    source.split_once('/').map_or(source, |(doc, _)| doc)
+}
+
 fn similar(
     app: &AppHandle,
     space: Uuid,
     query: &str,
     parent: Option<Uuid>,
+    hidden: &HashSet<String>,
 ) -> Result<Vec<SearchHit>, String> {
     let wanted = engine::embedded(app, &format!("{QUERY_PREFIX}{query}"))?;
     let vault = app.state::<Vault>();
-    let vectors = vault.access(app, |store| store.passage_vectors(space, INDEX_KEY, parent))?;
+    let mut vectors = vault.access(app, |store| store.passage_vectors(space, INDEX_KEY, parent))?;
+
+    vectors.retain(|passage| !hidden.contains(source_doc(&passage.source)));
     let best = best_passages(&wanted, &vectors);
 
     vault.access(app, |store| {
@@ -82,21 +90,27 @@ fn search_query(text: &str) -> Option<String> {
     (length > 0 && length <= QUERY_CHARS).then(|| query.to_owned())
 }
 
+fn hidden_docs(hidden: Vec<Uuid>) -> Option<HashSet<String>> {
+    (hidden.len() <= MAX_HIDDEN).then(|| hidden.iter().map(Uuid::to_string).collect())
+}
+
 #[tauri::command]
 pub async fn semantic_search(
     app: AppHandle,
     space: Uuid,
     query: String,
     parent: Option<Uuid>,
+    hidden: Option<Vec<Uuid>>,
 ) -> Result<Vec<SearchHit>, String> {
     let query = search_query(&query).ok_or(INVALID)?;
+    let hidden = hidden_docs(hidden.unwrap_or_default()).ok_or(INVALID)?;
     let ready = crate::local_ai::SUPPORTED && models::installed(&app, &SEARCH_MODEL).is_some();
 
     if !ready || !controls::enabled(&app, &app.state::<Vault>(), space) {
         return Ok(vec![]);
     }
 
-    tauri::async_runtime::spawn_blocking(move || similar(&app, space, &query, parent))
+    tauri::async_runtime::spawn_blocking(move || similar(&app, space, &query, parent, &hidden))
         .await
         .map_err(|_| "failed")?
 }

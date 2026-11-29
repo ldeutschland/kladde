@@ -54,12 +54,14 @@ export async function semanticContent(
   space: string,
   query: string,
   parent?: string,
+  hidden?: string[],
 ) {
   try {
     return await command<SearchHit[]>("semantic_search", {
       space,
       query,
       parent,
+      hidden,
     });
   } catch {
     return [];
