@@ -615,7 +615,7 @@ pub fn local_model_cancel(downloads: State<Downloads>, id: String) -> Result<(),
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn local_model_delete(
     app: AppHandle,
     downloads: State<Downloads>,

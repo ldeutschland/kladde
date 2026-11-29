@@ -80,7 +80,7 @@ fn clear_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String
 
 pub fn forget(app: &AppHandle) -> Result<(), String> {
     discard_running_work();
-    engine::drop_engine();
+    std::thread::spawn(engine::drop_engine);
     indexer::clear_failure();
 
     app.state::<Vault>()
@@ -141,7 +141,7 @@ pub fn semantic_status(
     Ok(status)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn semantic_set(
     app: AppHandle,
     vault: State<Vault>,
@@ -178,7 +178,7 @@ pub fn semantic_pause(app: AppHandle, vault: State<Vault>, paused: bool) -> Resu
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn semantic_rebuild(app: AppHandle, vault: State<Vault>, space: Uuid) -> Result<(), String> {
     known_space(&app, &vault, space)?;
 
