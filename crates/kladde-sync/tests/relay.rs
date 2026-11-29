@@ -2,7 +2,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use kladde_crypto::{self as c};
 use kladde_protocol::account::{
-    ChainHead, DeviceClosing, MAX_SHARED_HEADS, NewSpace, PROOF_HEADER, closing_message,
+    ChainHead, DeviceClosing, MAX_SHARED_BYTES, NewSpace, PROOF_HEADER, closing_message,
     erase_blob_message, purge_message, remove_space_message, space_key_message,
 };
 
@@ -1181,8 +1181,20 @@ fn chain_heads(a: &Access, counters: impl IntoIterator<Item = u64>) -> Vec<u8> {
     p::encode(&heads).unwrap()
 }
 
-async fn share_closing(http: &reqwest::Client, base: &str, a: &Access, heads: Vec<u8>) -> u16 {
-    let message = closing_message(a.account, a.space, &c::digest(&heads)).unwrap();
+fn quarters_of_budget(a: &Access, quarters: usize) -> Vec<u8> {
+    let per_quarter = MAX_SHARED_BYTES / 4 / chain_heads(a, [1]).len();
+
+    chain_heads(a, (1..).take(quarters * per_quarter))
+}
+
+async fn share_closing(
+    http: &reqwest::Client,
+    base: &str,
+    a: &Access,
+    space: Uuid,
+    heads: Vec<u8>,
+) -> u16 {
+    let message = closing_message(a.account, space, &c::digest(&heads)).unwrap();
     let closing = DeviceClosing {
         proof: SigningKey::from_bytes(&a.device_key)
             .sign(&message)
@@ -1192,7 +1204,7 @@ async fn share_closing(http: &reqwest::Client, base: &str, a: &Access, heads: Ve
     };
 
     status_of(
-        http.put(format!("{base}v1/spaces/{}/closing", a.space))
+        http.put(format!("{base}v1/spaces/{space}/closing"))
             .bearer_auth(&a.token)
             .headers(current_headers())
             .json(&closing),
@@ -1210,32 +1222,49 @@ async fn the_relay_refuses_closing_lists_out_of_order_or_beyond_the_limit() {
         b"no heads".to_vec(),
         chain_heads(&a, [2, 1]),
         chain_heads(&a, [1, 1]),
-        chain_heads(&a, (1..).take(MAX_SHARED_HEADS + 1)),
+        quarters_of_budget(&a, 5),
     ];
 
     for heads in refused {
-        assert_eq!(share_closing(&http, &base, &a, heads).await, 400);
+        assert_eq!(share_closing(&http, &base, &a, a.space, heads).await, 400);
     }
 
-    let most = chain_heads(&a, (1..).take(MAX_SHARED_HEADS));
+    let most = quarters_of_budget(&a, 3);
 
-    assert_eq!(share_closing(&http, &base, &a, most).await, 204);
+    assert_eq!(share_closing(&http, &base, &a, a.space, most).await, 204);
 }
 
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
-async fn a_key_change_goes_through_after_one_device_filled_its_closing_list() {
+async fn a_device_shares_one_budget_of_closing_lists_across_its_notebooks() {
+    let http = reqwest::Client::new();
+    let (base, a, _, other) = notebook_on_two_devices(&http).await;
+    let share = |space: Uuid, quarters: usize| {
+        share_closing(&http, &base, &a, space, quarters_of_budget(&a, quarters))
+    };
+
+    assert_eq!(share(a.space, 3).await, 204);
+    assert_eq!(share(other, 2).await, 400);
+    assert_eq!(share(a.space, 1).await, 204);
+    assert_eq!(share(other, 2).await, 204);
+}
+
+#[tokio::test]
+#[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
+async fn a_key_change_takes_over_more_heads_than_one_device_may_share() {
     let http = reqwest::Client::new();
     let (base, origin, user, _) = fresh_account(&http).await;
     let a = login(&http, &origin, &user, PASSWORD, None).await.unwrap();
     let phone = login(&http, &origin, &user, PASSWORD, None).await.unwrap();
-    let full = chain_heads(&a, (1..).take(MAX_SHARED_HEADS));
 
-    assert_eq!(share_closing(&http, &base, &a, full).await, 204);
-    assert_eq!(
-        share_closing(&http, &base, &phone, chain_heads(&phone, [1])).await,
-        204
-    );
+    for device in [&a, &phone] {
+        let heads = quarters_of_budget(device, 3);
+
+        assert_eq!(
+            share_closing(&http, &base, device, device.space, heads).await,
+            204
+        );
+    }
 
     let password = Proof::Password(PASSWORD);
 
