@@ -2,26 +2,57 @@
 
 **An encrypted, local-first notebook for macOS and iPhone.**
 
-Pages, databases, attachments and the full-text index are stored encrypted on the device. Your own devices can optionally sync through a self-hosted relay that only ever sees encrypted data.
+Pages, databases, attachments and the search index are stored encrypted on the device. Your own devices can optionally sync through a self-hosted relay that only ever sees encrypted data.
 
-Currently supported: macOS, iOS 
-
-Planned: Windows, Android
+Runs on macOS 26 and iOS 26. Windows and Android are planned.
 
 ![A page in Kladde on the Mac](docs/screenshots/editor.png)
 
 ## Features
 
-- **Notebooks**: create, rename and delete them under **Manage notebooks**
-- **Pages & editor**: blocks, `/` menu, formatting bar, history and versioning
-- **Databases**: views with AND/OR filter groups, multi-key sorting and automations
-- **Full-text search** (`⌘P`), including PDFs, scans, images and Office files, with on-device text recognition
-- **Find in page** (`⌘F`), with every match highlighted, also inside a PDF or image in the viewer
-- **Attachments**, with a viewer and editing for images and PDFs
-- **Quick notes & web clips**: global `⌘⌥⇧N` on the Mac, "Share → Kladde" on the iPhone, plus a browser extension
-- **Audio notes** with on-device transcription
-- **End-to-end encrypted sync** between your own devices
-- **Optional AI agent** via OpenRouter, off by default
+### Writing
+
+- **Notebooks** with nested pages, tabs, favorites and a trash
+- **Block editor** with a `/` menu, formatting bar, callouts, tables, checklists, page links and live page references
+- **Templates**, including journal and meeting pages, or save your own
+- **Version history** with a diff against the current page, named versions and restoring a whole page or single blocks
+
+### Databases
+
+- **Table, board, list, gallery and calendar** views, each with its own filters, sorting and grouping
+- **Properties** for text, numbers, dates, select and status, relations, rollups, formulas, unique IDs and buttons
+- **Filter groups** with AND/OR, multi-key sorting, summaries per column and color rules for rows
+- **Automations** that set values when a row is created or changed, or when a button is pressed
+- **Inline databases** inside any page, resizable by dragging
+
+### Files and capture
+
+- **Attachments** with a built-in viewer, cropping for images and drawing on images and PDFs
+- **Quick notes**: global `⌘⌥⇧N` on the Mac, "Share → Kladde" on the iPhone
+- **Web clips** from the share sheet or the browser extension, saved as readable articles
+- **Audio notes**, recorded and transcribed on the device
+- **Import** of Markdown, CSV, PDFs, images, Office files, whole folders and Notion exports
+- **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments
+
+### Search
+
+- **Full-text search** (`⌘K`) across pages, databases and attachments, including PDFs, scans, images and Office files, with on-device text recognition
+- **Semantic search** that finds pages and files by meaning, with EmbeddingGemma running on the device. Off by default, per notebook
+- **Find in page** (`⌘F`), also inside a PDF or image in the viewer
+
+### AI (optional, off by default)
+
+- **On-device AI** with Gemma 4 on the Mac and the iPhone. You download the model once (E2B or E4B); after that nothing leaves the device
+- **Cloud AI** through OpenRouter with your own key and any model it offers, optionally with web search
+- **Assistant** that searches, reads, writes and organizes pages and databases, with citations from your notebook. On the device it only creates drafts that you review before applying them
+- **Inline AI** on selected text in the editor
+- Pages can be **excluded from AI**, and changes made by the AI are saved as a version first, so you can undo them
+
+With OpenRouter, the content the AI works with is sent in plaintext to OpenRouter and the model's provider. With the on-device models it stays on the device.
+
+### Sync
+
+- **End-to-end encrypted sync** between your own devices through a relay you host yourself, see [How the encryption works](#how-the-encryption-works) and [Self-hosting the relay server](#self-hosting-the-relay-server)
 
 ## Screenshots
 
@@ -113,10 +144,10 @@ If you lose **both** the password and the recovery phrase, the data on the serve
   - Header and ciphertext are signed by the device key.
 - When receiving an envelope, the app checks the device certificate against the identity key, the signature, the expected workspace, page and epoch, the per-device counter and the hash chain. A server cannot forge, replay, reorder, drop single updates from the middle of a chain or move them to another page without the app noticing.
 - Attachments uploaded to the relay contain the encrypted file plus its file key, encrypted with the page key. Shared page versions are stored the same way.
-- The page lists the SHA-256 of every attachment part and shared version in its own signed content. A download has to match that hash before it is stored, shown or indexed, so replacing an attachment requires a device that can sign page changes; the workspace keys of a removed device are not enough. A download that neither the page nor its local history lists is refused. Files attached with version 1.1.0 or earlier carry no hash and are still accepted without one.
+- The page lists the SHA-256 of every attachment part and shared version in its own signed content. A download has to match that hash before it is stored, shown or indexed, so replacing an attachment requires a device that can sign page changes; the workspace keys of a removed device are not enough. A download that neither the page nor its local history lists is refused.
 - Text a device recognizes in an attachment (OCR, PDF and Office text) is uploaded as an extra encrypted attachment, so your other devices can search the file without downloading and recognizing it again. It is signed by the device key and carries the device certificate. Other devices only accept it if the certificate is valid for the current identity key and the signature covers this workspace, page, file and epoch; otherwise they recognize the text themselves. After a key rotation, devices upload their texts again under the new identity. Its ID is derived from the workspace key, so the relay cannot link it to the file by its ID.
-- Deleting a page sends a request signed by the device key. The relay keeps that signature and passes it on with the deletion. Other devices only remove their copy if the signature comes from a device whose certificate is valid for the current identity key. A deletion the relay reports without such a signature is ignored: the page stays on the device and simply no longer syncs. This covers deletions from an older relay version and deletions signed before the last key rotation.
-- A notebook can be removed from the relay on its own. The request has to be signed by a device key, like deleting pages and attachments, so a stolen session token is not enough. The relay then deletes the notebook's pages, history and attachments and frees their storage. The notebook the account was created with stays, because its key set is part of the account keys. Devices that still have the notebook keep their copy: their next sync is refused, and they show the notebook as one that only exists on that device. Uploading it again creates a new key set; every device then drops its sync state from before and merges its copy anew.
+- Deleting a page sends a request signed by the device key. The relay keeps that signature and passes it on with the deletion. Other devices only remove their copy if the signature comes from a device whose certificate is valid for the current identity key. A deletion the relay reports without such a signature is ignored: the page stays on the device and simply no longer syncs.
+- A notebook can be removed from the relay on its own. The request has to be signed by a device key, like deleting pages and attachments, so a stolen session token is not enough. The relay then deletes the notebook's pages, history and attachments and frees their storage. The notebook the account was created with stays, because its key set is part of the account keys. Devices that still have the notebook keep their copy: their next sync is refused, and they show the notebook as one that only exists on that device. If it is uploaded again, it gets a new key set and every device merges its copy into it.
 
 ### Devices and sessions
 
@@ -129,14 +160,14 @@ If you lose **both** the password and the recovery phrase, the data on the serve
 Changing the password, recovering with the phrase or removing a device triggers a full key rotation on the device:
 
 1. A new master key, identity key and recovery phrase are generated.
-2. Every workspace key set gets a new epoch with a fresh key. A key set holds up to 1024 epochs, so an account can rotate its keys more than a thousand times.
+2. Every workspace key set gets a new epoch with a fresh key.
 3. For every notebook, the device signs a **closing list** with the new identity key. For devices whose certificate it verifies against the current identity, it takes the last entry of their chain as the relay reports it. For older chains, it takes over exactly the entries of the closing lists that are valid now, never more, so the relay cannot slip in what a device removed earlier wrote after its removal.
 4. The new key material and the closing lists are uploaded in a single signed request. The relay refuses it if a notebook changed after the chains were read; the device then starts over.
 5. The server marks all devices as revoked and deletes all sessions.
 
 The old phrase stops working and every device has to sign in again. When a device that already knows the account signs in again, it checks that the new key sets continue the old ones. A server that tries to swap in keys of its own is rejected. Until the server has confirmed a rotation, sync stays paused.
 
-After a rotation, an entry certified under an earlier identity key is only accepted if its chain ends exactly at an entry on a closing list signed by the current identity. A removed device still knows the old identity key, but it cannot add anything to the history, not even together with the relay. Everything written before the rotation stays readable, also on a device that signs in for the first time, for example after recovering with the phrase. Devices that were already signed in before closing lists existed sign the chain ends they have verified themselves once with their device key, so history from earlier rotations that one of your devices already had stays readable as well. History that only the relay holds and that no updated device ever had is not taken over.
+After a rotation, an entry certified under an earlier identity key is only accepted if its chain ends exactly at an entry on a closing list signed by the current identity. A removed device still knows the old identity key, but it cannot add anything to the history, not even together with the relay. Everything written before the rotation stays readable, also on a device that signs in for the first time, for example after recovering with the phrase.
 
 ### What the relay can see
 
@@ -219,7 +250,9 @@ Attachments are stored as files in the `data` volume (`/data/blobs`), everything
 4. On the first device, choose **Create account**, pick a username (3 to 64 characters: letters, digits, `.`, `_`, `-`) and a password of at least 12 characters.
 5. Write down the recovery phrase and keep it somewhere safe and offline. It is shown only once.
 6. On every other device, choose **Sign in** with the same server, username and password.
-7. Under **Sync → Notebooks**, choose what each device syncs. Notebooks on the server sync to every signed-in device, also while they are not open, unless you switch them off on that device; nothing is deleted when you do. A notebook that only exists on one device is uploaded once you switch it on there. **Remove from server** (the crossed-out cloud next to a notebook) deletes a notebook from the server; the copies on your devices stay and simply stop syncing. The notebook you created the account with stays on the server. Deleting a notebook under **Manage notebooks** can remove it from the server as well; if it stays there, this device switches it off so it does not download again.
+7. Under **Sync → Notebooks**, choose which notebooks each device syncs.
+
+Notebooks on the server sync to every signed-in device unless you switch them off there; switching a notebook off deletes nothing. A notebook that only exists on one device is uploaded once you switch it on. **Remove from server** (the crossed-out cloud next to a notebook) deletes it from the server, while the copies on your devices stay and stop syncing. The notebook you created the account with always stays on the server.
 
 ### Configuration
 
@@ -292,7 +325,7 @@ cd deploy
 docker compose up -d
 ```
 
-Database migrations run automatically at startup. If the app and the relay are too far apart in version, the app reports it and keeps your changes locally until both are updated. Update the relay together with the app: deleted pages only reach your other devices through a relay that passes on the deletion signatures, and history from before a key change only stays readable through a relay that stores closing lists.
+Database migrations run automatically at startup. If the app and the relay are too far apart in version, the app reports it and keeps your changes locally until both are updated, so update the relay together with the app.
 
 ### Running without Docker
 
@@ -318,6 +351,8 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
+App builds download the [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runtime for the on-device AI once, check its SHA-256 and keep it in `.tools/`. The AI models themselves are downloaded in the app.
+
 **macOS app** (signed with your own identity):
 
 ```sh
@@ -338,6 +373,7 @@ pnpm tauri ios run --release --open
 pnpm lint && pnpm test
 pnpm exec playwright install webkit && pnpm e2e
 cargo test --locked --workspace
+python3 scripts/licenses.py --check
 ```
 
 ## License
