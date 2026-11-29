@@ -81,6 +81,7 @@ fn clear_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String
 pub fn forget(app: &AppHandle) -> Result<(), String> {
     discard_running_work();
     engine::drop_engine();
+    indexer::clear_failure();
 
     app.state::<Vault>()
         .access(app, |store| store.clear_passages())

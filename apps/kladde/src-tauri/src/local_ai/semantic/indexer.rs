@@ -94,8 +94,7 @@ fn now_seconds() -> i64 {
     elapsed.map_or(0, |time| time.as_secs() as i64)
 }
 
-fn index_next(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<bool, String> {
-    let epoch = controls::epoch();
+fn index_next(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Result<bool, String> {
     let settled = now_seconds() - SETTLE_SECONDS;
     let next = vault.access(app, |store| {
         store.next_passage_source(space, INDEX_KEY, settled)
@@ -127,9 +126,9 @@ fn index_next(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<bool, Strin
     Ok(true)
 }
 
-fn index_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String> {
-    while !controls::paused() && controls::enabled(app, vault, space) {
-        if !index_next(app, vault, space)? {
+fn index_space(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Result<(), String> {
+    while !interrupted(epoch) && controls::enabled(app, vault, space) {
+        if !index_next(app, vault, space, epoch)? {
             return Ok(());
         }
     }
@@ -151,12 +150,12 @@ fn enabled_spaces(app: &AppHandle, vault: &Vault) -> Result<Vec<Uuid>, String> {
     Ok(enabled)
 }
 
-fn index_spaces(app: &AppHandle, vault: &Vault) -> Result<(), String> {
+fn index_spaces(app: &AppHandle, vault: &Vault, epoch: u64) -> Result<(), String> {
     vault.access(app, |store| store.drop_orphan_passages())?;
 
     for space in enabled_spaces(app, vault)? {
         set_working(Some(space));
-        let indexed = index_space(app, vault, space);
+        let indexed = index_space(app, vault, space, epoch);
 
         set_working(None);
         indexed?;
@@ -166,6 +165,7 @@ fn index_spaces(app: &AppHandle, vault: &Vault) -> Result<(), String> {
 }
 
 fn index_pending(app: &AppHandle) {
+    let epoch = controls::epoch();
     let ready = crate::local_ai::SUPPORTED && models::installed(app, &SEARCH_MODEL).is_some();
 
     controls::load_pause(app);
@@ -174,7 +174,13 @@ fn index_pending(app: &AppHandle) {
         return;
     }
 
-    match index_spaces(app, &app.state::<Vault>()) {
+    let indexed = index_spaces(app, &app.state::<Vault>(), epoch);
+
+    if controls::epoch() != epoch {
+        return;
+    }
+
+    match indexed {
         Ok(()) if !controls::paused() => clear_failure(),
         Ok(()) => {}
         Err(error) => set_failure(Some(error)),

@@ -627,14 +627,14 @@ pub fn local_model_delete(
     downloads.cancel(model.id);
     super::release_model(model.id);
 
-    if is_search(model) {
-        super::semantic::forget(&app)?;
-    }
-
     for path in [folder.join(model.file), partial(&folder, model)] {
         if path.exists() {
             fs::remove_file(&path).map_err(|_| STORAGE)?;
         }
+    }
+
+    if is_search(model) {
+        super::semantic::forget(&app)?;
     }
 
     remove_caches(&super::cache_folder(&app)?, model)
