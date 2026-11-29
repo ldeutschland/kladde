@@ -6,6 +6,8 @@ Pages, databases, attachments and the search index are stored encrypted on the d
 
 Runs on macOS 26 and iOS 26. Windows and Android are planned.
 
+**[Download Kladde on the App Store](https://apps.apple.com/de/app/kladde-notizbuch/id6838024441)** for Mac and iPhone, or [build it yourself](#building-the-app).
+
 ![A page in Kladde on the Mac](docs/screenshots/editor.png)
 
 ## Features
