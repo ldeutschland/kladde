@@ -1,6 +1,6 @@
 use crate::readable::{readable, tidy};
 use crate::{Error, SearchHit, Store, uuid_col};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 const PAGE_FILE: &str = "";
@@ -34,6 +34,12 @@ const FOUND: &str = "SELECT p.doc,NULLIF(p.file,''),COALESCE(f.name,''),CASE WHE
      COALESCE(length(substr(w.body,1,p.start))-length(replace(substr(w.body,1,p.start),char(12),'')),0)
      FROM passages p LEFT JOIN page_files f ON f.doc=p.doc AND f.file=p.file
      LEFT JOIN file_words w ON w.rowid=f.rowid WHERE p.rowid=?1";
+
+const PAGE_NOW: &str = "SELECT title,body FROM notes WHERE id=?1";
+
+const FILE_NOW: &str =
+    "SELECT f.name,COALESCE((SELECT body FROM file_words WHERE rowid=f.rowid),'')
+     FROM page_files f WHERE f.doc=?1 AND f.file=?2";
 
 const SOURCES: &str = "SELECT
      (SELECT count(*) FROM notes n WHERE n.space=?1 AND n.archived=0 AND n.kind IN ('page','row','database'))
@@ -85,6 +91,29 @@ fn file_key(source: &PassageSource) -> String {
 
 fn snippet(text: &str) -> String {
     tidy(&text.chars().take(SNIPPET_CHARS).collect::<String>())
+}
+
+fn current_text(
+    db: &Connection,
+    source: &PassageSource,
+) -> Result<Option<(String, String)>, Error> {
+    let doc = source.doc.to_string();
+    let found: rusqlite::Result<(String, String)> = match source.file {
+        None => db.query_row(PAGE_NOW, [&doc], |r| {
+            Ok((r.get(0)?, readable(&r.get::<_, String>(1)?)))
+        }),
+        Some(file) => db.query_row(FILE_NOW, params![doc, file.to_string()], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        }),
+    };
+
+    Ok(found.optional()?)
+}
+
+fn changed_since_read(db: &Connection, source: &PassageSource) -> Result<bool, Error> {
+    let current = current_text(db, source)?;
+
+    Ok(current.is_none_or(|(title, text)| title != source.title || text != source.text))
 }
 
 fn valid_record(model: &str, digest: &str, passages: &[EmbeddedPassage]) -> bool {
@@ -141,9 +170,11 @@ impl Store {
     }
 
     pub fn keep_passages(&self, source: &PassageSource, model: &str) -> Result<(), Error> {
+        let stale = changed_since_read(&self.0, source)?;
+
         self.0.execute(
-            "UPDATE embedded SET stale=0,model=?3 WHERE doc=?1 AND file=?2",
-            params![source.doc.to_string(), file_key(source), model],
+            "UPDATE embedded SET stale=?4,model=?3 WHERE doc=?1 AND file=?2",
+            params![source.doc.to_string(), file_key(source), model, stale],
         )?;
 
         Ok(())
@@ -163,14 +194,15 @@ impl Store {
         let doc = source.doc.to_string();
         let file = file_key(source);
         let tx = self.0.savepoint()?;
+        let stale = changed_since_read(&tx, source)?;
 
         tx.execute(
             "DELETE FROM embedded WHERE doc=?1 AND file=?2",
             params![doc, file],
         )?;
         tx.execute(
-            "INSERT INTO embedded(doc,file,model,digest) SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM notes WHERE id=?1)",
-            params![doc, file, model, digest],
+            "INSERT INTO embedded(doc,file,model,digest,stale) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS(SELECT 1 FROM notes WHERE id=?1)",
+            params![doc, file, model, digest, stale],
         )?;
 
         if tx.changes() > 0 {
