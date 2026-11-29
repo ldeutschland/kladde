@@ -14,7 +14,7 @@ use kladde_crypto as c;
 use kladde_protocol::{
     Certificate,
     account::{
-        ChainHead, Closing, ClosingProof, DeviceClosing, MAX_CLOSING_HEADS, SpaceClosings,
+        ChainHead, Closing, ClosingProof, DeviceClosing, MAX_SHARED_HEADS, SpaceClosings,
         SpaceHeads, closing_message,
     },
     decode, decode_attachment, encode,
@@ -144,10 +144,18 @@ pub async fn closings(
     Ok(Json(space_lists(&mut conn, space).await?))
 }
 
-fn check_heads(heads: &[u8]) -> Result<()> {
+fn ordered_heads(heads: &[u8]) -> Result<Vec<ChainHead>> {
     let listed = decode_attachment::<Vec<ChainHead>>(heads)?;
 
-    if listed.len() > MAX_CLOSING_HEADS || !listed.windows(2).all(|pair| pair[0] < pair[1]) {
+    if !listed.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(bad());
+    }
+
+    Ok(listed)
+}
+
+fn check_shared_heads(heads: &[u8]) -> Result<()> {
+    if ordered_heads(heads)?.len() > MAX_SHARED_HEADS {
         return Err(bad());
     }
 
@@ -163,7 +171,7 @@ pub async fn share_closing(
     let (account, device) = request_owner(&relay, &headers).await?;
 
     require_member(&relay, account, space).await?;
-    check_heads(&input.heads)?;
+    check_shared_heads(&input.heads)?;
     let message = closing_message(account, space, &c::digest(&input.heads))?;
 
     device_signed(&relay, account, device, &message, &input.proof).await?;
@@ -196,7 +204,7 @@ async fn close_space(
         return Err(Fault(StatusCode::PRECONDITION_FAILED));
     }
 
-    check_heads(&closing.heads)?;
+    ordered_heads(&closing.heads)?;
     let message = closing_message(account, closing.space, &c::digest(&closing.heads))?;
 
     verify_signature(identity, &message, &closing.proof)?;
@@ -251,22 +259,28 @@ mod tests {
         listed(&(1..).take(count).map(head).collect::<Vec<_>>())
     }
 
-    fn refused(heads: &[u8]) -> bool {
-        check_heads(heads).is_err_and(|fault| fault.0 == StatusCode::BAD_REQUEST)
+    fn refused<T>(checked: Result<T>) -> bool {
+        checked.is_err_and(|fault| fault.0 == StatusCode::BAD_REQUEST)
     }
 
     #[test]
     fn a_closing_list_names_each_head_once_and_in_order() {
-        assert!(check_heads(&listed(&[])).is_ok());
-        assert!(check_heads(&listed(&[head(1), head(2)])).is_ok());
-        assert!(refused(&listed(&[head(2), head(1)])));
-        assert!(refused(&listed(&[head(1), head(1)])));
+        assert!(ordered_heads(&listed(&[])).is_ok());
+        assert!(ordered_heads(&listed(&[head(1), head(2)])).is_ok());
+        assert!(refused(ordered_heads(&listed(&[head(2), head(1)]))));
+        assert!(refused(ordered_heads(&listed(&[head(1), head(1)]))));
+        assert!(refused(check_shared_heads(&listed(&[head(1), head(1)]))));
     }
 
     #[test]
-    fn a_closing_list_may_hold_every_allowed_head_but_nothing_beyond() {
-        assert!(check_heads(&numbered(MAX_CLOSING_HEADS)).is_ok());
-        assert!(refused(&numbered(MAX_CLOSING_HEADS + 1)));
+    fn a_shared_list_may_hold_every_allowed_head_but_nothing_beyond() {
+        assert!(check_shared_heads(&numbered(MAX_SHARED_HEADS)).is_ok());
+        assert!(refused(check_shared_heads(&numbered(MAX_SHARED_HEADS + 1))));
+    }
+
+    #[test]
+    fn a_rotation_list_may_merge_more_heads_than_one_shared_list_holds() {
+        assert!(ordered_heads(&numbered(MAX_SHARED_HEADS + 1)).is_ok());
     }
 
     #[test]
@@ -275,8 +289,8 @@ mod tests {
 
         trailing.push(0);
 
-        assert!(refused(&[]));
-        assert!(refused(b"not a list of heads"));
-        assert!(refused(&trailing));
+        assert!(refused(ordered_heads(&[])));
+        assert!(refused(ordered_heads(b"not a list of heads")));
+        assert!(refused(ordered_heads(&trailing)));
     }
 }

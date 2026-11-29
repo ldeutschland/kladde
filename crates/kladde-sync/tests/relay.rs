@@ -2,7 +2,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use kladde_crypto::{self as c};
 use kladde_protocol::account::{
-    ChainHead, DeviceClosing, MAX_CLOSING_HEADS, NewSpace, PROOF_HEADER, closing_message,
+    ChainHead, DeviceClosing, MAX_SHARED_HEADS, NewSpace, PROOF_HEADER, closing_message,
     erase_blob_message, purge_message, remove_space_message, space_key_message,
 };
 
@@ -1210,14 +1210,36 @@ async fn the_relay_refuses_closing_lists_out_of_order_or_beyond_the_limit() {
         b"no heads".to_vec(),
         chain_heads(&a, [2, 1]),
         chain_heads(&a, [1, 1]),
-        chain_heads(&a, (1..).take(MAX_CLOSING_HEADS + 1)),
+        chain_heads(&a, (1..).take(MAX_SHARED_HEADS + 1)),
     ];
 
     for heads in refused {
         assert_eq!(share_closing(&http, &base, &a, heads).await, 400);
     }
 
-    let most = chain_heads(&a, (1..).take(MAX_CLOSING_HEADS));
+    let most = chain_heads(&a, (1..).take(MAX_SHARED_HEADS));
 
     assert_eq!(share_closing(&http, &base, &a, most).await, 204);
+}
+
+#[tokio::test]
+#[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
+async fn a_key_change_goes_through_after_one_device_filled_its_closing_list() {
+    let http = reqwest::Client::new();
+    let (base, origin, user, _) = fresh_account(&http).await;
+    let a = login(&http, &origin, &user, PASSWORD, None).await.unwrap();
+    let phone = login(&http, &origin, &user, PASSWORD, None).await.unwrap();
+    let full = chain_heads(&a, (1..).take(MAX_SHARED_HEADS));
+
+    assert_eq!(share_closing(&http, &base, &a, full).await, 204);
+    assert_eq!(
+        share_closing(&http, &base, &phone, chain_heads(&phone, [1])).await,
+        204
+    );
+
+    let password = Proof::Password(PASSWORD);
+
+    rekey(&http, &origin, &user, password, PASSWORD, &c::key())
+        .await
+        .unwrap();
 }
