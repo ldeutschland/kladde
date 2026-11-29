@@ -24,6 +24,7 @@ interface Found {
   page: Page;
   files: SearchHit[];
   snippet: string;
+  matched: string;
   similar: boolean;
 }
 
@@ -53,13 +54,20 @@ function groupHits(book: Notebook, hits: SearchHit[], similar: Set<string>) {
       page,
       files: [],
       snippet: "",
+      matched: "",
       similar: true,
     };
 
     byPage.set(page.id, result);
     result.similar &&= similar.has(hitKey(hit));
-    if (hit.file) result.files.push(hit);
-    else result.snippet = hit.snippet;
+
+    if (hit.file) {
+      result.files.push(hit);
+      continue;
+    }
+
+    result.snippet = hit.snippet;
+    result.matched = hit.matched ?? "";
   }
 
   return Array.from(byPage.values());
@@ -70,7 +78,13 @@ function recentFound(book: Notebook, all: Page[]): Found[] {
     .filter((p) => !p.archived && p.kind !== "chat")
     .sort((a, b) => book.editedAt(b) - book.editedAt(a))
     .slice(0, RECENT_COUNT)
-    .map((page) => ({ page, files: [], snippet: "", similar: false }));
+    .map((page) => ({
+      page,
+      files: [],
+      snippet: "",
+      matched: "",
+      similar: false,
+    }));
 }
 
 function SearchResult({
@@ -90,12 +104,17 @@ function SearchResult({
 }) {
   const { page, files, snippet } = found;
   const terms = searchTerms(query);
+  const pageTerms = found.similar && found.matched ? [found.matched] : terms;
   const lowerQuery = query.trim().toLowerCase();
   const parent = page.parent ? book.pages.get(page.parent) : undefined;
 
   return (
     <div className="search-result">
-      <button onClick={(e) => openFound(page.id, { terms }, wantsNewTab(e))}>
+      <button
+        onClick={(e) =>
+          openFound(page.id, { terms: pageTerms }, wantsNewTab(e))
+        }
+      >
         <PageIcon page={page} />
         <span className="grow searchhit">
           <span>

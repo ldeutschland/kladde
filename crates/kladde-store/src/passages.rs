@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 const PAGE_FILE: &str = "";
 const SNIPPET_CHARS: usize = 360;
+const MATCHED_CHARS: usize = 120;
 const MAX_PASSAGES: usize = 64;
 const MAX_PASSAGE_BYTES: usize = 8192;
 const MAX_DIGEST_BYTES: usize = 128;
@@ -93,6 +94,12 @@ fn file_key(source: &PassageSource) -> String {
 
 fn snippet(text: &str) -> String {
     tidy(&text.chars().take(SNIPPET_CHARS).collect::<String>())
+}
+
+fn lead(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+
+    line.trim().chars().take(MATCHED_CHARS).collect()
 }
 
 fn current_text(
@@ -283,14 +290,16 @@ impl Store {
         Ok(self
             .0
             .query_row(FOUND, [id], |r| {
+                let text: String = r.get(4)?;
+
                 Ok(SearchHit {
                     doc: uuid_col(r, 0)?,
                     file: r.get(1)?,
                     name: r.get(2)?,
                     offset: r.get(3)?,
-                    snippet: snippet(&r.get::<_, String>(4)?),
+                    snippet: snippet(&text),
                     page: r.get(5)?,
-                    matched: String::new(),
+                    matched: lead(&text),
                 })
             })
             .optional()?)
