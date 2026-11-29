@@ -22,6 +22,7 @@ pub fn load_manifest(
     let note = workspace_note(&app, &vault, id)?;
 
     search_index::wake();
+    crate::local_ai::semantic::wake();
 
     Ok(with_revision_prefix(note.rev, &note.data))
 }

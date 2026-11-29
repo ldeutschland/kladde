@@ -17,7 +17,6 @@ static WORK: Notify = Notify::const_new();
 
 pub fn wake() {
     WORK.notify_one();
-    crate::local_ai::semantic::wake();
 }
 
 const MEDIA_SUFFIXES: [&str; 14] = [
@@ -109,6 +108,8 @@ pub async fn index_files(app: AppHandle) {
             {
                 break;
             }
+
+            crate::local_ai::semantic::wake();
         }
 
         share_found_texts(&app, &vault, shareable);

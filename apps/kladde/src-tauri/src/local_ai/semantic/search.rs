@@ -94,6 +94,12 @@ fn hidden_docs(hidden: Vec<Uuid>) -> Option<HashSet<String>> {
     (hidden.len() <= MAX_HIDDEN).then(|| hidden.iter().map(Uuid::to_string).collect())
 }
 
+fn searchable(app: &AppHandle, space: Uuid) -> bool {
+    crate::local_ai::SUPPORTED
+        && models::installed(app, &SEARCH_MODEL).is_some()
+        && controls::enabled(app, &app.state::<Vault>(), space)
+}
+
 #[tauri::command]
 pub async fn semantic_search(
     app: AppHandle,
@@ -104,15 +110,16 @@ pub async fn semantic_search(
 ) -> Result<Vec<SearchHit>, String> {
     let query = search_query(&query).ok_or(INVALID)?;
     let hidden = hidden_docs(hidden.unwrap_or_default()).ok_or(INVALID)?;
-    let ready = crate::local_ai::SUPPORTED && models::installed(&app, &SEARCH_MODEL).is_some();
 
-    if !ready || !controls::enabled(&app, &app.state::<Vault>(), space) {
-        return Ok(vec![]);
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if !searchable(&app, space) {
+            return Ok(vec![]);
+        }
 
-    tauri::async_runtime::spawn_blocking(move || similar(&app, space, &query, parent, &hidden))
-        .await
-        .map_err(|_| "failed")?
+        similar(&app, space, &query, parent, &hidden)
+    })
+    .await
+    .map_err(|_| "failed")?
 }
 
 #[cfg(test)]

@@ -18,8 +18,8 @@ const NEXT_PAGE: &str = "SELECT n.id,n.title,n.body,e.digest FROM notes n
      AND (e.doc IS NULL OR e.stale=1 OR e.model!=?2) AND COALESCE(s.time,0)<=?3
      LIMIT 1";
 
-const NEXT_FILE: &str = "SELECT f.doc,f.file,f.name,w.body,e.digest FROM page_files f
-     JOIN notes n ON n.id=f.doc JOIN file_words w ON w.rowid=f.rowid
+const NEXT_FILE: &str = "SELECT f.doc,f.file,f.name,COALESCE((SELECT body FROM file_words WHERE rowid=f.rowid),''),e.digest
+     FROM page_files f JOIN notes n ON n.id=f.doc
      LEFT JOIN embedded e ON e.doc=f.doc AND e.file=f.file
      WHERE n.space=?1 AND n.archived=0 AND f.status IN ('ready','partial')
      AND (e.doc IS NULL OR e.stale=1 OR e.model!=?2)
