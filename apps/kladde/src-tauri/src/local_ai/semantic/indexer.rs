@@ -210,6 +210,10 @@ pub async fn index(app: AppHandle) {
         let worker = app.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || index_pending(&worker)).await;
 
-        engine::release_idle();
+        if controls::away() {
+            engine::release();
+        } else {
+            engine::release_idle();
+        }
     }
 }

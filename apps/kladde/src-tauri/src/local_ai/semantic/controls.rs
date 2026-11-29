@@ -16,6 +16,7 @@ const ON: &[u8] = b"1";
 const UNKNOWN_SPACE: &str = "Unknown notebook";
 
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static AWAY: AtomicBool = AtomicBool::new(false);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
 fn setting_key(space: Uuid) -> String {
@@ -61,7 +62,23 @@ pub(super) fn load_pause(app: &AppHandle) {
 }
 
 pub(super) fn paused() -> bool {
-    PAUSED.load(Ordering::Acquire)
+    PAUSED.load(Ordering::Acquire) || away()
+}
+
+pub(super) fn away() -> bool {
+    AWAY.load(Ordering::Acquire)
+}
+
+#[cfg(target_os = "ios")]
+pub fn leave() {
+    AWAY.store(true, Ordering::Release);
+    engine::release();
+}
+
+#[cfg(target_os = "ios")]
+pub fn come_back() {
+    AWAY.store(false, Ordering::Release);
+    indexer::wake();
 }
 
 pub(super) fn epoch() -> u64 {

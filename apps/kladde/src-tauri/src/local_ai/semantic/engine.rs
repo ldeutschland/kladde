@@ -25,8 +25,7 @@ fn slot() -> MutexGuard<'static, Option<Loaded>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-#[cfg(target_os = "ios")]
-pub fn release() {
+pub(super) fn release() {
     if let Ok(mut slot) = EMBEDDER.try_lock() {
         *slot = None;
     }

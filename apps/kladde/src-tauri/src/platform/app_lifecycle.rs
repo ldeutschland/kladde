@@ -47,7 +47,7 @@ extern "C" fn network_changed() {
 #[cfg(target_os = "ios")]
 extern "C" fn leaving() {
     crate::local_ai::release();
-    crate::local_ai::semantic::release();
+    crate::local_ai::semantic::leave();
     let hold = Hold::adopted();
     let Some(app) = APP.get().cloned() else {
         return;
@@ -62,6 +62,8 @@ extern "C" fn leaving() {
 
 #[cfg(target_os = "ios")]
 extern "C" fn returning() {
+    crate::local_ai::semantic::come_back();
+
     if let Some(app) = APP.get() {
         crate::attachments::uploads::resume(app);
         crate::sync::live_watch::wake(app);
