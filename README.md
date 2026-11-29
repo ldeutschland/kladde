@@ -8,6 +8,8 @@ Runs on macOS 26 and iOS 26. Windows and Android are planned.
 
 <a href="https://apps.apple.com/de/app/kladde-notizbuch/id6838024441"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us" alt="Download on the App Store" width="220"></a>
 
+(available only in Germany)
+
 Available for Mac and iPhone, or [build it yourself](#building-the-app).
 
 ![A page in Kladde on the Mac](docs/screenshots/editor.png)
