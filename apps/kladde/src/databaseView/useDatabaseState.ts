@@ -5,11 +5,14 @@ import type { Ask } from "../ui/dialog";
 import { localDate } from "../database/rules";
 import { addView, fields, views } from "../database/fields";
 import { selectRows, summarize } from "../database/selectRows";
+import { recallOnDevice, rememberOnDevice } from "../platform/deviceMemory";
 import { CARD_STEP } from "./BoardView";
 import type { CellTarget } from "./CellEditor";
 import { useRowHeights, useRows, useScrollOffset, useToday } from "./useRows";
 import { useSelection } from "./useSelection";
 import type { Menu } from "./types";
+
+const VIEW_STORE = "kladde-database-views";
 
 export interface DatabaseProps {
   book: Notebook;
@@ -23,7 +26,7 @@ export interface DatabaseProps {
 
 export function useDatabaseState(props: DatabaseProps) {
   const { book, db, t, mobile } = props;
-  const panels = usePanels();
+  const panels = usePanels(db.id);
   const today = useToday();
   const { rows, setRows, scope } = useRows(book, db);
   const heights = useRowHeights();
@@ -69,11 +72,28 @@ export function useDatabaseState(props: DatabaseProps) {
   };
 }
 
-function usePanels() {
+function lastView(db: string) {
+  const view = recallOnDevice(VIEW_STORE, db);
+
+  return typeof view === "string" ? view : "";
+}
+
+function useChosenView(db: string) {
+  const [selected, setSelected] = useState(() => lastView(db));
+
+  function choose(view: string) {
+    setSelected(view);
+    rememberOnDevice(VIEW_STORE, db, view || null);
+  }
+
+  return { selected, choose };
+}
+
+function usePanels(db: string) {
   const [automationOpen, showAutomations] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [query, setQuery] = useState("");
-  const [selected, choose] = useState("");
+  const { selected, choose } = useChosenView(db);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CellTarget | null>(null);
   const [bulkEdit, setBulkEdit] = useState<CellTarget | null>(null);
