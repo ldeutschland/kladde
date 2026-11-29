@@ -10,7 +10,7 @@ import {
 } from "../search/search";
 import {
   defaultSearchMode,
-  meaningAvailable,
+  searchMode,
   useSemanticStatus,
   type SearchMode,
 } from "../search/semantic";
@@ -45,11 +45,11 @@ async function matches(book: Notebook, query: string, mode: SearchMode) {
 
 function useSearchMode(book: Notebook, active: boolean) {
   const semantic = useSemanticStatus(book.id, active).status;
-  const [chosen, setMode] = useState<SearchMode>(() => defaultSearchMode(book));
-  const mode = meaningAvailable(semantic) ? chosen : "words";
+  const [chosen, setMode] = useState<SearchMode | null>(null);
+  const mode = searchMode(semantic, chosen, defaultSearchMode(book));
 
   useEffect(() => {
-    if (active) setMode(defaultSearchMode(book));
+    if (active) setMode(null);
   }, [active, book]);
 
   return { semantic, mode, setMode };

@@ -50,6 +50,7 @@ const PHASE_WORDS: Record<SemanticPhase, Word> = {
   ready: "semanticReady",
 };
 const SHOWS_PERCENT = new Set<SemanticPhase>(["indexing", "paused"]);
+const COMPLETE_PHASES = new Set<SemanticPhase>(["ready", "waiting"]);
 
 function knownMode(value: unknown): value is SearchMode {
   return SEARCH_MODES.includes(value as SearchMode);
@@ -71,6 +72,26 @@ export function setDefaultSearchMode(book: Notebook, mode: SearchMode) {
 
 export function meaningAvailable(status: SemanticStatus | null) {
   return !!status?.supported && status.enabled && status.installed;
+}
+
+function meaningReady(status: SemanticStatus | null) {
+  return (
+    !!status &&
+    meaningAvailable(status) &&
+    COMPLETE_PHASES.has(status.phase) &&
+    status.passages > 0
+  );
+}
+
+export function searchMode(
+  status: SemanticStatus | null,
+  chosen: SearchMode | null,
+  preferred: SearchMode,
+): SearchMode {
+  if (!meaningAvailable(status)) return "words";
+  if (chosen) return chosen;
+
+  return preferred === "meaning" && !meaningReady(status) ? "both" : preferred;
 }
 
 export function indexPercent(status: SemanticStatus) {
