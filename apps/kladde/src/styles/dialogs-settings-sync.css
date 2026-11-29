@@ -512,6 +512,12 @@ button.dangerlink svg.lucide {
   .disclose .chevron {
     transition: transform 0.15s ease;
   }
+  .embedresize::before,
+  .embedresize::after {
+    transition:
+      opacity 0.15s ease,
+      background-color 0.15s ease;
+  }
   .segmented > button,
   .searchmodes > button {
     transition:

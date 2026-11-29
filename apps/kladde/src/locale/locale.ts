@@ -759,6 +759,11 @@ const copy = {
   group: ["Gruppieren", "Group"],
   none: ["Keine", "None"],
   newView: ["Ansicht hinzufügen", "Add view"],
+  resizeDatabase: ["Höhe der Datenbank ändern", "Resize database"],
+  resizeDatabaseHint: [
+    "Ziehen ändert die Höhe, Doppelklick setzt sie zurück",
+    "Drag to resize, double-click to reset",
+  ],
   csv: ["CSV exportieren", "Export CSV"],
   importInfo: [
     "Importiere Markdown und CSV als Seiten und Datenbanken. PDFs, Bilder und Dokumente werden als durchsuchbare Anhänge eingefügt.",

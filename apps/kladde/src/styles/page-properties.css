@@ -94,6 +94,79 @@
 .inlinedb {
   margin: 24px 0;
 }
+.inlinedb > .database {
+  margin-bottom: 0;
+}
+.inlinedb[data-sized] > .database > .rowviewport {
+  height: var(--embed-height);
+  max-height: none;
+}
+.inlinedb[data-sized] > .database > :is(.board, .calendarview) {
+  height: var(--embed-height);
+  padding-top: 0;
+  overflow: auto;
+}
+.inlinedb[data-sized] :is(.column > header, .calhead) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+}
+.inlinedb[data-sized] > .database > .board {
+  align-items: flex-start;
+}
+.inlinedb[data-sized] .column {
+  min-height: 100%;
+}
+.inlinedb[data-sized] .column > header {
+  height: 40px;
+  padding-top: 12px;
+}
+.inlinedb[data-sized] .calhead {
+  height: 48px;
+  padding-top: 8px;
+}
+.embedresize {
+  position: relative;
+  height: 14px;
+  margin-top: 2px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.embedresize:focus-visible {
+  outline: none;
+}
+.embedresize::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+}
+.embedresize::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border-strong);
+  opacity: 0;
+}
+.inlinedb:hover > .embedresize::after,
+.embedresize:focus-visible::after {
+  opacity: 1;
+}
+.embedresize:is(:hover, :focus-visible, [data-dragging])::before {
+  background: var(--focus);
+}
+.embedresize:is(:hover, [data-dragging])::after {
+  background: var(--accent);
+  opacity: 1;
+}
 .inlinetitle {
   display: flex;
   align-items: center;

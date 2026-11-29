@@ -24,6 +24,7 @@ import { allowDrop, carriesFiles, droppedFiles } from "../ui/dragDrop";
 import { viewKey } from "./viewMemory";
 import { COVER_TONES, STARTER_ICONS, pick } from "./commands";
 import { Database, Editor, Properties } from "./lazyParts";
+import { EmbedFrame } from "./EmbedFrame";
 import { PageButton } from "./PageButton";
 import { TitleField } from "./TitleField";
 import type { ActiveEditor } from "./useActiveEditor";
@@ -104,7 +105,7 @@ function InlineDb({
   const page = book.pages.get(db.id);
 
   return (
-    <section className="inlinedb">
+    <EmbedFrame db={db.id} resizable={!props.mobile} t={props.t}>
       <button className="inlinetitle" onClick={() => openPage(db.id)}>
         {page && <PageIcon page={page} />}
         {page?.title || props.t("untitled")}
@@ -112,7 +113,7 @@ function InlineDb({
       <ErrorBoundary key={db.id} fallback={<ViewFailed t={props.t} />}>
         <Database {...props} book={book} db={db} />
       </ErrorBoundary>
-    </section>
+    </EmbedFrame>
   );
 }
 
