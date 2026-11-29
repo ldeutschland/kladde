@@ -8,7 +8,7 @@ use crate::{
 use kladde_store::{EmbeddedPassage, PassageSource};
 use std::{
     sync::Mutex,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use tauri::{AppHandle, Manager};
@@ -17,10 +17,11 @@ use uuid::Uuid;
 
 const SETTLE_SECONDS: i64 = 30;
 const PASS_PAUSE: Duration = Duration::from_secs(60);
+const FAILURE_PAUSE: Duration = Duration::from_secs(600);
 
 static WORK: Notify = Notify::const_new();
 static WORKING: Mutex<Option<Uuid>> = Mutex::new(None);
-static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+static FAILURE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
 pub fn wake() {
     WORK.notify_one();
@@ -37,13 +38,24 @@ fn set_working(space: Option<Uuid>) {
 }
 
 pub(super) fn failure() -> Option<String> {
-    FAILURE.lock().ok().and_then(|failure| failure.clone())
+    FAILURE
+        .lock()
+        .ok()
+        .and_then(|failure| failure.as_ref().map(|(reason, _)| reason.clone()))
 }
 
 fn set_failure(failure: Option<String>) {
     if let Ok(mut stored) = FAILURE.lock() {
-        *stored = failure;
+        *stored = failure.map(|reason| (reason, Instant::now()));
     }
+}
+
+fn backing_off() -> bool {
+    FAILURE.lock().is_ok_and(|failure| {
+        failure
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() < FAILURE_PAUSE)
+    })
 }
 
 pub(super) fn clear_failure() {
@@ -152,16 +164,17 @@ fn enabled_spaces(app: &AppHandle, vault: &Vault) -> Result<Vec<Uuid>, String> {
 
 fn index_spaces(app: &AppHandle, vault: &Vault, epoch: u64) -> Result<(), String> {
     vault.access(app, |store| store.drop_orphan_passages())?;
+    let mut indexed = Ok(());
 
     for space in enabled_spaces(app, vault)? {
         set_working(Some(space));
-        let indexed = index_space(app, vault, space, epoch);
+        let result = index_space(app, vault, space, epoch);
 
         set_working(None);
-        indexed?;
+        indexed = indexed.and(result);
     }
 
-    Ok(())
+    indexed
 }
 
 fn index_pending(app: &AppHandle) {
@@ -170,7 +183,7 @@ fn index_pending(app: &AppHandle) {
 
     controls::load_pause(app);
 
-    if !ready || controls::paused() {
+    if !ready || controls::paused() || backing_off() {
         return;
     }
 

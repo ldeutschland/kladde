@@ -95,15 +95,35 @@ function progressText(status: SemanticStatus, t: T) {
     .replace("{passages}", counts.format(status.passages));
 }
 
-function pauseWord(status: SemanticStatus) {
-  if (status.paused) return "semanticResume";
+function IndexActions({ controls }: { controls: Controls }) {
+  const { status, t } = controls;
+  const retry = !!status.failure && !status.paused;
 
-  return status.failure ? "retry" : "semanticPause";
+  return (
+    <div className="semanticactions">
+      <button
+        onClick={() =>
+          void attempt(controls, () => pauseSemantic(!status.paused))
+        }
+      >
+        {t(status.paused ? "semanticResume" : "semanticPause")}
+      </button>
+      {retry && (
+        <button
+          onClick={() => void attempt(controls, () => pauseSemantic(false))}
+        >
+          {t("retry")}
+        </button>
+      )}
+      <button onClick={() => void rebuild(controls)}>
+        {t("semanticRebuild")}
+      </button>
+    </div>
+  );
 }
 
 function IndexStatus({ controls }: { controls: Controls }) {
   const { status, t } = controls;
-  const resume = status.paused || !!status.failure;
 
   return (
     <div className="semanticstatus">
@@ -120,16 +140,7 @@ function IndexStatus({ controls }: { controls: Controls }) {
       />
       <small>{progressText(status, t)}</small>
       {status.failure && <p role="alert">{status.failure}</p>}
-      <div className="semanticactions">
-        <button
-          onClick={() => void attempt(controls, () => pauseSemantic(!resume))}
-        >
-          {t(pauseWord(status))}
-        </button>
-        <button onClick={() => void rebuild(controls)}>
-          {t("semanticRebuild")}
-        </button>
-      </div>
+      <IndexActions controls={controls} />
       <p className="settinghint">{t("semanticPauseHint")}</p>
     </div>
   );
