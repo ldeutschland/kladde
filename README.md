@@ -172,7 +172,7 @@ Changing the password, recovering with the phrase or removing a device triggers 
 
 The old phrase stops working and every device has to sign in again. When a device that already knows the account signs in again, it checks that the new key sets continue the old ones. A server that tries to swap in keys of its own is rejected. Until the server has confirmed a rotation, sync stays paused.
 
-After a rotation, an entry certified under an earlier identity key is only accepted if its chain ends exactly at an entry on a closing list signed by the current identity. A removed device still knows the old identity key, but it cannot add anything to the history, not even together with the relay. Everything written before the rotation stays readable, also on a device that signs in for the first time, for example after recovering with the phrase.
+After a rotation, an entry certified under an earlier identity key is only accepted if its chain ends exactly at an entry on a closing list signed by the current identity. A removed device still knows the old identity key, but it cannot add anything to the history, not even together with the relay. Everything written before the rotation stays readable, also on a device that signs in for the first time, for example after recovering with the phrase. The relay only stores closing lists that name each chain end once and in order, and the lists a single device signs take at most 4 MiB across all notebooks.
 
 ### What the relay can see
 
