@@ -8,6 +8,8 @@ Currently supported: macOS, iOS
 
 Planned: Windows, Android
 
+![A page in Kladde on the Mac](docs/screenshots/editor.png)
+
 ## Features
 
 - **Notebooks**: create, rename and delete them under **Manage notebooks**
@@ -20,6 +22,33 @@ Planned: Windows, Android
 - **Audio notes** with on-device transcription
 - **End-to-end encrypted sync** between your own devices
 - **Optional AI agent** via OpenRouter, off by default
+
+## Screenshots
+
+### Databases
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/database-table.png" alt="Table view of a reading list database"></td>
+    <td><img src="docs/screenshots/database-board.png" alt="Board view of the same database, grouped by status"></td>
+  </tr>
+  <tr>
+    <td align="center">Table view</td>
+    <td align="center">Board view, grouped by status</td>
+  </tr>
+</table>
+
+### Dark mode
+
+![The same page in dark mode](docs/screenshots/editor-dark.png)
+
+### iPhone
+
+<p align="center">
+  <img src="docs/screenshots/iphone-home.png" alt="Home screen on the iPhone" width="280">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/iphone-page.png" alt="A page on the iPhone" width="280">
+</p>
 
 ## Structure
 
