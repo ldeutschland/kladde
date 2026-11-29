@@ -126,6 +126,23 @@ function hiddenFromSearch(run: AgentRun, request: ToolRequest, page: Page) {
   );
 }
 
+function rankedHits(
+  request: ToolRequest,
+  exactHits: SearchHit[],
+  similar: SearchHit[],
+  query: string,
+) {
+  const hits = fusedHits([exactHits, similar]);
+  const found = new Set(exactHits.map((hit) => hit.doc));
+  const titled = titleHits(request.visible, found, query);
+  const listed = new Set(hits.map(hitKey));
+
+  return {
+    hits: [...hits, ...titled.filter((hit) => !listed.has(hitKey(hit)))],
+    exact: new Set([...exactHits, ...titled].map(hitKey)),
+  };
+}
+
 function linksHidden(entry: Entry, request: ToolRequest) {
   const stored = entry.doc.getMap("meta").get("text");
 
@@ -159,7 +176,7 @@ async function shownSnippet(
 }
 
 async function search(run: AgentRun, request: ToolRequest) {
-  const { args, pages, visible } = request;
+  const { args, pages } = request;
   const query = textArg(args.query, SEARCH_QUERY).trim();
 
   if (!query) throw Error("Enter search terms");
@@ -170,10 +187,7 @@ async function search(run: AgentRun, request: ToolRequest) {
     searchContent(run.book.id, query, parent),
     semanticContent(run.book.id, query, parent),
   ]);
-  const exact = new Set(result.hits.map(hitKey));
-  const hits = fusedHits([result.hits, similar]);
-
-  hits.push(...titleHits(visible, new Set(hits.map((hit) => hit.doc)), query));
+  const { hits, exact } = rankedHits(request, result.hits, similar, query);
   const matches = [];
 
   for (const hit of hits) {
