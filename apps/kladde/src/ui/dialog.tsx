@@ -9,6 +9,7 @@ import {
 } from "react";
 import { ChevronLeft, X } from "lucide-react";
 import type { T } from "../locale/locale";
+import { useSheet } from "./sheet";
 
 const POPOVER_ROOM = 320;
 
@@ -63,6 +64,8 @@ export function Panel({
   keep?: boolean;
   back?: PanelBack;
 }) {
+  const sheet = useSheet(close, !keep);
+
   return (
     <Dialog.Root
       open
@@ -73,6 +76,7 @@ export function Panel({
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
         <Dialog.Content
+          ref={sheet}
           aria-describedby={undefined}
           className={"panel " + className}
           onInteractOutside={(event) => {
@@ -115,6 +119,7 @@ export function Popover({
   width?: number;
   cover?: boolean;
 }) {
+  const sheet = useSheet(close, true);
   const left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
   const spaceBelow = innerHeight - anchor.bottom;
   const above = !cover && spaceBelow < POPOVER_ROOM && anchor.top > spaceBelow;
@@ -137,6 +142,7 @@ export function Popover({
       <Dialog.Portal>
         <Dialog.Overlay className="clear" />
         <Dialog.Content
+          ref={sheet}
           aria-describedby={undefined}
           className={above ? "popover above" : "popover"}
           style={position}

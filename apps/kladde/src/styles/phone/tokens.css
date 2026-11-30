@@ -8,7 +8,7 @@
   --glass-blur: blur(20px) saturate(180%);
   --sheet-glass: color-mix(in srgb, var(--popover) 86%, transparent);
   --sheet-gap: 8px;
-  --sheet-radius: 32px;
+  --sheet-radius: 44px;
   --sheet-lift: calc(var(--sheet-bottom) + var(--sheet-gap));
   --sheet-room: calc(
     var(--app-height, 100dvh) - env(safe-area-inset-top) - 2 * var(--sheet-gap)

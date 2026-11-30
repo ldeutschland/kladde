@@ -17,6 +17,17 @@ body:has(.phone) .panel {
   font-size: 16px;
   overscroll-behavior: contain;
 }
+body:has(.phone) :is(.panel, .popover)[data-tall] {
+  left: 0;
+  right: 0;
+  bottom: var(--sheet-bottom);
+  width: 100%;
+  height: calc(var(--sheet-room) + var(--sheet-gap));
+  max-height: none;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
 body:has(.phone) .panel:not(.palette, .peek, .versions, :has(> header))::before,
 body:has(.phone) .popover::before {
   content: "";
@@ -60,7 +71,21 @@ body:has(.phone) .panel > header::before {
   translate: -50% 0;
 }
 body:has(.phone) .panel h2 {
-  font-size: 20px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 17px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body:has(.phone) .panel > header:not(:has(.panelback)) > button {
+  order: -1;
+}
+body:has(.phone) .panel > header:not(:has(.panelback))::after {
+  content: "";
+  flex: none;
+  width: 36px;
 }
 body:has(.phone) .panel > header button {
   display: grid;
