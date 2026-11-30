@@ -97,6 +97,9 @@
   width: 40px;
   color: var(--light);
 }
+.pagesview :is(.sectionadd, .childadd) {
+  display: none;
+}
 .pagesview .treemark {
   display: grid;
 }

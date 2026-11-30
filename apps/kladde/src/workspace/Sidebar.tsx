@@ -203,13 +203,11 @@ export function PagesContent({
   t,
   shared,
   capture,
-  settings,
 }: {
   parts: RailParts;
   t: T;
   shared: number;
   capture: () => void;
-  settings: () => void;
 }) {
   return (
     <>
@@ -224,10 +222,6 @@ export function PagesContent({
         </button>
         {parts.trash}
         {parts.sync}
-        <button onClick={settings}>
-          <Settings />
-          {t("settings")}
-        </button>
       </nav>
     </>
   );

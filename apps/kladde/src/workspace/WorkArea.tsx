@@ -152,7 +152,6 @@ function PagesList({ workspace }: { workspace: WorkspaceScope }) {
       t={workspace.t}
       shared={workspace.shared.length}
       capture={workspace.quick.capture}
-      settings={() => workspace.overlays.setModal("settings")}
     />
   );
 }

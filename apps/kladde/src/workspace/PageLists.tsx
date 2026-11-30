@@ -49,7 +49,11 @@ export function PageLists({
         <h3>{t("pages")}</h3>
         <span className="sectiontools">
           <SortButton book={book} t={t} />
-          <button aria-label={t("addPage")} onClick={create}>
+          <button
+            className="sectionadd"
+            aria-label={t("addPage")}
+            onClick={create}
+          >
             <Plus />
           </button>
         </span>
