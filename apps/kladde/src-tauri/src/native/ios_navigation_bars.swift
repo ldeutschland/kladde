@@ -20,6 +20,15 @@ private enum Measure {
     static let selectionAlpha: CGFloat = 0.1
     static let lensDelay = 0.12
     static let lensScale: CGFloat = 1.22
+    static let lensStiffness: CGFloat = 500
+    static let lensDamping: CGFloat = 36
+    static let lensStretch: CGFloat = 0.2
+    static let lensSquash: CGFloat = 0.5
+    static let stretchSpeed: CGFloat = 1400
+    static let rubberBand: CGFloat = 0.2
+    static let longestFrame: CGFloat = 1.0 / 30
+    static let lowestFrameRate: Float = 60
+    static let frameRate: Float = 120
     static let hoverScale: CGFloat = 1.12
     static let fade = 0.2
     static let spring = 0.4
@@ -114,6 +123,17 @@ private final class Swipe {
     }
 }
 
+private struct Spring {
+    var value: CGFloat
+    var speed: CGFloat = 0
+
+    mutating func step(toward target: CGFloat, by seconds: CGFloat) {
+        let pull = Measure.lensStiffness * (target - value) - Measure.lensDamping * speed
+        speed += pull * seconds
+        value += speed * seconds
+    }
+}
+
 private struct TabItem {
     let action: String
     let symbol: String
@@ -157,6 +177,9 @@ private final class Chrome: NSObject {
     private var selectionPins: [NSLayoutConstraint] = []
     private let lens = UIVisualEffectView()
     private let lensGlass = UIGlassEffect(style: .clear)
+    private var lensLink: CADisplayLink?
+    private var lensSpring = Spring(value: 0)
+    private var lensTarget: CGFloat = 0
     private var hovered: Int?
     private let tabs = UIStackView()
     private var tabButtons: [String: UIButton] = [:]
@@ -638,21 +661,50 @@ private final class Chrome: NSObject {
 
     private func liftLens(at x: CGFloat) {
         selectionFeedback.prepare()
-        placeLens(at: x)
+        let start = selection.convert(selection.bounds, to: lens.superview)
+        lens.bounds = CGRect(origin: .zero, size: start.size)
+        lens.center = CGPoint(x: start.midX, y: start.midY)
         lens.isHidden = false
+        lensSpring = Spring(value: start.midX)
+        aimLens(at: x)
+        startGliding()
         hover(tabIndex(at: x))
-        let lifted = UIAccessibility.isReduceMotionEnabled
-            ? CGAffineTransform.identity
-            : CGAffineTransform(scaleX: Measure.lensScale, y: Measure.lensScale)
+        let grow = UIAccessibility.isReduceMotionEnabled ? 1 : Measure.lensScale
+        let lifted = CGRect(x: 0, y: 0, width: start.width * grow, height: start.height * grow)
         settle {
             self.lens.effect = self.lensGlass
-            self.lens.transform = lifted
+            self.lens.bounds = lifted
             self.selection.alpha = 0
         }
     }
 
+    private func startGliding() {
+        lensLink?.invalidate()
+        let link = CADisplayLink(target: self, selector: #selector(glideFrame(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: Measure.lowestFrameRate,
+            maximum: Measure.frameRate,
+            preferred: Measure.frameRate
+        )
+        link.add(to: .main, forMode: .common)
+        lensLink = link
+    }
+
+    @objc private func glideFrame(_ link: CADisplayLink) {
+        let seconds = min(CGFloat(link.targetTimestamp - link.timestamp), Measure.longestFrame)
+        lensSpring.step(toward: lensTarget, by: seconds)
+        lens.center.x = lensSpring.value
+        lens.transform = stretch(for: lensSpring.speed)
+    }
+
+    private func stretch(for speed: CGFloat) -> CGAffineTransform {
+        guard !UIAccessibility.isReduceMotionEnabled else { return .identity }
+        let amount = min(abs(speed) / Measure.stretchSpeed, 1) * Measure.lensStretch
+        return CGAffineTransform(scaleX: 1 + amount, y: 1 - amount * Measure.lensSquash)
+    }
+
     private func follow(_ x: CGFloat) {
-        placeLens(at: x)
+        aimLens(at: x)
         let index = tabIndex(at: x)
         guard index != hovered else { return }
         selectionFeedback.selectionChanged()
@@ -668,25 +720,32 @@ private final class Chrome: NSObject {
     }
 
     private func dropLens(choosing: Bool) {
-        guard let index = hovered else { return }
+        guard let link = lensLink else { return }
+        link.invalidate()
+        lensLink = nil
+        let chosen = shownItem(hovered)
         hover(nil)
-        let items = shownItems
-        guard items.indices.contains(index) else { return }
-        let item = items[index]
-        if choosing, item.selectable, let button = tabButtons[item.action] {
+        if choosing, let chosen, chosen.selectable, let button = tabButtons[chosen.action] {
             moveSelection(to: button, animated: false)
         }
         let target = selection.convert(selection.bounds, to: lens.superview)
+        releaseLens(to: CGPoint(x: target.midX, y: target.midY))
         settle({
             self.lens.effect = nil
             self.lens.transform = .identity
             self.lens.bounds = CGRect(origin: .zero, size: target.size)
-            self.lens.center = CGPoint(x: target.midX, y: target.midY)
             self.selection.alpha = 1
         }, then: {
             self.lens.isHidden = self.hovered == nil
         })
-        if choosing { send(item.action) }
+        guard choosing, let chosen else { return }
+        send(chosen.action)
+    }
+
+    private func releaseLens(to point: CGPoint) {
+        let distance = point.x - lensSpring.value
+        let push = distance == 0 ? 0 : min(max(lensSpring.speed / distance, 0), Measure.maxSpring)
+        settle(push: push) { self.lens.center = point }
     }
 
     private func tabIndex(at x: CGFloat) -> Int {
@@ -696,13 +755,11 @@ private final class Chrome: NSObject {
         return min(max(Int(x / width), 0), count - 1)
     }
 
-    private func placeLens(at x: CGFloat) {
+    private func aimLens(at x: CGFloat) {
         let width = tabs.bounds.width / CGFloat(shownItems.count)
-        let center = min(max(x, width / 2), tabs.bounds.width - width / 2)
-        let cell = CGRect(x: center - width / 2, y: 0, width: width, height: tabs.bounds.height)
-        let frame = tabs.convert(cell, to: lens.superview)
-        lens.bounds = CGRect(origin: .zero, size: frame.size)
-        lens.center = CGPoint(x: frame.midX, y: frame.midY)
+        let inside = min(max(x, width / 2), tabs.bounds.width - width / 2)
+        let reach = inside + (x - inside) * Measure.rubberBand
+        lensTarget = tabs.convert(CGPoint(x: reach, y: 0), to: lens.superview).x
     }
 
     private func hover(_ index: Int?) {
@@ -718,18 +775,31 @@ private final class Chrome: NSObject {
         }
     }
 
-    private func shownButton(_ index: Int?) -> UIButton? {
+    private func shownItem(_ index: Int?) -> TabItem? {
         let items = shownItems
         guard let index, items.indices.contains(index) else { return nil }
-        return tabButtons[items[index].action]
+        return items[index]
     }
 
-    private func settle(_ changes: @escaping () -> Void, then finish: @escaping () -> Void = {}) {
+    private func shownButton(_ index: Int?) -> UIButton? {
+        shownItem(index).flatMap { tabButtons[$0.action] }
+    }
+
+    private func settle(
+        push: CGFloat = 0,
+        _ changes: @escaping () -> Void,
+        then finish: @escaping () -> Void = {}
+    ) {
         guard !UIAccessibility.isReduceMotionEnabled else {
             UIView.animate(withDuration: Measure.fade, animations: changes) { _ in finish() }
             return
         }
-        UIView.animate(springDuration: Measure.spring, bounce: Measure.bounce, animations: changes) { _ in finish() }
+        UIView.animate(
+            springDuration: Measure.spring,
+            bounce: Measure.bounce,
+            initialSpringVelocity: push,
+            animations: changes
+        ) { _ in finish() }
     }
 
     private func showBar() {
