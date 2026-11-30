@@ -18,6 +18,9 @@
   --field: rgba(242, 241, 238, 0.6);
   --popover: #ffffff;
   --card: #ffffff;
+  --grouped: #f4f3f0;
+  --grouped-card: #ffffff;
+  --segment-on: #ffffff;
   --card-shadow:
     rgba(15, 15, 15, 0.1) 0 0 0 1px, rgba(15, 15, 15, 0.1) 0 2px 4px;
   --shadow:
@@ -74,6 +77,9 @@
     --field: rgba(255, 255, 255, 0.055);
     --popover: #252525;
     --card: #252525;
+    --grouped: #191919;
+    --grouped-card: #262626;
+    --segment-on: #3d3d3d;
     --card-shadow: rgba(255, 255, 255, 0.094) 0 0 0 1px;
     --shadow:
       rgba(0, 0, 0, 0.2) 0 0 0 1px, rgba(0, 0, 0, 0.3) 0 3px 6px,
@@ -114,6 +120,9 @@
   --field: rgba(255, 255, 255, 0.055);
   --popover: #252525;
   --card: #252525;
+  --grouped: #191919;
+  --grouped-card: #262626;
+  --segment-on: #3d3d3d;
   --card-shadow: rgba(255, 255, 255, 0.094) 0 0 0 1px;
   --shadow:
     rgba(0, 0, 0, 0.2) 0 0 0 1px, rgba(0, 0, 0, 0.3) 0 3px 6px,

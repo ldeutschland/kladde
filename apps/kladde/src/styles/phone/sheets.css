@@ -309,11 +309,43 @@ body:has(.phone) .line button {
   display: grid;
   place-items: center;
 }
+body:has(.phone) .panel.settingspanel {
+  background: color-mix(in srgb, var(--grouped) 94%, transparent);
+}
 body:has(.phone) .settinggroup {
   gap: 0;
   overflow: hidden;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  background: var(--grouped-card);
+}
+body:has(.phone) .settinggroup .select {
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 0 0 8px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 17px;
+}
+body:has(.phone) .settinggroup .select:focus-visible {
+  box-shadow: none;
+  color: var(--accent-text);
+}
+body:has(.phone) .settinggroup .select svg.lucide {
+  width: 16px;
+  height: 16px;
+  margin-left: 0;
+}
+body:has(.phone) .settinggroup .syncbadge {
+  font-size: 15px;
+}
+body:has(.phone) .settinggroup .segmented {
+  background: var(--hover-strong);
+}
+body:has(.phone) .settinggroup .segmented > button[aria-checked="true"] {
+  background: var(--segment-on);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 body:has(.phone) .settinggroup > * + * {
   background-image: linear-gradient(var(--border), var(--border));
@@ -382,7 +414,8 @@ body:has(.phone) .settings > h3:first-child {
 body:has(.phone) .settings .settingnote {
   margin: 6px 16px 0;
 }
-body:has(.phone) .settinggroup :is(button, label, .settingrow, summary) {
+body:has(.phone) .settinggroup > :is(button, label, .settingrow),
+body:has(.phone) .settinggroup > .templates > summary {
   border-radius: 0;
 }
 body:has(.phone) .settinggroup > :is(button, label, .settingrow),
