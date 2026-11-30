@@ -8,6 +8,7 @@ import {
   Type,
   X,
 } from "lucide-react";
+import { useCallback, useRef } from "react";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Reveal } from "../search/reveal";
@@ -315,7 +316,16 @@ export function SearchPalette({
   mobile: boolean;
   actions: PaletteActions;
 }) {
-  const { query, setQuery } = search;
+  const { query, setQuery, scrolled } = search;
+  const resumed = !!search.returnTo;
+  const body = useRef<HTMLDivElement>(null);
+  const restoreScroll = useCallback(
+    (node: HTMLDivElement | null) => {
+      body.current = node;
+      if (node && resumed) node.scrollTop = scrolled.current;
+    },
+    [resumed, scrolled],
+  );
   const searching = !!query.trim();
   const found = searching
     ? groupHits(book, search.hits, search.similar)
@@ -327,14 +337,21 @@ export function SearchPalette({
       title={t("search")}
       t={t}
       close={actions.close}
+      focus={resumed ? body : undefined}
       className="palette searchpalette"
     >
-      <div className="palettebody" onKeyDown={listKeys}>
+      <div
+        ref={restoreScroll}
+        className="palettebody"
+        tabIndex={resumed ? -1 : undefined}
+        onKeyDown={listKeys}
+        onScroll={(e) => (scrolled.current = e.currentTarget.scrollTop)}
+      >
         <div className="searchrow">
           <label className="searchbox">
             <Search />
             <input
-              autoFocus
+              autoFocus={!resumed}
               aria-label={t("search")}
               placeholder={t(mobile ? "search" : "searchContents")}
               enterKeyHint="search"

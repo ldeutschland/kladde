@@ -1,6 +1,7 @@
 :root:has(.phone) {
   --top-space: calc(env(safe-area-inset-top) + 52px);
   --bar-space: calc(max(env(safe-area-inset-bottom), 24px) + 62px);
+  --bar-bottom: max(12px, calc(env(safe-area-inset-bottom) - 12px));
   --sheet-bottom: var(--keyboard, 0px);
   --glass: color-mix(in srgb, var(--popover) 60%, transparent);
   --glass-shine: rgba(255, 255, 255, 0.22);

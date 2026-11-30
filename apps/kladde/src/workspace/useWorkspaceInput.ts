@@ -30,8 +30,7 @@ export function useWorkspaceInput(
   useStepGestures(mobile, {
     can: (direction) =>
       !overlays.modal && !overlays.popup && navigation.canStep(direction),
-    go: (direction) =>
-      direction < 0 ? navigation.goBack() : navigation.nav(1),
+    go: (direction) => (direction < 0 ? actions.goBack() : navigation.nav(1)),
   });
   const menus = nativeMenuEntries(model, actions);
 
@@ -48,7 +47,7 @@ export function useWorkspaceInput(
     nativeChrome: model.nativeChrome,
     setNativeChrome: model.setNativeChrome,
     act: (action) => runChromeAction(model, actions, action, menus),
-    back: navigation.goBack,
+    back: actions.goBack,
   });
 }
 
@@ -115,7 +114,7 @@ function runChromeAction(
   if (action === "home" || action === "pages") navigation.showTab(action);
   if (action === "search") actions.showSearch();
   if (action === "ai" && model.ai.policy.enabled) actions.openAi();
-  if (action === "back") navigation.goBack();
+  if (action === "back") actions.goBack();
   if (action === "settings") overlays.setModal("settings");
   if (action === "add") overlays.showSheet("add", book.id);
   if (action === "more" && page) overlays.showSheet("page", page.id);

@@ -51,7 +51,7 @@ export function useWorkspaceModel(props: WorkspaceProps) {
   const toasts = useToast();
   const search = useSearch(book, overlays.modal === "search");
   const ai = useAiPanel(book);
-  const navigation = useWorkspaceNavigation(props, overlays, search, {
+  const navigation = useWorkspaceNavigation(props, overlays, {
     nativeChrome,
   });
   const editor = useActiveEditor();
@@ -125,17 +125,14 @@ export function useWorkspaceModel(props: WorkspaceProps) {
 function useWorkspaceNavigation(
   props: WorkspaceProps,
   overlays: ReturnType<typeof useOverlays>,
-  search: ReturnType<typeof useSearch>,
   { nativeChrome }: { nativeChrome: boolean },
 ) {
   const { setModal, setPopup, setRow } = overlays;
-  const { setQuery } = search;
   const leave = useCallback(() => {
     setModal(null);
     setPopup(null);
     setRow(null);
-    setQuery("");
-  }, [setModal, setPopup, setRow, setQuery]);
+  }, [setModal, setPopup, setRow]);
 
   return usePageNavigation({
     book: props.book,

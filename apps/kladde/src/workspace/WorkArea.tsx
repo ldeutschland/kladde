@@ -52,7 +52,7 @@ function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
         book={book}
         page={navigation.page}
         t={t}
-        back={navigation.goBack}
+        back={workspace.goBack}
         more={(shown) => overlays.showSheet("page", shown.id)}
         settings={() => overlays.setModal("settings")}
       />

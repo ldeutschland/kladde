@@ -182,20 +182,26 @@ body:has(.phone) .searchmodes > button svg.lucide {
   width: 16px;
   height: 16px;
 }
-body:has(.phone) .searchpalette {
-  padding-bottom: 0;
+body:has(.phone) .panel.searchpalette {
+  bottom: 0;
+  height: auto;
+  padding-inline: 0;
+  padding-bottom: var(--keyboard, 0px);
 }
 body:has(.phone) .searchpalette .palettebody {
   flex: 1;
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
+body:has(.phone) .searchpalette .palettebody:focus-visible {
+  outline: none;
+}
 body:has(.phone) .searchpalette .results {
   flex: 1 0 auto;
   order: 1;
   gap: 2px;
   overflow: visible;
-  padding: 8px 8px 12px;
+  padding: 8px 28px 12px;
 }
 body:has(.phone) .searchpalette .searchrow {
   position: sticky;
@@ -204,8 +210,7 @@ body:has(.phone) .searchpalette .searchrow {
   flex-wrap: wrap;
   gap: 10px;
   order: 2;
-  padding: 8px 12px
-    calc(8px + max(0px, env(safe-area-inset-bottom) - var(--keyboard, 0px)));
+  padding: 8px 16px max(8px, calc(var(--bar-bottom) - var(--keyboard, 0px)));
   border: 0;
 }
 body:has(.phone) .searchpalette .searchrow::before {

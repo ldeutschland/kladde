@@ -13,6 +13,7 @@ import {
   addTab,
   moveInHistory,
   startTabs,
+  stepKey,
   tabPage,
   visit,
   type TabSet,
@@ -92,15 +93,16 @@ export function usePageNavigation(options: NavigationOptions) {
   );
   const reachable = (target: string | null) => reachablePage(book, target);
   const switchTo = (next: TabSet | null) => {
-    if (!next) return;
+    if (!next) return Promise.resolve(false);
     setTabSet(next);
-    void show(reachable(tabPage(activeTab(next))), true);
+
+    return show(reachable(tabPage(activeTab(next))), true);
   };
   const nav = (direction: number) => switchTo(moveInHistory(tabSet, direction));
   const openInNewTab = (target: string | null) => {
     const next = addTab(tabSet, target);
 
-    if (next) switchTo(next);
+    if (next) void switchTo(next);
 
     return !!next;
   };
@@ -110,16 +112,13 @@ export function usePageNavigation(options: NavigationOptions) {
     tab,
   );
 
-  function goBack() {
-    if (previousStep) {
-      switchTo(previousStep);
+  async function goBack() {
+    if (previousStep) return switchTo(previousStep);
+    const shown = await show(null, true);
 
-      return;
-    }
+    if (shown) setTabSet((set) => visit(set, null));
 
-    void show(null, true).then((shown) => {
-      if (shown) setTabSet((set) => visit(set, null));
-    });
+    return shown;
   }
 
   function showTab(next: RootTab) {
@@ -144,6 +143,8 @@ export function usePageNavigation(options: NavigationOptions) {
     tab,
     tabSet,
     setTabSet,
+    step: stepKey(tabSet),
+    backStep: previousStep && stepKey(previousStep),
     view,
     behind,
     open,
