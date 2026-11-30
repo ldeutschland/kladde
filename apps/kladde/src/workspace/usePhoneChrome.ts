@@ -51,6 +51,7 @@ interface Gestures {
   covered: (covered: boolean) => void;
   compact: (compact: boolean) => void;
   canSwipe: () => boolean;
+  wideSwipe: () => boolean;
   back: () => void;
   under: (surface: HTMLElement) => HTMLElement | null;
 }
@@ -67,6 +68,7 @@ function followPhone(gestures: Gestures) {
       document.querySelector<HTMLElement>(".phone .work > .document"),
     underlay: gestures.under,
     enabled: gestures.canSwipe,
+    wide: gestures.wideSwipe,
     back: gestures.back,
   });
 
@@ -106,6 +108,7 @@ function useNativeBars(
       behind: opened ? behind : null,
       ai,
       compact,
+      wide: swipesAnywhere(page),
       menus: JSON.parse(menus) as NativeMenus,
       labels: chromeLabels(t),
     }).then((shown) => {
@@ -132,6 +135,10 @@ function useNativeBars(
   ]);
 }
 
+function swipesAnywhere(page: Page | null | undefined) {
+  return !!page && page.kind !== "database";
+}
+
 function useCompactBar(view: string) {
   const [compact, setCompact] = useState(false);
   const [shownView, setShownView] = useState(view);
@@ -150,12 +157,14 @@ export function usePhoneChrome(chrome: PhoneChrome) {
     viewKey(chrome.page?.id ?? null, chrome.tab),
   );
   const act = useRef(chrome.act),
+    wide = useRef(false),
     swipeBack = useRef<(() => void) | null>(null),
     swipeUnder = useRef<(surface: HTMLElement) => HTMLElement | null>(
       () => null,
     );
 
   act.current = chrome.act;
+  wide.current = swipesAnywhere(chrome.page);
   swipeBack.current =
     chrome.page && !covered && !chrome.nativeChrome ? chrome.back : null;
   swipeUnder.current = (surface) => showPicture(chrome.behind, surface);
@@ -168,6 +177,7 @@ export function usePhoneChrome(chrome: PhoneChrome) {
       covered: setCovered,
       compact: setCompact,
       canSwipe: () => !!swipeBack.current,
+      wideSwipe: () => wide.current,
       back: () => swipeBack.current?.(),
       under: (surface) => swipeUnder.current(surface),
     });

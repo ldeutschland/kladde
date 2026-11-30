@@ -84,6 +84,7 @@ private struct ChromeState: Decodable, Equatable {
     let behind: String?
     let ai: Bool
     let compact: Bool
+    let wide: Bool
     let menus: Menus
     let labels: Labels
 }
@@ -384,7 +385,8 @@ private final class Chrome: NSObject {
         guard let host, swipe == nil, web != nil, state?.top == "page", state?.bar == true else { return false }
         let start = gesture.location(in: host).x - gesture.translation(in: host).x
         let velocity = gesture.velocity(in: host)
-        return start <= Measure.swipeEdge && velocity.x > abs(velocity.y)
+        let reachable = start <= Measure.swipeEdge || (state?.wide == true && !typing)
+        return reachable && velocity.x > abs(velocity.y)
     }
 
     @objc private func swipeBack(_ gesture: UIPanGestureRecognizer) {

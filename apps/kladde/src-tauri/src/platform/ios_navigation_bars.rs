@@ -123,6 +123,8 @@ pub struct Chrome {
     #[serde(default)]
     compact: bool,
     #[serde(default)]
+    wide: bool,
+    #[serde(default)]
     menus: Menus,
     labels: Labels,
 }

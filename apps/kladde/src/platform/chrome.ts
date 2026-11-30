@@ -40,6 +40,7 @@ export interface ChromeState {
   behind: string | null;
   ai: boolean;
   compact: boolean;
+  wide: boolean;
   menus: NativeMenus;
   labels: Record<ChromeLabel, string>;
 }

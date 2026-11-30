@@ -1,4 +1,5 @@
 const EDGE = 24;
+const EDITING = "input:focus, textarea:focus, [contenteditable='true']:focus";
 const LOCK = 10;
 const COMMIT_SHARE = 0.4;
 const FLICK_SPEED = 0.45;
@@ -11,6 +12,7 @@ interface EdgeSwipe {
   surface: () => HTMLElement | null;
   underlay: (surface: HTMLElement) => HTMLElement | null;
   enabled: () => boolean;
+  wide?: () => boolean;
   back: () => void;
 }
 
@@ -32,6 +34,10 @@ function scrolledAside(from: EventTarget | null) {
   }
 
   return false;
+}
+
+function startsSwipe(x: number, wide: boolean) {
+  return x <= EDGE || (wide && !document.querySelector(EDITING));
 }
 
 function place(surface: HTMLElement, offset: number) {
@@ -76,6 +82,7 @@ export function followEdgeSwipe({
   surface,
   underlay,
   enabled,
+  wide = () => false,
   back,
 }: EdgeSwipe) {
   let start: Sample & { y: number } = { x: 0, y: 0, time: 0 };
@@ -90,8 +97,8 @@ export function followEdgeSwipe({
     armed =
       e.touches.length === 1 &&
       !!touch &&
-      touch.clientX <= EDGE &&
       enabled() &&
+      startsSwipe(touch.clientX, wide()) &&
       !scrolledAside(e.target);
     if (!armed || !touch) return;
     start = { x: touch.clientX, y: touch.clientY, time: e.timeStamp };
