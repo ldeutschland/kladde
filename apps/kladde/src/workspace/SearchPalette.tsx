@@ -1,4 +1,5 @@
 import {
+  CircleX,
   FilePlus,
   Search,
   Settings,
@@ -336,15 +337,28 @@ export function SearchPalette({
               autoFocus
               aria-label={t("search")}
               placeholder={t(mobile ? "search" : "searchContents")}
+              enterKeyHint="search"
               maxLength={QUERY_LENGTH}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            {mobile && searching && (
+              <button
+                className="searchclear"
+                tabIndex={-1}
+                aria-label={t("clearSearch")}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setQuery("")}
+              >
+                <CircleX />
+              </button>
+            )}
           </label>
           <SearchModes search={search} t={t} />
           {mobile && (
             <button
               className="searchclose"
+              tabIndex={-1}
               aria-label={t("close")}
               onClick={actions.close}
             >

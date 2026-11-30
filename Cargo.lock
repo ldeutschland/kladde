@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "kladde"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "base64 0.22.1",
  "cc",
@@ -2517,7 +2517,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-ai"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "eventsource-stream",
  "futures-util",
@@ -2532,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-clip"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "dom_query 0.28.0",
  "futures-util",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-crypto"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "argon2",
  "bip39",
@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-files"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "quick-xml",
  "zip",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-protocol"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "postcard",
  "proptest",
@@ -2593,7 +2593,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-server"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2620,7 +2620,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-store"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "hex",
  "kladde-protocol",
@@ -2638,7 +2638,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-sync"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "ed25519-dalek",
  "futures-util",

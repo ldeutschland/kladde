@@ -30,9 +30,9 @@ function PanelHeader({
   return (
     <header>
       {back && (
-        <button className="panelback" onClick={back.go}>
+        <button className="panelback" aria-label={back.label} onClick={back.go}>
           <ChevronLeft size={18} />
-          {back.label}
+          <span>{back.label}</span>
         </button>
       )}
       <Dialog.Title>{title}</Dialog.Title>
@@ -157,7 +157,7 @@ export function Popover({
 export function listKeys(e: KeyboardEvent<HTMLElement>) {
   const items = Array.from(
     e.currentTarget.querySelectorAll<HTMLElement>(
-      "button:not(:disabled):not([role=radio]):not([role=switch])",
+      "button:not(:disabled):not([role=radio]):not([role=switch]):not([tabindex='-1'])",
     ),
   );
 

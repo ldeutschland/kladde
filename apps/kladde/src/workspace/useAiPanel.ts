@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { AiView } from "../agentPanel/types";
 import { defaultPolicy, loadPolicy, type Policy } from "../ai/assistant";
-import { localOffered, useLocalStatus } from "../ai/localModel";
+import { useLocalStatus } from "../ai/localModel";
 
 export function useAiPanel(book: Notebook) {
   const [open, setOpen] = useState(false),
@@ -41,7 +41,6 @@ export function useAiPanel(book: Notebook) {
     policy,
     setPolicy,
     local,
-    entry: policy.enabled || localOffered(local),
     show,
     close: () => setOpen(false),
   };
