@@ -640,6 +640,7 @@ const copy = {
   pages: ["Seiten", "Pages"],
   favorites: ["Favoriten", "Favorites"],
   search: ["Suche", "Search"],
+  clearSearch: ["Suche leeren", "Clear search"],
   settings: ["Einstellungen", "Settings"],
   ai: ["KI", "AI"],
   trash: ["Papierkorb", "Trash"],

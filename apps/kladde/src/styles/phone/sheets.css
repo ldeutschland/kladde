@@ -187,19 +187,56 @@ body:has(.phone) .searchpalette {
 }
 body:has(.phone) .searchpalette .palettebody {
   flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 body:has(.phone) .searchpalette .results {
-  flex: 1;
+  flex: 1 0 auto;
   order: 1;
-  padding-top: 8px;
+  gap: 2px;
+  overflow: visible;
+  padding: 8px 8px 12px;
 }
 body:has(.phone) .searchpalette .searchrow {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   flex-wrap: wrap;
   gap: 10px;
   order: 2;
   padding: 8px 12px
     calc(8px + max(0px, env(safe-area-inset-bottom) - var(--keyboard, 0px)));
   border: 0;
+}
+body:has(.phone) .searchpalette .searchrow::before {
+  content: "";
+  position: absolute;
+  inset: -28px 0 0;
+  z-index: -1;
+  background: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--popover) 80%, transparent) 45%
+  );
+  -webkit-backdrop-filter: var(--edge-blur);
+  backdrop-filter: var(--edge-blur);
+  -webkit-mask-image: linear-gradient(transparent, #000 40%);
+  mask-image: linear-gradient(transparent, #000 40%);
+  pointer-events: none;
+}
+body:has(.phone) .searchclear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -8px;
+  padding: 0;
+  color: var(--popover);
+}
+body:has(.phone) .searchclear svg.lucide {
+  width: 20px;
+  height: 20px;
+  fill: var(--light);
 }
 body:has(.phone) .searchpalette .searchrow .searchbox {
   flex: 1 1 0;
@@ -252,6 +289,77 @@ body:has(.phone) .results button {
 }
 body:has(.phone) .results h4 {
   font-size: 13px;
+}
+body:has(.phone) .searchpalette .results h4 {
+  margin: 20px 10px 6px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+body:has(.phone) .searchpalette .results h4:first-child {
+  margin-top: 8px;
+}
+body:has(.phone) .searchpalette .results > p {
+  padding: 24px 16px;
+  font-size: 15px;
+  text-align: center;
+}
+body:has(.phone) .searchpalette .results button {
+  gap: 12px;
+  padding: 8px 10px;
+}
+body:has(.phone) .searchpalette .results button > :is(.icon, svg.lucide) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--hover-strong);
+  color: var(--muted);
+  font-size: 18px;
+}
+body:has(.phone) .searchpalette .results button > svg.lucide {
+  padding: 6px;
+}
+body:has(.phone) .searchpalette .results button > .icon svg.lucide {
+  color: var(--muted);
+}
+body:has(.phone) .searchpalette .search-result > button:first-child {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  min-height: 56px;
+  padding-left: 54px;
+}
+body:has(.phone) .search-result > button:first-child > .icon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  translate: 0 -50%;
+}
+body:has(.phone) .search-result > button:first-child .searchhit {
+  display: contents;
+}
+body:has(.phone) .search-result > button:first-child > small {
+  order: 1;
+  max-width: 100%;
+  font-size: 13px;
+}
+body:has(.phone) .search-result > button:first-child .searchhit > small {
+  display: -webkit-box;
+  order: 2;
+  margin-top: 2px;
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+body:has(.phone) .searchpalette .results .file-result {
+  width: calc(100% - 44px);
+  margin-left: 44px;
+  padding: 6px 10px;
 }
 body:has(.phone) .panel.peek {
   padding-left: 0;
