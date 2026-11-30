@@ -96,12 +96,8 @@ body:has(.phone) .panel > header button {
   border-radius: 50%;
   background: var(--hover-strong);
 }
-body:has(.phone) .panel > header .panelback {
-  display: inline-flex;
-  width: auto;
-  padding: 0 14px 0 8px;
-  border-radius: 18px;
-  font-size: 16px;
+body:has(.phone) .panel > header .panelback span {
+  display: none;
 }
 body:has(.phone) .panel footer {
   gap: 10px;

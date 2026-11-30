@@ -30,9 +30,9 @@ function PanelHeader({
   return (
     <header>
       {back && (
-        <button className="panelback" onClick={back.go}>
+        <button className="panelback" aria-label={back.label} onClick={back.go}>
           <ChevronLeft size={18} />
-          {back.label}
+          <span>{back.label}</span>
         </button>
       )}
       <Dialog.Title>{title}</Dialog.Title>
