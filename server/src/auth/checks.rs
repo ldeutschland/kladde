@@ -20,7 +20,7 @@ pub(super) fn charge_password_attempt(relay: &Shared, user: &str, known: bool) -
     Ok(())
 }
 
-pub(super) fn check_username(name: &str) -> Result<()> {
+pub(crate) fn check_username(name: &str) -> Result<()> {
     if !(3..=64).contains(&name.len())
         || !name
             .bytes()
@@ -95,6 +95,15 @@ pub(crate) async fn device_signed(
         .map_err(|_| denied())
 }
 
+pub(crate) fn proof_of(headers: &HeaderMap) -> Result<Vec<u8>> {
+    headers
+        .get(PROOF_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| hex::decode(v).ok())
+        .filter(|proof| proof.len() == PROOF_BYTES)
+        .ok_or_else(denied)
+}
+
 pub(crate) async fn request_signed(
     relay: &Shared,
     headers: &HeaderMap,
@@ -102,12 +111,7 @@ pub(crate) async fn request_signed(
     device: Uuid,
     message: &[u8],
 ) -> Result<Vec<u8>> {
-    let proof = headers
-        .get(PROOF_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| hex::decode(v).ok())
-        .filter(|proof| proof.len() == PROOF_BYTES)
-        .ok_or_else(denied)?;
+    let proof = proof_of(headers)?;
 
     device_signed(relay, account, device, message, &proof).await?;
 

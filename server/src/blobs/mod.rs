@@ -172,7 +172,7 @@ async fn charge_blob(
     Ok(())
 }
 
-fn declared_size(headers: &HeaderMap) -> Result<usize> {
+pub(crate) fn declared_size(headers: &HeaderMap) -> Result<usize> {
     let size: usize = headers
         .get(axum::http::header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())

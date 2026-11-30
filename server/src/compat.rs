@@ -25,7 +25,7 @@ pub async fn admit(mut request: Request, next: Next) -> Response {
     }
 }
 
-fn peer_of(headers: &HeaderMap) -> std::result::Result<Peer, Refusal> {
+pub(crate) fn peer_of(headers: &HeaderMap) -> std::result::Result<Peer, Refusal> {
     Peer::admit(
         text(headers, PROTOCOL_HEADER)?,
         text(headers, FEATURES_HEADER)?,
@@ -33,7 +33,10 @@ fn peer_of(headers: &HeaderMap) -> std::result::Result<Peer, Refusal> {
     )
 }
 
-fn text<'a>(headers: &'a HeaderMap, name: &str) -> std::result::Result<Option<&'a str>, Refusal> {
+pub(crate) fn text<'a>(
+    headers: &'a HeaderMap,
+    name: &str,
+) -> std::result::Result<Option<&'a str>, Refusal> {
     let mut values = headers.get_all(name).iter();
     let Some(first) = values.next() else {
         return Ok(None);

@@ -73,11 +73,15 @@ pub(super) fn take_challenge(relay: &Shared, id: Uuid) -> Result<Challenge> {
     Ok(challenge)
 }
 
-pub(super) fn take_ticket(relay: &App, ticket: &str) -> Result<Uuid> {
+pub(crate) fn ticket_parts(ticket: &str) -> Result<(Uuid, &str)> {
     let (id, key) = ticket.split_once(':').ok_or_else(denied)?;
-    let Challenge::Ticket(account, expected) =
-        take_challenge(relay, id.parse().map_err(|_| denied())?)?
-    else {
+
+    Ok((id.parse().map_err(|_| denied())?, key))
+}
+
+pub(super) fn take_ticket(relay: &App, ticket: &str) -> Result<Uuid> {
+    let (id, key) = ticket_parts(ticket)?;
+    let Challenge::Ticket(account, expected) = take_challenge(relay, id)? else {
         return Err(denied());
     };
 

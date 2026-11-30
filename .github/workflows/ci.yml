@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [backup_stream, clip_address, clip_html, download_names, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_json, snapshot, sync_cursor, sync_keys]
+        target: [backup_stream, clip_address, clip_html, download_names, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_headers, relay_json, snapshot, sync_cursor, sync_keys]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: {persist-credentials: false}
