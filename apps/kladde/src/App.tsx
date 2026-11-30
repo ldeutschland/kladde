@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { BookOpen, LoaderCircle } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { Notebook } from "./notebook/notebook";
 import { command } from "./platform/native";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
@@ -17,13 +17,8 @@ async function startingBook(list: [string, string][]) {
 
 function Loading({ label }: { label: string }) {
   return (
-    <main className="welcome loading" aria-busy="true">
-      <div>
-        <div className="mark">
-          <BookOpen />
-        </div>
-        <LoaderCircle className="spin" role="status" aria-label={label} />
-      </div>
+    <main className="welcome" aria-busy="true">
+      <span className="spinner" role="status" aria-label={label} />
     </main>
   );
 }
