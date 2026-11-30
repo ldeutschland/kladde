@@ -45,8 +45,10 @@ export function DestinationSettings({ book, t }: { book: Notebook; t: T }) {
   return (
     <>
       <h3>{t("destinations")}</h3>
+      <section className="settinggroup">
+        {ROWS.map(([key, word]) => row(key, word))}
+      </section>
       <p className="settingnote">{t("destinationsInfo")}</p>
-      {ROWS.map(([key, word]) => row(key, word))}
     </>
   );
 }

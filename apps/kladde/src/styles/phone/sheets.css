@@ -17,7 +17,7 @@ body:has(.phone) .panel {
   font-size: 16px;
   overscroll-behavior: contain;
 }
-body:has(.phone) .panel:not(.palette, .peek, .versions)::before,
+body:has(.phone) .panel:not(.palette, .peek, .versions, :has(> header))::before,
 body:has(.phone) .popover::before {
   content: "";
   display: block;
@@ -28,8 +28,36 @@ body:has(.phone) .popover::before {
   background: var(--border-strong);
 }
 body:has(.phone) .panel > header {
+  position: relative;
+  flex: none;
   min-height: 44px;
-  margin-bottom: 12px;
+  margin: -10px -20px 0;
+  padding: 22px 20px 12px;
+}
+body:has(.phone) .panel:not(.palette, .peek, .versions):has(> .panelbody) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body:has(.phone) .panel:not(.palette, .peek, .versions) > .panelbody {
+  display: block;
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 -20px;
+  padding: 0 20px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+body:has(.phone) .panel > header::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-strong);
+  translate: -50% 0;
 }
 body:has(.phone) .panel h2 {
   font-size: 20px;
@@ -42,6 +70,13 @@ body:has(.phone) .panel > header button {
   padding: 0;
   border-radius: 50%;
   background: var(--hover-strong);
+}
+body:has(.phone) .panel > header .panelback {
+  display: inline-flex;
+  width: auto;
+  padding: 0 14px 0 8px;
+  border-radius: 18px;
+  font-size: 16px;
 }
 body:has(.phone) .panel footer {
   gap: 10px;
@@ -201,8 +236,24 @@ body:has(.phone) .line button {
   display: grid;
   place-items: center;
 }
-body:has(.phone) .settings > label,
-body:has(.phone) .settings > button,
+body:has(.phone) .settinggroup {
+  gap: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+body:has(.phone) .settinggroup > * + * {
+  background-image: linear-gradient(var(--border), var(--border));
+  background-position: right top;
+  background-repeat: no-repeat;
+  background-size: calc(100% - 16px) 0.5px;
+}
+body:has(.phone) .settinggroup > button:has(> svg.lucide:first-child) + *,
+body:has(.phone) .settinggroup > .templates + * {
+  background-size: calc(100% - 46px) 0.5px;
+}
+body:has(.phone) .settinggroup > label,
+body:has(.phone) .settinggroup > button,
 body:has(.phone) .settings .settingrow,
 body:has(.phone) .settings .switchitem,
 body:has(.phone) .actionlist button,
@@ -247,7 +298,21 @@ body:has(.phone) .syncbook > button.syncbookremove {
   height: 44px;
 }
 body:has(.phone) .settings > h3 {
+  margin: 20px 16px 6px;
   font-size: 13px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+body:has(.phone) .settings > h3:first-child {
+  margin-top: 4px;
+}
+body:has(.phone) .settings .settingnote {
+  margin: 6px 16px 0;
+}
+body:has(.phone) .settinggroup :is(button, label, .settingrow, summary) {
+  border-radius: 0;
+}
+body:has(.phone) .settinggroup > :is(button, label, .settingrow),
+body:has(.phone) .settinggroup > .templates > summary {
+  padding-inline: 16px;
 }

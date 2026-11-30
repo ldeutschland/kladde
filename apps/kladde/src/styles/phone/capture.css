@@ -33,7 +33,7 @@ body:has(.phone) .capturebox .keyboardoff {
 body:has(.phone) .settingnote {
   font-size: 15px;
 }
-body:has(.phone) .settings > label > .select {
+body:has(.phone) .settinggroup > label > .select {
   max-width: 55%;
 }
 body:has(.phone) .transfer {
@@ -63,7 +63,7 @@ body:has(.phone) .actionrow small {
   font-size: 14px;
 }
 body:has(.phone) .actionrow:active:not(:disabled),
-body:has(.phone) .settings > button:active,
+body:has(.phone) .settinggroup > button:active,
 body:has(.phone) .menu > button:active {
   background: var(--hover-strong);
 }

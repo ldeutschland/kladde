@@ -1,4 +1,4 @@
-import { LayoutTemplate } from "lucide-react";
+import { ChevronRight, LayoutTemplate } from "lucide-react";
 import type { Notebook, Entry } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
@@ -31,6 +31,7 @@ export function Templates({
       <summary>
         <LayoutTemplate />
         {t("template")}
+        <ChevronRight className="trail" />
       </summary>
       <div className="actionlist">
         {items.map(([name, text], index) => (

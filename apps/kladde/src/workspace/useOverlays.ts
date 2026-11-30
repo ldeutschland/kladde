@@ -1,8 +1,16 @@
 import { useState, type MouseEvent } from "react";
 import type { Modal, Popup, PopupKind, RowPeek } from "./types";
 
+interface ShownModal {
+  modal: Modal;
+  parent: Modal;
+}
+
 export function useOverlays(initialSync: boolean) {
-  const [modal, setModal] = useState<Modal>(initialSync ? "sync" : null),
+  const [shown, setShown] = useState<ShownModal>({
+      modal: initialSync ? "sync" : null,
+      parent: null,
+    }),
     [popup, setPopup] = useState<Popup>(null),
     [moving, setMoving] = useState<string | null>(null),
     [row, setRow] = useState<RowPeek>(null),
@@ -37,14 +45,24 @@ export function useOverlays(initialSync: boolean) {
     });
   };
 
+  function setModal(modal: Modal) {
+    setShown({ modal, parent: null });
+  }
+
+  function showFrom(parent: Modal, modal: Modal) {
+    setShown({ modal, parent });
+  }
+
   function closeCapture() {
     setModal(null);
     setPhoto(undefined);
   }
 
   return {
-    modal,
+    modal: shown.modal,
+    parent: shown.parent,
     setModal,
+    showFrom,
     popup,
     setPopup,
     moving,

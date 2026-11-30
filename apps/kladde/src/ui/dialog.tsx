@@ -7,10 +7,40 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import type { T } from "../locale/locale";
 
 const POPOVER_ROOM = 320;
+
+export interface PanelBack {
+  label: string;
+  go: () => void;
+}
+
+function PanelHeader({
+  title,
+  t,
+  back,
+}: {
+  title: string;
+  t: T;
+  back?: PanelBack;
+}) {
+  return (
+    <header>
+      {back && (
+        <button className="panelback" onClick={back.go}>
+          <ChevronLeft size={18} />
+          {back.label}
+        </button>
+      )}
+      <Dialog.Title>{title}</Dialog.Title>
+      <Dialog.Close aria-label={t("close")}>
+        <X size={18} />
+      </Dialog.Close>
+    </header>
+  );
+}
 
 export function Panel({
   title,
@@ -21,6 +51,7 @@ export function Panel({
   bare = false,
   focus,
   keep = false,
+  back,
 }: {
   title: string;
   children: ReactNode;
@@ -30,6 +61,7 @@ export function Panel({
   bare?: boolean;
   focus?: RefObject<HTMLElement | null>;
   keep?: boolean;
+  back?: PanelBack;
 }) {
   return (
     <Dialog.Root
@@ -53,16 +85,16 @@ export function Panel({
           }}
         >
           {bare ? (
-            <Dialog.Title className="hidden">{title}</Dialog.Title>
+            <>
+              <Dialog.Title className="hidden">{title}</Dialog.Title>
+              {children}
+            </>
           ) : (
-            <header>
-              <Dialog.Title>{title}</Dialog.Title>
-              <Dialog.Close aria-label={t("close")}>
-                <X size={18} />
-              </Dialog.Close>
-            </header>
+            <>
+              <PanelHeader title={title} t={t} back={back} />
+              <div className="panelbody">{children}</div>
+            </>
           )}
-          {children}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

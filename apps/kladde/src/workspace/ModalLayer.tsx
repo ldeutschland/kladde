@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Entry, Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
-import type { Ask } from "../ui/dialog";
+import type { Ask, PanelBack } from "../ui/dialog";
 import { Panel } from "../ui/dialog";
 import type { NoteBlock } from "../capture/Recorder";
 import { SyncPanel } from "../sync/SyncPanel";
@@ -58,6 +58,7 @@ export interface ModalState {
   mobile: boolean;
   dark: boolean;
   ask: Ask;
+  back?: PanelBack;
 }
 
 function PageModal({
@@ -131,11 +132,11 @@ function ToolModal({
   state: ModalState;
   actions: ModalActions;
 }) {
-  const { modal, book, t, ask } = state;
+  const { modal, book, t, ask, back } = state;
 
   if (modal === "privacy")
     return (
-      <Panel title={t("privacyPolicy")} t={t} close={actions.close}>
+      <Panel title={t("privacyPolicy")} t={t} close={actions.close} back={back}>
         <Suspense fallback={null}>
           <PrivacyPolicy lang={state.lang} />
         </Suspense>
@@ -143,7 +144,7 @@ function ToolModal({
     );
   if (modal === "licenses")
     return (
-      <Panel title={t("licenses")} t={t} close={actions.close}>
+      <Panel title={t("licenses")} t={t} close={actions.close} back={back}>
         <Suspense fallback={null}>
           <Licenses t={t} />
         </Suspense>
@@ -151,13 +152,13 @@ function ToolModal({
     );
   if (modal === "support")
     return (
-      <Panel title={t("support")} t={t} close={actions.close}>
+      <Panel title={t("support")} t={t} close={actions.close} back={back}>
         <Support t={t} notify={actions.notify} />
       </Panel>
     );
   if (modal === "clipper")
     return (
-      <Panel title={t("webClipper")} t={t} close={actions.close}>
+      <Panel title={t("webClipper")} t={t} close={actions.close} back={back}>
         <Suspense fallback={null}>
           <WebClipper t={t} mobile={state.mobile} />
         </Suspense>
@@ -165,13 +166,18 @@ function ToolModal({
     );
   if (modal === "semantic")
     return (
-      <Panel title={t("semanticSearch")} t={t} close={actions.close}>
+      <Panel
+        title={t("semanticSearch")}
+        t={t}
+        close={actions.close}
+        back={back}
+      >
         <SemanticSettings book={book} ask={ask} t={t} />
       </Panel>
     );
   if (modal === "sync")
     return (
-      <Panel title={t("sync")} t={t} close={actions.close}>
+      <Panel title={t("sync")} t={t} close={actions.close} back={back}>
         <SyncPanel
           book={book}
           ask={ask}
@@ -189,6 +195,7 @@ function ToolModal({
       title={t("transfer")}
       t={t}
       close={actions.close}
+      back={back}
       className="transferpanel"
     >
       <Suspense fallback={null}>
@@ -246,6 +253,7 @@ export function ModalLayer({
         books={state.books}
         t={t}
         ask={state.ask}
+        back={state.back}
         actions={actions.books}
       />
     );

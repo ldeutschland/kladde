@@ -2,6 +2,7 @@ import { erasePage, restorePage } from "./commands";
 import { ModalLayer, type ModalActions, type ModalState } from "./ModalLayer";
 import { newWorkspace, switchBook } from "./pageActions";
 import type { WorkspaceScope } from "./useWorkspaceViews";
+import type { Modal } from "./types";
 
 export function WorkspaceModals({ workspace }: { workspace: WorkspaceScope }) {
   return (
@@ -30,7 +31,16 @@ function modalStateFor(workspace: WorkspaceScope): ModalState {
     mobile: workspace.mobile,
     dark: workspace.dark,
     ask: workspace.ask,
+    back: backFor(workspace),
   };
+}
+
+function backFor(workspace: WorkspaceScope) {
+  const { parent, setModal } = workspace.overlays;
+
+  if (parent !== "settings") return undefined;
+
+  return { label: workspace.t("settings"), go: () => setModal("settings") };
 }
 
 function modalActionsFor(workspace: WorkspaceScope): ModalActions {
@@ -87,20 +97,21 @@ function paletteActionsFor(workspace: WorkspaceScope): ModalActions["palette"] {
 function settingsActionsFor(
   workspace: WorkspaceScope,
 ): ModalActions["settings"] {
-  const { setModal } = workspace.overlays;
+  const { setModal, showFrom } = workspace.overlays;
   const notify = workspace.toasts.notify;
+  const show = (modal: Modal) => () => showFrom("settings", modal);
 
   return {
     close: () => setModal(null),
-    sync: () => setModal("sync"),
+    sync: show("sync"),
     ai: workspace.setupAi,
-    semantic: () => setModal("semantic"),
-    transfer: () => setModal("transfer"),
-    clipper: () => setModal("clipper"),
-    privacy: () => setModal("privacy"),
-    licenses: () => setModal("licenses"),
-    support: () => setModal("support"),
-    books: () => setModal("books"),
+    semantic: show("semantic"),
+    transfer: show("transfer"),
+    clipper: show("clipper"),
+    privacy: show("privacy"),
+    licenses: show("licenses"),
+    support: show("support"),
+    books: show("books"),
     newBook: () => void newWorkspace(workspace.context),
     open: workspace.navigation.open,
     notify,

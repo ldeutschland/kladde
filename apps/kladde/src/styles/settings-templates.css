@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: 2px;
 }
-.settings > label {
+.settinggroup > label {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -11,7 +11,7 @@
   min-height: 40px;
   padding: 0 8px;
 }
-.settings > button,
+.settinggroup > button,
 .actionlist button,
 .templates summary {
   display: flex;
@@ -23,11 +23,11 @@
   border-radius: 6px;
   font-weight: 400;
 }
-.settings > button svg.lucide,
+.settinggroup > button svg.lucide,
 .templates summary svg.lucide {
   color: var(--muted);
 }
-.settings > button.primary {
+.settinggroup > button.primary {
   justify-content: center;
 }
 .templates summary {
@@ -46,4 +46,19 @@
   flex-direction: column;
   gap: 1px;
   padding-left: 28px;
+}
+.settinggroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.templates summary svg.lucide.trail {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--light);
+  transition: rotate 0.2s ease;
+}
+.templates[open] summary svg.lucide.trail {
+  rotate: 90deg;
 }

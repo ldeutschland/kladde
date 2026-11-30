@@ -23,6 +23,9 @@
   color: var(--text);
   font-size: 14px;
 }
+.panelbody {
+  display: contents;
+}
 .panel > header {
   display: flex;
   align-items: center;
@@ -41,6 +44,20 @@
   height: 28px;
   padding: 0;
   color: var(--muted);
+}
+.panel > header .panelback {
+  display: inline-flex;
+  gap: 2px;
+  width: auto;
+  padding: 0 8px 0 2px;
+  color: var(--accent-text);
+}
+.panel > header:has(.panelback) h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .panel p {
   line-height: 1.5;

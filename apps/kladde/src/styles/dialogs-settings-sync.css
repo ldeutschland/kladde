@@ -72,7 +72,7 @@ button.dangerbutton {
   min-height: 40px;
   padding: 0 8px;
 }
-.settings > button svg.lucide.trail {
+.settinggroup > button svg.lucide.trail {
   width: 16px;
   height: 16px;
   margin-left: auto;

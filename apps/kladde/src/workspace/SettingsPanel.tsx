@@ -60,31 +60,33 @@ function GeneralSettings({
   return (
     <>
       <h3>{t("general")}</h3>
-      <label>
-        {t("language")}
-        <Select
-          label={t("language")}
-          value={lang}
-          choices={LANGUAGE_CHOICES}
-          change={(next) => book.settings.set("language", next)}
-        />
-      </label>
-      <div className="settingrow">
-        <span>{t("theme")}</span>
-        <div className="segmented" role="radiogroup" aria-label={t("theme")}>
-          {THEMES.map(([key, Icon]) => (
-            <button
-              key={key}
-              role="radio"
-              aria-checked={theme === key}
-              onClick={() => book.settings.set("theme", key)}
-            >
-              <Icon />
-              {t(key)}
-            </button>
-          ))}
+      <section className="settinggroup">
+        <label>
+          {t("language")}
+          <Select
+            label={t("language")}
+            value={lang}
+            choices={LANGUAGE_CHOICES}
+            change={(next) => book.settings.set("language", next)}
+          />
+        </label>
+        <div className="settingrow">
+          <span>{t("theme")}</span>
+          <div className="segmented" role="radiogroup" aria-label={t("theme")}>
+            {THEMES.map(([key, Icon]) => (
+              <button
+                key={key}
+                role="radio"
+                aria-checked={theme === key}
+                onClick={() => book.settings.set("theme", key)}
+              >
+                <Icon />
+                {t(key)}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
     </>
   );
 }
@@ -107,45 +109,86 @@ function WorkspaceSettings({
   return (
     <>
       <h3>{t("workspace")}</h3>
-      <button onClick={actions.sync}>
-        <Cloud />
-        {t("sync")}
-        <span className={"syncbadge " + sync.phase}>{syncLabel(sync, t)}</span>
-        <ChevronRight className="trail" />
-      </button>
-      <button onClick={actions.ai}>
-        <Sparkles />
-        {t("ai")}
-        <ChevronRight className="trail" />
-      </button>
-      <SemanticEntry book={book} t={t} open={actions.semantic} />
-      <button onClick={actions.transfer}>
-        <ArrowLeftRight />
-        {t("transfer")}
-        <ChevronRight className="trail" />
-      </button>
-      <Suspense fallback={null}>
-        <Templates
-          book={book}
-          current={entry}
-          ask={ask}
-          t={t}
-          open={actions.open}
-          notify={actions.notify}
-        />
-      </Suspense>
-      <button onClick={actions.books}>
-        <BookCopy />
-        {t("manageBooks")}
-        <ChevronRight className="trail" />
-      </button>
-      <button onClick={actions.newBook}>
-        <Plus />
-        {t("newBook")}
-      </button>
-      <Suspense fallback={null}>
-        <DestinationSettings book={book} t={t} />
-      </Suspense>
+      <section className="settinggroup">
+        <button onClick={actions.sync}>
+          <Cloud />
+          {t("sync")}
+          <span className={"syncbadge " + sync.phase}>
+            {syncLabel(sync, t)}
+          </span>
+          <ChevronRight className="trail" />
+        </button>
+        <button onClick={actions.ai}>
+          <Sparkles />
+          {t("ai")}
+          <ChevronRight className="trail" />
+        </button>
+        <SemanticEntry book={book} t={t} open={actions.semantic} />
+        <button onClick={actions.transfer}>
+          <ArrowLeftRight />
+          {t("transfer")}
+          <ChevronRight className="trail" />
+        </button>
+        <Suspense fallback={null}>
+          <Templates
+            book={book}
+            current={entry}
+            ask={ask}
+            t={t}
+            open={actions.open}
+            notify={actions.notify}
+          />
+        </Suspense>
+        <button onClick={actions.books}>
+          <BookCopy />
+          {t("manageBooks")}
+          <ChevronRight className="trail" />
+        </button>
+        <button onClick={actions.newBook}>
+          <Plus />
+          {t("newBook")}
+        </button>
+      </section>
+    </>
+  );
+}
+
+function AppSettings({
+  t,
+  mobile,
+  actions,
+}: {
+  t: T;
+  mobile: boolean;
+  actions: SettingsActions;
+}) {
+  return (
+    <>
+      <h3>{t("app")}</h3>
+      <section className="settinggroup">
+        {(mobile || BROWSER_EXTENSION) && (
+          <button onClick={actions.clipper}>
+            <Scissors />
+            {t("webClipper")}
+            <ChevronRight className="trail" />
+          </button>
+        )}
+        <button onClick={actions.privacy}>
+          <ShieldCheck />
+          {t("privacyPolicy")}
+          <ChevronRight className="trail" />
+        </button>
+        <button onClick={actions.licenses}>
+          <Scale />
+          {t("licenses")}
+          <ChevronRight className="trail" />
+        </button>
+        <button onClick={actions.support}>
+          <LifeBuoy />
+          {t("support")}
+          <ChevronRight className="trail" />
+        </button>
+      </section>
     </>
   );
 }
@@ -179,7 +222,6 @@ export function SettingsPanel({
       className="settingspanel"
     >
       <div className="settings">
-        <GeneralSettings book={book} t={t} lang={lang} theme={theme} />
         <WorkspaceSettings
           book={book}
           entry={entry}
@@ -188,29 +230,11 @@ export function SettingsPanel({
           sync={sync}
           actions={actions}
         />
-        <h3>{t("app")}</h3>
-        {(mobile || BROWSER_EXTENSION) && (
-          <button onClick={actions.clipper}>
-            <Scissors />
-            {t("webClipper")}
-            <ChevronRight className="trail" />
-          </button>
-        )}
-        <button onClick={actions.privacy}>
-          <ShieldCheck />
-          {t("privacyPolicy")}
-          <ChevronRight className="trail" />
-        </button>
-        <button onClick={actions.licenses}>
-          <Scale />
-          {t("licenses")}
-          <ChevronRight className="trail" />
-        </button>
-        <button onClick={actions.support}>
-          <LifeBuoy />
-          {t("support")}
-          <ChevronRight className="trail" />
-        </button>
+        <Suspense fallback={null}>
+          <DestinationSettings book={book} t={t} />
+        </Suspense>
+        <GeneralSettings book={book} t={t} lang={lang} theme={theme} />
+        <AppSettings t={t} mobile={mobile} actions={actions} />
       </div>
     </Panel>
   );
