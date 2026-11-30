@@ -46,7 +46,7 @@ export function useWorkspaceViews(
   };
 }
 
-function quickActionsFor(
+export function quickActionsFor(
   model: WorkspaceModel,
   actions: WorkspaceActions,
 ): QuickActions {

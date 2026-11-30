@@ -10,6 +10,7 @@ import {
   showChrome,
   watchOverlays,
   type ChromeAction,
+  type NativeMenus,
   type RootTab,
 } from "../platform/chrome";
 import { loadCapture } from "./lazyParts";
@@ -23,6 +24,7 @@ interface PhoneChrome {
   dark: boolean;
   behind: string;
   ai: boolean;
+  menus: NativeMenus;
   nativeChrome: boolean;
   setNativeChrome: (shown: boolean) => void;
   act: (action: ChromeAction) => void;
@@ -79,7 +81,8 @@ function useNativeBars(chrome: PhoneChrome, covered: boolean) {
     chrome;
   const opened = !!page,
     favorite = !!page?.favorite,
-    shownView = viewKey(page?.id ?? null, tab);
+    shownView = viewKey(page?.id ?? null, tab),
+    menus = JSON.stringify(chrome.menus);
 
   useEffect(() => {
     if (!mobile) return;
@@ -94,6 +97,7 @@ function useNativeBars(chrome: PhoneChrome, covered: boolean) {
       view: shownView,
       behind: opened ? behind : null,
       ai,
+      menus: JSON.parse(menus) as NativeMenus,
       labels: chromeLabels(t),
     }).then((shown) => {
       if (current) setNativeChrome(shown);
@@ -113,6 +117,7 @@ function useNativeBars(chrome: PhoneChrome, covered: boolean) {
     shownView,
     behind,
     ai,
+    menus,
     t,
   ]);
 }

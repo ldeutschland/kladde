@@ -58,6 +58,22 @@ private struct ChromeState: Decodable, Equatable {
         let settings: String
     }
 
+    struct MenuItem: Decodable, Equatable {
+        let id: String
+        let title: String
+        let symbol: String
+        let group: Int
+        let checked: Bool?
+        let destructive: Bool?
+        let disabled: Bool?
+        let subtitle: String?
+    }
+
+    struct Menus: Decodable, Equatable {
+        let add: [MenuItem]
+        let page: [MenuItem]
+    }
+
     let bar: Bool
     let tab: String
     let top: String
@@ -66,6 +82,7 @@ private struct ChromeState: Decodable, Equatable {
     let view: String?
     let behind: String?
     let ai: Bool
+    let menus: Menus
     let labels: Labels
 }
 
@@ -520,12 +537,44 @@ private final class Chrome: NSObject {
         let star = UIImage.SymbolConfiguration(pointSize: Measure.symbol, weight: .semibold)
         favoriteButton.configuration?.image = UIImage(systemName: state.favorite ? "star.fill" : "star", withConfiguration: star)
         favoriteButton.configuration?.baseForegroundColor = state.favorite ? .systemYellow : .label
+        attach(menu(state.menus.add, named: "add"), to: addButton)
+        attach(menu(state.menus.page, named: "page"), to: moreButton)
         let page = state.top == "page"
         let root = state.top == "root"
         show(backButton, page)
         reveal(pageGroup, pageGlass, page)
         show(settingsButton, root)
         showBar()
+    }
+
+    private func menu(_ items: [ChromeState.MenuItem], named name: String) -> UIMenu? {
+        guard !items.isEmpty else { return nil }
+        let groups = Dictionary(grouping: items, by: \.group).sorted { $0.key < $1.key }
+        let sections = groups.map { _, members in
+            UIMenu(options: .displayInline, children: members.map { menuAction($0, named: name) })
+        }
+        return UIMenu(children: sections)
+    }
+
+    private func menuAction(_ item: ChromeState.MenuItem, named name: String) -> UIAction {
+        var attributes: UIMenuElement.Attributes = []
+        if item.destructive == true { attributes.insert(.destructive) }
+        if item.disabled == true { attributes.insert(.disabled) }
+        return UIAction(
+            title: item.title,
+            subtitle: item.subtitle,
+            image: UIImage(systemName: item.symbol),
+            attributes: attributes,
+            state: item.checked == true ? .on : .off
+        ) { [weak self] _ in
+            self?.send(name + ":" + item.id)
+        }
+    }
+
+    private func attach(_ menu: UIMenu?, to button: UIButton) {
+        button.menu = menu
+        button.showsMenuAsPrimaryAction = menu != nil
+        button.preferredMenuElementOrder = .fixed
     }
 
     private func moveSelection(to button: UIButton, animated: Bool) {

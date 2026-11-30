@@ -16,7 +16,7 @@ export function useOverlays(initialSync: boolean) {
     [row, setRow] = useState<RowPeek>(null),
     [photo, setPhoto] = useState<File>();
 
-  function showSheet(kind: "page" | "add", target: string) {
+  function showSheet(kind: PopupKind, target: string) {
     setPopup({
       kind,
       id: target,
