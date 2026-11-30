@@ -29,6 +29,12 @@ export function tabPage(tab: Tab) {
   return tab.trail[tab.cursor] ?? null;
 }
 
+export function stepKey(set: TabSet) {
+  const tab = activeTab(set);
+
+  return tab.key + ":" + tab.cursor;
+}
+
 function replaceActive(set: TabSet, tab: Tab): TabSet {
   return {
     ...set,

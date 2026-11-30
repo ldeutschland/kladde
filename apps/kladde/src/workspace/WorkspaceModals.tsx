@@ -83,14 +83,18 @@ function booksActionsFor(workspace: WorkspaceScope): ModalActions["books"] {
 
 function paletteActionsFor(workspace: WorkspaceScope): ModalActions["palette"] {
   const { setModal } = workspace.overlays;
+  const leave = (action: () => void) => {
+    workspace.search.setReturnTo(null);
+    action();
+  };
 
   return {
     openFound: workspace.openFound,
-    askAi: (text) => workspace.openAi("chat", text),
-    createPage: workspace.quick.page,
-    createDatabase: workspace.quick.database,
-    settings: () => setModal("settings"),
-    close: () => setModal(null),
+    askAi: (text) => leave(() => workspace.openAi("chat", text)),
+    createPage: () => leave(workspace.quick.page),
+    createDatabase: () => leave(workspace.quick.database),
+    settings: () => leave(() => setModal("settings")),
+    close: () => leave(() => setModal(null)),
   };
 }
 

@@ -35,12 +35,23 @@ function pageActionsFor(model: WorkspaceModel) {
   ) {
     if (found.terms.length || found.file)
       search.setReveal({ page: target, ...found });
+    if (mobile) search.setReturnTo({ page: target, from: navigation.step });
     go(target, inNewTab);
   }
 
   function showSearch() {
-    search.setQuery("");
+    search.restart();
     overlays.setModal("search");
+  }
+
+  function goBack() {
+    const { returnTo } = search;
+    const backToSearch =
+      returnTo?.page === navigation.id && returnTo.from === navigation.backStep;
+
+    void navigation.goBack().then((shown) => {
+      if (shown && backToSearch) overlays.setModal("search");
+    });
   }
 
   function findInPage() {
@@ -76,6 +87,7 @@ function pageActionsFor(model: WorkspaceModel) {
     go,
     openFound,
     showSearch,
+    goBack,
     findInPage,
     closeFind: () =>
       model.setFinding((finding) => ({ ...finding, page: null })),

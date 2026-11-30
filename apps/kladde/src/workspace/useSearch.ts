@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { Reveal } from "../search/reveal";
 import {
@@ -25,6 +25,11 @@ interface Found {
   query: string;
 }
 
+interface SearchReturn {
+  page: string;
+  from: string;
+}
+
 const NOTHING_FOUND: Found = { hits: [], pending: 0, query: "" };
 
 export function resultKey(query: string, mode: SearchMode) {
@@ -41,10 +46,6 @@ function useSearchMode(book: Notebook, active: boolean) {
   const semantic = useSemanticStatus(book.id, active).status;
   const [chosen, setMode] = useState<SearchMode | null>(null);
   const mode = searchMode(semantic, chosen, defaultSearchMode(book));
-
-  useEffect(() => {
-    if (active) setMode(null);
-  }, [active, book]);
 
   return { semantic, mode, setMode };
 }
@@ -112,9 +113,17 @@ function useMeaningHits(book: Notebook, query: string, enabled: boolean) {
 
 export function useSearch(book: Notebook, active: boolean) {
   const [query, setQuery] = useState(""),
-    [reveal, setReveal] = useState<Reveal | null>(null);
+    [reveal, setReveal] = useState<Reveal | null>(null),
+    [returnTo, setReturnTo] = useState<SearchReturn | null>(null);
+  const scrolled = useRef(0);
   const revealed = useCallback(() => setReveal(null), []);
   const { semantic, mode, setMode } = useSearchMode(book, active);
+  const restart = useCallback(() => {
+    setQuery("");
+    setMode(null);
+    setReturnTo(null);
+    scrolled.current = 0;
+  }, [setMode]);
   const words = useWordHits(book, query, active && mode !== "meaning");
   const meaning = useMeaningHits(book, query, active && mode !== "words");
   const hits = useMemo(
@@ -142,6 +151,10 @@ export function useSearch(book: Notebook, active: boolean) {
     reveal,
     setReveal,
     revealed,
+    returnTo,
+    setReturnTo,
+    scrolled,
+    restart,
   };
 }
 
