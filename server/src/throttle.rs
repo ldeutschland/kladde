@@ -15,6 +15,7 @@ const CLIENT_STARTS: u32 = 30;
 const CLIENT_REQUESTS: u32 = 3000;
 const ACCOUNT_REQUESTS: u32 = 1800;
 const ACCOUNT_MESSAGES: u32 = 12000;
+const FORWARDED_FOR: &str = "x-forwarded-for";
 
 struct Window {
     opened: Instant,
@@ -118,7 +119,12 @@ impl Throttle {
 }
 
 pub fn forwarded_client(headers: &HeaderMap) -> Option<String> {
-    let forwarded = headers.get("x-forwarded-for")?.to_str().ok()?;
+    let forwarded = headers
+        .get_all(FORWARDED_FOR)
+        .iter()
+        .next_back()?
+        .to_str()
+        .ok()?;
     let nearest = forwarded.rsplit(',').next()?.trim();
     let address: IpAddr = nearest.parse().ok()?;
 
