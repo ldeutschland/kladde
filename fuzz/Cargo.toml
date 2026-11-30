@@ -45,6 +45,12 @@ test=false
 doc=false
 bench=false
 [[bin]]
+name="clip_message"
+path="fuzz_targets/clip_message.rs"
+test=false
+doc=false
+bench=false
+[[bin]]
 name="download_names"
 path="fuzz_targets/download_names.rs"
 test=false

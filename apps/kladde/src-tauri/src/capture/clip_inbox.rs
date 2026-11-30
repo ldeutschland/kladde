@@ -1,3 +1,11 @@
+use kladde_clip::{InvalidMessage, Message};
+
+#[cfg(not(target_os = "ios"))]
+use kladde_clip::MAX_MESSAGE;
+
+#[cfg(test)]
+use kladde_clip::{Kind, MAX_HTML, MAX_IMAGE, MAX_IMAGES, MAX_NOTE, MAX_TITLE, Picture};
+
 #[cfg(not(target_os = "ios"))]
 use kladde_crypto::Wrapped;
 use kladde_crypto::{self as c, Purpose};
@@ -5,7 +13,6 @@ use kladde_crypto::{self as c, Purpose};
 #[cfg(not(target_os = "ios"))]
 use kladde_protocol::decode_attachment;
 use kladde_protocol::encode;
-use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::Write,
@@ -18,58 +25,14 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub const IDENTIFIER: &str = "de.kladde.notebook";
-pub const MAX_MESSAGE: usize = 48 * 1024 * 1024;
-pub const MAX_IMAGE: usize = 10 * 1024 * 1024;
 
 #[cfg(not(target_os = "ios"))]
 const MAX_STORED: usize = MAX_MESSAGE + 64 * 1024;
-const VERSION: u8 = 1;
 const KEY_NAME: &str = "clip-inbox-v1";
 const FOLDER: &str = "clip-inbox";
 const SUFFIX: &str = ".clip";
 const PARTIAL: &str = ".part";
 const MAX_PENDING: usize = 100;
-const MAX_TITLE: usize = 1000;
-const MAX_NOTE: usize = 4000;
-const MAX_HTML: usize = 5 * 1024 * 1024;
-const MAX_IMAGES: usize = 20;
-const MAX_ADDRESS: usize = 2048;
-
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Article,
-    Page,
-    Selection,
-    Image,
-    Link,
-    Screenshot,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Picture {
-    pub url: String,
-    pub data: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Message {
-    pub version: u8,
-    pub kind: Kind,
-    pub url: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub note: String,
-    #[serde(default)]
-    pub html: String,
-    #[serde(default)]
-    pub target: String,
-    #[serde(default)]
-    pub images: Vec<Picture>,
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -90,66 +53,21 @@ impl Refusal {
     }
 }
 
-fn short_text(text: &str, limit: usize) -> bool {
-    text.chars().count() <= limit
-}
-
-fn plain_address(text: &str) -> bool {
-    text.len() <= MAX_ADDRESS && !text.chars().any(char::is_control)
-}
-
-impl Picture {
-    fn fits(&self) -> bool {
-        plain_address(&self.url)
-            && !self.data.is_empty()
-            && self.data.len() <= MAX_IMAGE.div_ceil(3) * 4
+impl From<InvalidMessage> for Refusal {
+    fn from(_: InvalidMessage) -> Self {
+        Self::Invalid
     }
 }
 
-impl Message {
-    pub fn parse(bytes: &[u8]) -> Result<Self, Refusal> {
-        let message: Self = serde_json::from_slice(bytes).map_err(|_| Refusal::Invalid)?;
+#[cfg(test)]
+trait Checked {
+    fn check(&self) -> Result<(), Refusal>;
+}
 
-        message.check()?;
-
-        Ok(message)
-    }
-
+#[cfg(test)]
+impl Checked for Message {
     fn check(&self) -> Result<(), Refusal> {
-        let valid = self.version == VERSION
-            && kladde_clip::source_address(&self.url).is_ok()
-            && short_text(&self.title, MAX_TITLE)
-            && short_text(&self.note, MAX_NOTE)
-            && self.html.len() <= MAX_HTML
-            && self.has_html() != self.html.is_empty()
-            && self.images.len() <= self.image_limit()
-            && self.images.iter().all(Picture::fits)
-            && self.target_fits();
-        if valid { Ok(()) } else { Err(Refusal::Invalid) }
-    }
-
-    fn has_html(&self) -> bool {
-        matches!(self.kind, Kind::Article | Kind::Page | Kind::Selection)
-    }
-
-    fn image_limit(&self) -> usize {
-        match self.kind {
-            Kind::Image | Kind::Screenshot => 1,
-            Kind::Link => 0,
-            _ => MAX_IMAGES,
-        }
-    }
-
-    fn target_fits(&self) -> bool {
-        let public = || kladde_clip::public_address(&self.target).is_ok();
-
-        match self.kind {
-            Kind::Link => public(),
-            Kind::Image if self.images.len() == 1 => plain_address(&self.target),
-            Kind::Image => public(),
-            Kind::Screenshot => self.target.is_empty() && self.images.len() == 1,
-            _ => self.target.is_empty(),
-        }
+        Ok(self.validate()?)
     }
 }
 
@@ -255,7 +173,7 @@ pub fn read_clip(dir: &Path, key: &[u8], id: Uuid) -> Result<Message, Refusal> {
     let sealed: Wrapped = decode_attachment(&bytes).map_err(|_| Refusal::Invalid)?;
     let plain = c::unwrap(key, id, Purpose::Inbox, &sealed).map_err(|_| Refusal::Invalid)?;
 
-    Message::parse(&plain)
+    Ok(Message::parse(&plain)?)
 }
 
 #[cfg(not(target_os = "ios"))]
