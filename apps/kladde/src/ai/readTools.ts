@@ -2,8 +2,11 @@ import type { Entry, Page } from "../notebook/notebook";
 import { command } from "../platform/native";
 import {
   readPassage,
+  fusedHits,
+  hitKey,
   searchContent,
   searchTerms,
+  semanticContent,
   type SearchHit,
 } from "../search/search";
 import { blocks } from "../notebook/content";
@@ -110,17 +113,48 @@ function titleHits(visible: Page[], matched: Set<string>, query: string) {
     }));
 }
 
+function withheld(run: AgentRun, request: ToolRequest, page: Page) {
+  const { args } = request;
+
+  return (
+    request.excluded(page.id) ||
+    (!!args.since && run.book.editedAt(page) < Number(args.since))
+  );
+}
+
 function hiddenFromSearch(run: AgentRun, request: ToolRequest, page: Page) {
   const { args } = request;
 
   return (
     page.archived ||
     page.kind === "chat" ||
-    request.excluded(page.id) ||
+    withheld(run, request, page) ||
     (!!args.parent && page.parent !== args.parent) ||
-    (!!args.database && page.parent !== args.database) ||
-    (!!args.since && run.book.editedAt(page) < Number(args.since))
+    (!!args.database && page.parent !== args.database)
   );
+}
+
+function withheldPages(run: AgentRun, request: ToolRequest) {
+  return [...request.pages.values()]
+    .filter((page) => withheld(run, request, page))
+    .map((page) => page.id);
+}
+
+function rankedHits(
+  request: ToolRequest,
+  exactHits: SearchHit[],
+  similar: SearchHit[],
+  query: string,
+) {
+  const hits = fusedHits([exactHits, similar]);
+  const found = new Set(exactHits.map((hit) => hit.doc));
+  const titled = titleHits(request.visible, found, query);
+  const listed = new Set(hits.map(hitKey));
+
+  return {
+    hits: [...hits, ...titled.filter((hit) => !listed.has(hitKey(hit)))],
+    exact: new Set([...exactHits, ...titled].map(hitKey)),
+  };
 }
 
 function linksHidden(entry: Entry, request: ToolRequest) {
@@ -140,11 +174,13 @@ async function shownSnippet(
   request: ToolRequest,
   hit: SearchHit,
   page: Page,
+  onlySimilar: boolean,
 ) {
   if (hit.file) return hit.snippet;
   const entry = await run.book.load(page.id);
 
   if (!linksHidden(entry, request)) return hit.snippet;
+  if (onlySimilar) return null;
   const visible = folded(
     page.title + "\n" + markdownForAi(entry, request.excluded),
   );
@@ -154,27 +190,26 @@ async function shownSnippet(
 }
 
 async function search(run: AgentRun, request: ToolRequest) {
-  const { args, pages, visible } = request;
+  const { args, pages } = request;
   const query = textArg(args.query, SEARCH_QUERY).trim();
 
   if (!query) throw Error("Enter search terms");
   await run.book.flush();
   const scope = args.database || args.parent;
-  const result = await searchContent(
-    run.book.id,
-    query,
-    scope ? textArg(scope, ID_LENGTH) : undefined,
-  );
-  const hits = [...result.hits];
-
-  hits.push(...titleHits(visible, new Set(hits.map((hit) => hit.doc)), query));
+  const parent = scope ? textArg(scope, ID_LENGTH) : undefined;
+  const [result, similar] = await Promise.all([
+    searchContent(run.book.id, query, parent),
+    semanticContent(run.book.id, query, parent, withheldPages(run, request)),
+  ]);
+  const { hits, exact } = rankedHits(request, result.hits, similar, query);
   const matches = [];
 
   for (const hit of hits) {
     const page = pages.get(hit.doc);
 
     if (!page || hiddenFromSearch(run, request, page)) continue;
-    const snippet = await shownSnippet(run, request, hit, page);
+    const onlySimilar = !exact.has(hitKey(hit));
+    const snippet = await shownSnippet(run, request, hit, page, onlySimilar);
 
     if (snippet === null) continue;
     run.shared.add(page.id);

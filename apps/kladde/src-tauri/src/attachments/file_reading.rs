@@ -61,12 +61,10 @@ pub async fn file_bytes(
 }
 
 fn is_stored(app: &AppHandle, vault: &Vault, space: Uuid, id: Uuid) -> Result<bool, String> {
-    vault.access(app, |store| {
-        Ok(store.state(&asset_key(space, id))?.is_some())
-    })
+    vault.access(app, |store| store.has_state(&asset_key(space, id)))
 }
 
-fn parts_of(
+pub fn parts_of(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
@@ -150,7 +148,7 @@ async fn fetch_part(
     Ok(item)
 }
 
-async fn part_bytes(
+pub async fn part_bytes(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,

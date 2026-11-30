@@ -184,6 +184,7 @@ export function BooksPanel(props: BooksPanelProps) {
       title={t("manageBooks")}
       t={t}
       close={actions.close}
+      back={props.back}
       className="bookspanel"
     >
       <ul className="booklist">

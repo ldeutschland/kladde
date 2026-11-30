@@ -17,7 +17,7 @@ export function Workspace(props: WorkspaceProps) {
   const model = useWorkspaceModel(props);
   const actions = createWorkspaceActions(model);
 
-  useWorkspaceInput(model, actions);
+  const bar = useWorkspaceInput(model, actions);
   const views = useWorkspaceViews(model, actions);
   const workspace: WorkspaceScope = { ...model, ...actions, ...views };
 
@@ -29,7 +29,13 @@ export function Workspace(props: WorkspaceProps) {
         )}
         <WorkArea workspace={workspace} />
         <AiDock workspace={workspace} />
-        {workspace.mobile && <PhoneNavigation workspace={workspace} />}
+        {workspace.mobile && (
+          <PhoneNavigation
+            workspace={workspace}
+            compact={bar.compact}
+            expand={bar.expand}
+          />
+        )}
         <ToastArea toasts={workspace.toasts} t={workspace.t} />
         <WorkspacePopups workspace={workspace} />
         <WorkspaceModals workspace={workspace} />
@@ -74,16 +80,25 @@ function WorkspaceSidebar({ workspace }: { workspace: WorkspaceScope }) {
   );
 }
 
-function PhoneNavigation({ workspace }: { workspace: WorkspaceScope }) {
+function PhoneNavigation({
+  workspace,
+  compact,
+  expand,
+}: {
+  workspace: WorkspaceScope;
+  compact: boolean;
+  expand: () => void;
+}) {
   const { navigation, overlays } = workspace;
 
   return (
     <BottomNav
+      compact={compact}
+      expand={expand}
       t={workspace.t}
       tab={navigation.tab}
       showTab={navigation.showTab}
       search={workspace.showSearch}
-      ai={() => workspace.openAi()}
       add={(e) => overlays.showPopup("add", workspace.book.id, e)}
     />
   );

@@ -1,0 +1,9 @@
+[package]
+name = "kladde-files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quick-xml = "=0.42.0"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

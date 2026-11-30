@@ -108,6 +108,8 @@ pub async fn index_files(app: AppHandle) {
             {
                 break;
             }
+
+            crate::local_ai::semantic::wake();
         }
 
         share_found_texts(&app, &vault, shareable);

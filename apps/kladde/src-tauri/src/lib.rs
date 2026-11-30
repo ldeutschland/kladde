@@ -7,6 +7,7 @@ compile_error!("Acceptance builds cannot be distributed");
 mod ai;
 mod attachments;
 mod capture;
+mod local_ai;
 mod notebook;
 mod platform;
 mod sync;
@@ -57,6 +58,8 @@ fn with_shared_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<taur
         .manage(capture::audio_notes::Recorder::default())
         .manage(notebook::backup::Restores::default())
         .manage(ai::Runs::default())
+        .manage(local_ai::LocalRuns::default())
+        .manage(local_ai::Downloads::default())
         .manage(Vault(Mutex::new(None)))
 }
 
@@ -70,6 +73,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(all(target_os = "macos", feature = "browser-extension"))]
     capture::browser_extension_setup::refresh();
     tauri::async_runtime::spawn(attachments::search_index::index_files(app.handle().clone()));
+    tauri::async_runtime::spawn(local_ai::semantic::index(app.handle().clone()));
     platform::app_lifecycle::start(app.handle().clone());
     capture::audio_notes::start(app.handle().clone());
 
@@ -98,6 +102,11 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::pages::save,
         notebook::pages::search,
         attachments::search_index::search_content,
+        local_ai::semantic::search::semantic_search,
+        local_ai::semantic::controls::semantic_status,
+        local_ai::semantic::controls::semantic_set,
+        local_ai::semantic::controls::semantic_pause,
+        local_ai::semantic::controls::semantic_rebuild,
         attachments::attachment_text::list_attachments,
         attachments::attachment_text::read_attachment,
         attachments::previews::preview_attachment,
@@ -126,6 +135,15 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         ai::ai_start,
         ai::ai_stop,
         ai::ai_turn,
+        local_ai::local_ai_status,
+        local_ai::local_ai_start,
+        local_ai::local_ai_run,
+        local_ai::local_ai_tool_result,
+        local_ai::local_ai_stop,
+        local_ai::models::local_models,
+        local_ai::models::local_model_download,
+        local_ai::models::local_model_cancel,
+        local_ai::models::local_model_delete,
         sync::account_setup::connect_account,
         sync::account_setup::phrase,
         sync::document_sync::sync_now,
@@ -174,6 +192,10 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 pub fn run() {
     attachments::text_and_previews::restrict_image_types();
     with_shared_state(with_plugins(tauri::Builder::default()))
+        .register_asynchronous_uri_scheme_protocol(
+            attachments::media_stream::SCHEME,
+            attachments::media_stream::serve,
+        )
         .setup(start_background_work)
         .invoke_handler(commands())
         .run(tauri::generate_context!())

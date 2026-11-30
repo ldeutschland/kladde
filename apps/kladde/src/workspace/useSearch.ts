@@ -1,22 +1,62 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { Reveal } from "../search/reveal";
-import { searchContent, type SearchHit } from "../search/search";
+import {
+  fusedHits,
+  hitKey,
+  searchContent,
+  semanticContent,
+  type SearchHit,
+} from "../search/search";
+import {
+  defaultSearchMode,
+  searchMode,
+  useSemanticStatus,
+  type SearchMode,
+} from "../search/semantic";
 
 const SEARCH_DELAY_MS = 80;
+const MEANING_DELAY_MS = 250;
 const PENDING_RETRY_MS = 1200;
 
-export function useSearch(book: Notebook, active: boolean) {
-  const [query, setQuery] = useState(""),
-    [hits, setHits] = useState<SearchHit[]>([]),
-    [hitsFor, setHitsFor] = useState(""),
-    [indexPending, setIndexPending] = useState(0),
-    [error, setError] = useState(""),
-    [reveal, setReveal] = useState<Reveal | null>(null);
-  const revealed = useCallback(() => setReveal(null), []);
+interface Found {
+  hits: SearchHit[];
+  pending: number;
+  query: string;
+}
+
+const NOTHING_FOUND: Found = { hits: [], pending: 0, query: "" };
+
+export function resultKey(query: string, mode: SearchMode) {
+  return mode + "\n" + query.trim();
+}
+
+function similarOnly(exact: SearchHit[], similar: SearchHit[]) {
+  const found = new Set(exact.map(hitKey));
+
+  return new Set(similar.map(hitKey).filter((key) => !found.has(key)));
+}
+
+function useSearchMode(book: Notebook, active: boolean) {
+  const semantic = useSemanticStatus(book.id, active).status;
+  const [chosen, setMode] = useState<SearchMode | null>(null);
+  const mode = searchMode(semantic, chosen, defaultSearchMode(book));
 
   useEffect(() => {
-    if (!active || !query.trim()) return;
+    if (active) setMode(null);
+  }, [active, book]);
+
+  return { semantic, mode, setMode };
+}
+
+function useWordHits(book: Notebook, query: string, enabled: boolean) {
+  const [found, setFound] = useState(NOTHING_FOUND);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const wanted = query.trim();
+
+    if (!enabled || !wanted) return;
     let current = true;
 
     setError("");
@@ -24,12 +64,10 @@ export function useSearch(book: Notebook, active: boolean) {
     async function refresh() {
       try {
         await book.flush();
-        const result = await searchContent(book.id, query.trim());
+        const result = await searchContent(book.id, wanted);
 
         if (!current) return;
-        setHits(result.hits);
-        setHitsFor(query.trim());
-        setIndexPending(result.pending);
+        setFound({ ...result, query: wanted });
         if (result.pending) timer = setTimeout(refresh, PENDING_RETRY_MS);
       } catch (problem) {
         if (current) setError(String(problem));
@@ -42,15 +80,65 @@ export function useSearch(book: Notebook, active: boolean) {
       current = false;
       clearTimeout(timer);
     };
-  }, [active, query, book]);
+  }, [enabled, query, book]);
+
+  if (!enabled) return { ...NOTHING_FOUND, query: query.trim(), error: "" };
+
+  return { ...found, error };
+}
+
+function useMeaningHits(book: Notebook, query: string, enabled: boolean) {
+  const [found, setFound] = useState(NOTHING_FOUND);
+
+  useEffect(() => {
+    const wanted = query.trim();
+
+    if (!enabled || !wanted) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const hits = await semanticContent(book.id, wanted);
+
+      if (current) setFound({ hits, pending: 0, query: wanted });
+    }, MEANING_DELAY_MS);
+
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [enabled, query, book]);
+
+  return enabled ? found : { ...NOTHING_FOUND, query: query.trim() };
+}
+
+export function useSearch(book: Notebook, active: boolean) {
+  const [query, setQuery] = useState(""),
+    [reveal, setReveal] = useState<Reveal | null>(null);
+  const revealed = useCallback(() => setReveal(null), []);
+  const { semantic, mode, setMode } = useSearchMode(book, active);
+  const words = useWordHits(book, query, active && mode !== "meaning");
+  const meaning = useMeaningHits(book, query, active && mode !== "words");
+  const hits = useMemo(
+    () => fusedHits([words.hits, meaning.hits]),
+    [words.hits, meaning.hits],
+  );
+  const similar = useMemo(
+    () => similarOnly(words.hits, meaning.hits),
+    [words.hits, meaning.hits],
+  );
+  const complete =
+    words.query === query.trim() && meaning.query === query.trim();
 
   return {
     query,
     setQuery,
     hits,
-    hitsFor,
-    indexPending,
-    error,
+    similar,
+    hitsFor: complete ? resultKey(query, mode) : "",
+    mode,
+    setMode,
+    semantic,
+    indexPending: words.pending,
+    error: words.error,
     reveal,
     setReveal,
     revealed,

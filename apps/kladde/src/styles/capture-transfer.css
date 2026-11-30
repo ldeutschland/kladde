@@ -70,7 +70,7 @@
   line-height: 1.45;
   color: var(--muted);
 }
-.settings > label > .select {
+.settinggroup > label > .select {
   min-width: 0;
   max-width: 60%;
 }

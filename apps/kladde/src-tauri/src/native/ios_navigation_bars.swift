@@ -6,6 +6,7 @@ public typealias ChromeNotice = @convention(c) (UnsafePointer<CChar>) -> Void
 private enum Measure {
     static let side: CGFloat = 16
     static let barHeight: CGFloat = 62
+    static let compactBar: CGFloat = 76
     static let barLift: CGFloat = 12
     static let barInset: CGFloat = 4
     static let gap: CGFloat = 10
@@ -39,6 +40,12 @@ private enum Measure {
     static let revealLimit = 1.5
 }
 
+private enum Palette {
+    static let accent = UIColor(red: 0x90 / 255.0, green: 0x65 / 255.0, blue: 0xB0 / 255.0, alpha: 1)
+    static let darkAccent = UIColor(red: 0xB4 / 255.0, green: 0x8F / 255.0, blue: 0xDB / 255.0, alpha: 1)
+    static let tint = UIColor { $0.userInterfaceStyle == .dark ? darkAccent : accent }
+}
+
 private struct ChromeState: Decodable, Equatable {
     struct Labels: Decodable, Equatable {
         let home: String
@@ -52,6 +59,22 @@ private struct ChromeState: Decodable, Equatable {
         let settings: String
     }
 
+    struct MenuItem: Decodable, Equatable {
+        let id: String
+        let title: String
+        let symbol: String
+        let group: Int
+        let checked: Bool?
+        let destructive: Bool?
+        let disabled: Bool?
+        let subtitle: String?
+    }
+
+    struct Menus: Decodable, Equatable {
+        let add: [MenuItem]
+        let page: [MenuItem]
+    }
+
     let bar: Bool
     let tab: String
     let top: String
@@ -60,6 +83,9 @@ private struct ChromeState: Decodable, Equatable {
     let view: String?
     let behind: String?
     let ai: Bool
+    let compact: Bool
+    let wide: Bool
+    let menus: Menus
     let labels: Labels
 }
 
@@ -98,7 +124,6 @@ private let tabItems = [
     TabItem(action: "home", symbol: "house", selectable: true),
     TabItem(action: "pages", symbol: "doc.text", selectable: true),
     TabItem(action: "search", symbol: "magnifyingglass", selectable: false),
-    TabItem(action: "ai", symbol: "sparkles", selectable: false),
 ]
 
 private final class PassthroughGlass: UIVisualEffectView {
@@ -114,6 +139,10 @@ private final class Chrome: NSObject {
     private var notice: ChromeNotice?
     private var state: ChromeState?
     private var typing = false
+    private var compact = false
+    private var stretchPin: NSLayoutConstraint?
+    private var compactPin: NSLayoutConstraint?
+    private var glidePress: UILongPressGestureRecognizer?
     private weak var host: UIView?
     private weak var web: WKWebView?
     private var documentPin: NSKeyValueObservation?
@@ -134,6 +163,7 @@ private final class Chrome: NSObject {
     private let backButton = UIButton(type: .system)
     private let pageGroup = UIVisualEffectView()
     private let pageGlass = Chrome.glass()
+    private let aiButton = UIButton(type: .system)
     private let favoriteButton = UIButton(type: .system)
     private let moreButton = UIButton(type: .system)
     private let settingsButton = UIButton(type: .system)
@@ -166,6 +196,7 @@ private final class Chrome: NSObject {
         if host != nil { return true }
         guard let view = window?.rootViewController?.view else { return false }
         host = view
+        window?.tintColor = Palette.tint
         calm(view)
         buildBar(in: view)
         buildTop(in: view)
@@ -247,6 +278,9 @@ private final class Chrome: NSObject {
         buildLens(in: view)
         let resting = bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: Measure.barLift)
         resting.priority = .defaultHigh
+        let stretch = addButton.leadingAnchor.constraint(equalTo: bar.trailingAnchor, constant: Measure.gap)
+        stretchPin = stretch
+        compactPin = bar.widthAnchor.constraint(equalToConstant: Measure.compactBar)
         NSLayoutConstraint.activate([
             cluster.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             cluster.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -260,7 +294,7 @@ private final class Chrome: NSObject {
             bar.heightAnchor.constraint(equalToConstant: Measure.barHeight),
             bar.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -Measure.barLift),
             resting,
-            addButton.leadingAnchor.constraint(equalTo: bar.trailingAnchor, constant: Measure.gap),
+            stretch,
             addButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Measure.side),
             addButton.widthAnchor.constraint(equalToConstant: Measure.barHeight),
             addButton.heightAnchor.constraint(equalToConstant: Measure.barHeight),
@@ -277,6 +311,7 @@ private final class Chrome: NSObject {
         glide.minimumPressDuration = Measure.lensDelay
         glide.allowableMovement = .greatestFiniteMagnitude
         bar.addGestureRecognizer(glide)
+        glidePress = glide
     }
 
     private func buildTop(in view: UIView) {
@@ -289,6 +324,7 @@ private final class Chrome: NSObject {
             fix(button, action)
         }
         let grouped: [(UIButton, String, String)] = [
+            (aiButton, "sparkles", "ai"),
             (favoriteButton, "star", "favorite"),
             (moreButton, "ellipsis", "more"),
         ]
@@ -296,7 +332,7 @@ private final class Chrome: NSObject {
             button.configuration = inset(symbol)
             fix(button, action)
         }
-        let pair = UIStackView(arrangedSubviews: [favoriteButton, moreButton])
+        let pair = UIStackView(arrangedSubviews: [aiButton, favoriteButton, moreButton])
         pair.axis = .horizontal
         pair.translatesAutoresizingMaskIntoConstraints = false
         pageGroup.effect = pageGlass
@@ -349,7 +385,8 @@ private final class Chrome: NSObject {
         guard let host, swipe == nil, web != nil, state?.top == "page", state?.bar == true else { return false }
         let start = gesture.location(in: host).x - gesture.translation(in: host).x
         let velocity = gesture.velocity(in: host)
-        return start <= Measure.swipeEdge && velocity.x > abs(velocity.y)
+        let reachable = start <= Measure.swipeEdge || (state?.wide == true && !typing)
+        return reachable && velocity.x > abs(velocity.y)
     }
 
     @objc private func swipeBack(_ gesture: UIPanGestureRecognizer) {
@@ -481,8 +518,7 @@ private final class Chrome: NSObject {
         switch action {
         case "home": return labels.home
         case "pages": return labels.pages
-        case "search": return labels.search
-        default: return labels.ai
+        default: return labels.search
         }
     }
 
@@ -495,7 +531,6 @@ private final class Chrome: NSObject {
         }
         for item in tabItems {
             guard let button = tabButtons[item.action] else { continue }
-            button.isHidden = !shown(item)
             let label = title(item.action, state.labels)
             let selected = item.selectable && item.action == state.tab
             button.configuration = tab(item, label, selected: selected)
@@ -505,6 +540,8 @@ private final class Chrome: NSObject {
         }
         addButton.accessibilityLabel = state.labels.add
         backButton.accessibilityLabel = state.labels.back
+        aiButton.accessibilityLabel = state.labels.ai
+        aiButton.isHidden = !state.ai
         favoriteButton.accessibilityLabel = state.labels.favorite
         favoriteButton.accessibilityTraits = state.favorite ? [.button, .selected] : .button
         moreButton.accessibilityLabel = state.labels.more
@@ -512,12 +549,65 @@ private final class Chrome: NSObject {
         let star = UIImage.SymbolConfiguration(pointSize: Measure.symbol, weight: .semibold)
         favoriteButton.configuration?.image = UIImage(systemName: state.favorite ? "star.fill" : "star", withConfiguration: star)
         favoriteButton.configuration?.baseForegroundColor = state.favorite ? .systemYellow : .label
+        attach(menu(state.menus.add, named: "add"), to: addButton)
+        attach(menu(state.menus.page, named: "page"), to: moreButton)
+        foldTabs(state.compact)
         let page = state.top == "page"
         let root = state.top == "root"
         show(backButton, page)
         reveal(pageGroup, pageGlass, page)
         show(settingsButton, root)
         showBar()
+    }
+
+    private func menu(_ items: [ChromeState.MenuItem], named name: String) -> UIMenu? {
+        guard !items.isEmpty else { return nil }
+        let groups = Dictionary(grouping: items, by: \.group).sorted { $0.key < $1.key }
+        let sections = groups.map { _, members in
+            UIMenu(options: .displayInline, children: members.map { menuAction($0, named: name) })
+        }
+        return UIMenu(children: sections)
+    }
+
+    private func menuAction(_ item: ChromeState.MenuItem, named name: String) -> UIAction {
+        var attributes: UIMenuElement.Attributes = []
+        if item.destructive == true { attributes.insert(.destructive) }
+        if item.disabled == true { attributes.insert(.disabled) }
+        return UIAction(
+            title: item.title,
+            subtitle: item.subtitle,
+            image: UIImage(systemName: item.symbol),
+            attributes: attributes,
+            state: item.checked == true ? .on : .off
+        ) { [weak self] _ in
+            self?.send(name + ":" + item.id)
+        }
+    }
+
+    private func attach(_ menu: UIMenu?, to button: UIButton) {
+        button.menu = menu
+        button.showsMenuAsPrimaryAction = menu != nil
+        button.preferredMenuElementOrder = .fixed
+    }
+
+    private func foldTabs(_ folded: Bool) {
+        let changed = folded != compact
+        compact = folded
+        for item in tabItems {
+            let selected = item.selectable && item.action == state?.tab
+            tabButtons[item.action]?.isHidden = folded && !selected
+        }
+        guard changed else { return }
+        glidePress?.isEnabled = !folded
+        stretchPin?.isActive = !folded
+        compactPin?.isActive = folded
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            host?.layoutIfNeeded()
+            return
+        }
+        UIView.animate(springDuration: Measure.spring, bounce: Measure.bounce) {
+            self.host?.layoutIfNeeded()
+        }
     }
 
     private func moveSelection(to button: UIButton, animated: Bool) {
@@ -571,18 +661,10 @@ private final class Chrome: NSObject {
         hover(index)
     }
 
-    private var shownItems: [TabItem] {
-        tabItems.filter(shown)
-    }
-
-    private func shown(_ item: TabItem) -> Bool {
-        item.action != "ai" || state?.ai == true
-    }
-
     private func dropLens(choosing: Bool) {
         guard let index = hovered else { return }
         hover(nil)
-        let items = shownItems
+        let items = tabItems
         guard items.indices.contains(index) else { return }
         let item = items[index]
         if choosing, item.selectable, let button = tabButtons[item.action] {
@@ -602,14 +684,14 @@ private final class Chrome: NSObject {
     }
 
     private func tabIndex(at x: CGFloat) -> Int {
-        let count = shownItems.count
+        let count = tabItems.count
         let width = tabs.bounds.width / CGFloat(count)
         guard width > 0 else { return 0 }
         return min(max(Int(x / width), 0), count - 1)
     }
 
     private func placeLens(at x: CGFloat) {
-        let width = tabs.bounds.width / CGFloat(shownItems.count)
+        let width = tabs.bounds.width / CGFloat(tabItems.count)
         let center = min(max(x, width / 2), tabs.bounds.width - width / 2)
         let cell = CGRect(x: center - width / 2, y: 0, width: width, height: tabs.bounds.height)
         let frame = tabs.convert(cell, to: lens.superview)
@@ -631,7 +713,7 @@ private final class Chrome: NSObject {
     }
 
     private func shownButton(_ index: Int?) -> UIButton? {
-        let items = shownItems
+        let items = tabItems
         guard let index, items.indices.contains(index) else { return nil }
         return tabButtons[items[index].action]
     }
@@ -670,6 +752,11 @@ private final class Chrome: NSObject {
     }
 
     private func pick(_ item: TabItem) {
+        if compact {
+            foldTabs(false)
+            send("expand")
+            return
+        }
         if item.selectable, item.action != state?.tab {
             selectionFeedback.selectionChanged()
         }

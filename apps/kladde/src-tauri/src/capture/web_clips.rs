@@ -1,11 +1,7 @@
-use crate::{
-    attachments::encrypted_files,
-    capture::clip_inbox::{self, Kind, Message, Picture, Refusal},
-    notebook::vault::Vault,
-};
+use crate::{attachments::encrypted_files, capture::clip_inbox::Refusal, notebook::vault::Vault};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use kladde_clip::{Clip, Extract};
+use kladde_clip::{Clip, Extract, Kind, Message, Picture};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -83,7 +79,7 @@ fn file_name(address: &str) -> String {
 fn attachment(picture: &Picture, name: String) -> Option<Attachment> {
     let bytes = Zeroizing::new(STANDARD.decode(&picture.data).ok()?);
 
-    if bytes.len() > clip_inbox::MAX_IMAGE {
+    if bytes.len() > kladde_clip::MAX_IMAGE {
         return None;
     }
 
@@ -154,7 +150,8 @@ async fn inbound(message: Message) -> Result<Inbound, kladde_clip::Error> {
 
 #[cfg(not(target_os = "ios"))]
 mod queue {
-    use crate::capture::clip_inbox::{self, Message, Refusal};
+    use crate::capture::clip_inbox::{self, Refusal};
+    use kladde_clip::Message;
     use uuid::Uuid;
 
     fn clip_folder() -> Result<std::path::PathBuf, String> {
@@ -178,8 +175,9 @@ mod queue {
 
 #[cfg(target_os = "ios")]
 mod queue {
-    use crate::capture::clip_inbox::{Message, Refusal};
+    use crate::capture::clip_inbox::Refusal;
     use crate::capture::share_extension_inbox::{self, Folder};
+    use kladde_clip::Message;
     use uuid::Uuid;
 
     pub fn waiting_clips() -> Result<Vec<Uuid>, String> {
@@ -189,7 +187,7 @@ mod queue {
     pub fn read_clip(id: Uuid) -> Result<Result<Message, Refusal>, String> {
         let bytes = zeroize::Zeroizing::new(share_extension_inbox::read(Folder::Clips, Some(id))?);
 
-        Ok(Message::parse(&bytes))
+        Ok(Message::parse(&bytes).map_err(Refusal::from))
     }
 
     pub fn remove_clip(id: Uuid) -> Result<(), String> {

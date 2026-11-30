@@ -16,6 +16,14 @@ impl Store {
             .optional()?)
     }
 
+    pub fn has_state(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.0.query_row(
+            "SELECT exists(SELECT 1 FROM private_state WHERE id=?1)",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn set_state(&self, id: &str, value: &[u8]) -> Result<(), Error> {
         self.0.execute(SET_STATE, params![id, value])?;
 

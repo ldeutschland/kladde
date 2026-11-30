@@ -1,9 +1,19 @@
-import type { ChromeAction } from "../platform/chrome";
+import type { ChromeAction, MenuName } from "../platform/chrome";
+import {
+  addMenuEntries,
+  pageMenuEntries,
+  shownItems,
+  type MenuEntry,
+} from "./nativeMenus";
 import { usePhoneChrome } from "./usePhoneChrome";
 import { useShortcuts } from "./useShortcuts";
 import { useStepGestures } from "./useStepGestures";
 import type { WorkspaceActions } from "./workspaceActions";
 import type { WorkspaceModel } from "./useWorkspaceModel";
+import { quickActionsFor } from "./useWorkspaceViews";
+import { pageMenuActionsFor } from "./WorkspacePopups";
+
+type MenuEntries = Record<MenuName, MenuEntry[]>;
 
 export function useWorkspaceInput(
   model: WorkspaceModel,
@@ -23,7 +33,9 @@ export function useWorkspaceInput(
     go: (direction) =>
       direction < 0 ? navigation.goBack() : navigation.nav(1),
   });
-  usePhoneChrome({
+  const menus = nativeMenuEntries(model, actions);
+
+  return usePhoneChrome({
     mobile,
     t: model.t,
     tab: navigation.tab,
@@ -31,12 +43,47 @@ export function useWorkspaceInput(
     theme: model.theme,
     dark: model.dark,
     behind: navigation.behind,
-    ai: model.ai.policy.enabled,
+    ai: model.ai.entry,
+    menus: { add: shownItems(menus.add), page: shownItems(menus.page) },
     nativeChrome: model.nativeChrome,
     setNativeChrome: model.setNativeChrome,
-    act: (action) => runChromeAction(model, actions, action),
+    act: (action) => runChromeAction(model, actions, action, menus),
     back: navigation.goBack,
   });
+}
+
+function nativeMenuEntries(
+  model: WorkspaceModel,
+  actions: WorkspaceActions,
+): MenuEntries {
+  const { mobile, book, t, navigation, overlays } = model;
+  const page = navigation.page;
+
+  if (!mobile) return { add: [], page: [] };
+  const add = addMenuEntries(t, quickActionsFor(model, actions));
+
+  if (!page) return { add, page: [] };
+
+  return {
+    add,
+    page: pageMenuEntries({
+      book,
+      page,
+      t,
+      aiOn: model.ai.policy.enabled,
+      actions: pageMenuActionsFor({ ...model, ...actions }),
+      chooseRole: () => overlays.showSheet("ai", page.id),
+    }),
+  };
+}
+
+function runMenuPick(entries: MenuEntries, action: ChromeAction) {
+  const [menu, id] = action.split(":");
+
+  if (menu !== "add" && menu !== "page") return false;
+  entries[menu].find((item) => item.id === id)?.run();
+
+  return true;
 }
 
 function runShortcut(
@@ -59,13 +106,15 @@ function runChromeAction(
   model: WorkspaceModel,
   actions: WorkspaceActions,
   action: ChromeAction,
+  menus: MenuEntries,
 ) {
   const { book, navigation, overlays } = model;
   const page = navigation.page;
 
+  if (runMenuPick(menus, action)) return;
   if (action === "home" || action === "pages") navigation.showTab(action);
   if (action === "search") actions.showSearch();
-  if (action === "ai" && model.ai.policy.enabled) actions.openAi();
+  if (action === "ai" && model.ai.entry) actions.openAi();
   if (action === "back") navigation.goBack();
   if (action === "settings") overlays.setModal("settings");
   if (action === "add") overlays.showSheet("add", book.id);

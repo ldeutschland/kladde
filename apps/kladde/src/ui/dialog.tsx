@@ -7,10 +7,41 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import type { T } from "../locale/locale";
+import { useSheet } from "./sheet";
 
 const POPOVER_ROOM = 320;
+
+export interface PanelBack {
+  label: string;
+  go: () => void;
+}
+
+function PanelHeader({
+  title,
+  t,
+  back,
+}: {
+  title: string;
+  t: T;
+  back?: PanelBack;
+}) {
+  return (
+    <header>
+      {back && (
+        <button className="panelback" onClick={back.go}>
+          <ChevronLeft size={18} />
+          {back.label}
+        </button>
+      )}
+      <Dialog.Title>{title}</Dialog.Title>
+      <Dialog.Close aria-label={t("close")}>
+        <X size={18} />
+      </Dialog.Close>
+    </header>
+  );
+}
 
 export function Panel({
   title,
@@ -21,6 +52,7 @@ export function Panel({
   bare = false,
   focus,
   keep = false,
+  back,
 }: {
   title: string;
   children: ReactNode;
@@ -30,7 +62,10 @@ export function Panel({
   bare?: boolean;
   focus?: RefObject<HTMLElement | null>;
   keep?: boolean;
+  back?: PanelBack;
 }) {
+  const sheet = useSheet(close, !keep);
+
   return (
     <Dialog.Root
       open
@@ -41,6 +76,7 @@ export function Panel({
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
         <Dialog.Content
+          ref={sheet}
           aria-describedby={undefined}
           className={"panel " + className}
           onInteractOutside={(event) => {
@@ -53,16 +89,16 @@ export function Panel({
           }}
         >
           {bare ? (
-            <Dialog.Title className="hidden">{title}</Dialog.Title>
+            <>
+              <Dialog.Title className="hidden">{title}</Dialog.Title>
+              {children}
+            </>
           ) : (
-            <header>
-              <Dialog.Title>{title}</Dialog.Title>
-              <Dialog.Close aria-label={t("close")}>
-                <X size={18} />
-              </Dialog.Close>
-            </header>
+            <>
+              <PanelHeader title={title} t={t} back={back} />
+              <div className="panelbody">{children}</div>
+            </>
           )}
-          {children}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -83,6 +119,7 @@ export function Popover({
   width?: number;
   cover?: boolean;
 }) {
+  const sheet = useSheet(close, true);
   const left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
   const spaceBelow = innerHeight - anchor.bottom;
   const above = !cover && spaceBelow < POPOVER_ROOM && anchor.top > spaceBelow;
@@ -105,6 +142,7 @@ export function Popover({
       <Dialog.Portal>
         <Dialog.Overlay className="clear" />
         <Dialog.Content
+          ref={sheet}
           aria-describedby={undefined}
           className={above ? "popover above" : "popover"}
           style={position}
@@ -118,7 +156,9 @@ export function Popover({
 }
 export function listKeys(e: KeyboardEvent<HTMLElement>) {
   const items = Array.from(
-    e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)"),
+    e.currentTarget.querySelectorAll<HTMLElement>(
+      "button:not(:disabled):not([role=radio]):not([role=switch])",
+    ),
   );
 
   if (!items.length || e.nativeEvent.isComposing) return;

@@ -14,7 +14,8 @@ use kladde_crypto as c;
 use kladde_protocol::{
     Certificate,
     account::{
-        ChainHead, Closing, ClosingProof, DeviceClosing, SpaceClosings, SpaceHeads, closing_message,
+        ChainHead, Closing, ClosingProof, DeviceClosing, MAX_SHARED_BYTES, SpaceClosings,
+        SpaceHeads, closing_message,
     },
     decode, decode_attachment, encode,
 };
@@ -143,6 +144,73 @@ pub async fn closings(
     Ok(Json(space_lists(&mut conn, space).await?))
 }
 
+fn ordered_heads(heads: &[u8]) -> Result<Vec<ChainHead>> {
+    let listed = decode_attachment::<Vec<ChainHead>>(heads)?;
+
+    if !listed.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(bad());
+    }
+
+    Ok(listed)
+}
+
+fn check_shared_heads(heads: &[u8]) -> Result<()> {
+    if heads.len() > MAX_SHARED_BYTES {
+        return Err(bad());
+    }
+
+    ordered_heads(heads)?;
+
+    Ok(())
+}
+
+fn fits_budget(stored: i64, added: usize) -> bool {
+    usize::try_from(stored).is_ok_and(|stored| stored.saturating_add(added) <= MAX_SHARED_BYTES)
+}
+
+const SHARED_ELSEWHERE: &str =
+    "SELECT COALESCE(SUM(length(heads)),0) FROM closings WHERE signer=$1 AND space<>$2";
+
+async fn shared_elsewhere(tx: &mut PgConnection, device: Uuid, space: Uuid) -> Result<i64> {
+    Ok(query(SHARED_ELSEWHERE)
+        .bind(device)
+        .bind(space)
+        .fetch_one(&mut *tx)
+        .await?
+        .get(0))
+}
+
+async fn store_shared(
+    relay: &Shared,
+    account: Uuid,
+    device: Uuid,
+    space: Uuid,
+    closing: &DeviceClosing,
+) -> Result<()> {
+    let mut tx = relay.pool.begin().await?;
+
+    query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(account)
+        .fetch_one(&mut *tx)
+        .await?;
+    let stored = shared_elsewhere(&mut tx, device, space).await?;
+
+    if !fits_budget(stored, closing.heads.len()) {
+        return Err(bad());
+    }
+
+    query(STORE_CLOSING)
+        .bind(space)
+        .bind(device)
+        .bind(&closing.heads)
+        .bind(&closing.proof)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    Ok(())
+}
+
 pub async fn share_closing(
     State(relay): State<App>,
     headers: HeaderMap,
@@ -152,16 +220,11 @@ pub async fn share_closing(
     let (account, device) = request_owner(&relay, &headers).await?;
 
     require_member(&relay, account, space).await?;
+    check_shared_heads(&input.heads)?;
     let message = closing_message(account, space, &c::digest(&input.heads))?;
 
     device_signed(&relay, account, device, &message, &input.proof).await?;
-    query(STORE_CLOSING)
-        .bind(space)
-        .bind(device)
-        .bind(&input.heads)
-        .bind(&input.proof)
-        .execute(&relay.pool)
-        .await?;
+    store_shared(&relay, account, device, space, &input).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -184,7 +247,7 @@ async fn close_space(
         return Err(Fault(StatusCode::PRECONDITION_FAILED));
     }
 
-    decode_attachment::<Vec<ChainHead>>(&closing.heads)?;
+    ordered_heads(&closing.heads)?;
     let message = closing_message(account, closing.space, &c::digest(&closing.heads))?;
 
     verify_signature(identity, &message, &closing.proof)?;
@@ -221,4 +284,72 @@ pub(crate) async fn close_spaces(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn head(counter: u64) -> ChainHead {
+        (Uuid::nil(), Uuid::nil(), counter, [0; 32])
+    }
+
+    fn listed(heads: &[ChainHead]) -> Vec<u8> {
+        encode(&heads).unwrap()
+    }
+
+    fn twice_the_budget() -> Vec<u8> {
+        let per_head = listed(&[head(1)]).len();
+
+        listed(
+            &(1..)
+                .take(2 * MAX_SHARED_BYTES / per_head)
+                .map(head)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn refused<T>(checked: Result<T>) -> bool {
+        checked.is_err_and(|fault| fault.0 == StatusCode::BAD_REQUEST)
+    }
+
+    #[test]
+    fn a_closing_list_names_each_head_once_and_in_order() {
+        assert!(ordered_heads(&listed(&[])).is_ok());
+        assert!(ordered_heads(&listed(&[head(1), head(2)])).is_ok());
+        assert!(refused(ordered_heads(&listed(&[head(2), head(1)]))));
+        assert!(refused(ordered_heads(&listed(&[head(1), head(1)]))));
+        assert!(refused(check_shared_heads(&listed(&[head(1), head(1)]))));
+    }
+
+    #[test]
+    fn a_shared_list_never_holds_more_than_the_budget() {
+        assert!(check_shared_heads(&listed(&[head(1), head(2)])).is_ok());
+        assert!(refused(check_shared_heads(&vec![0; MAX_SHARED_BYTES + 1])));
+        assert!(refused(check_shared_heads(&twice_the_budget())));
+    }
+
+    #[test]
+    fn a_device_shares_one_budget_across_its_notebooks() {
+        assert!(fits_budget(0, MAX_SHARED_BYTES));
+        assert!(fits_budget(1, MAX_SHARED_BYTES - 1));
+        assert!(!fits_budget(1, MAX_SHARED_BYTES));
+        assert!(!fits_budget(-1, 0));
+    }
+
+    #[test]
+    fn a_rotation_list_may_merge_more_heads_than_one_device_may_share() {
+        assert!(ordered_heads(&twice_the_budget()).is_ok());
+    }
+
+    #[test]
+    fn a_closing_list_holds_chain_heads_and_nothing_else() {
+        let mut trailing = listed(&[head(1)]);
+
+        trailing.push(0);
+
+        assert!(refused(ordered_heads(&[])));
+        assert!(refused(ordered_heads(b"not a list of heads")));
+        assert!(refused(ordered_heads(&trailing)));
+    }
 }

@@ -3,6 +3,11 @@ use tauri::AppHandle;
 
 const MAX_LABEL: usize = 40;
 const MAX_VIEW_KEY: usize = 80;
+const MAX_MENU_TEXT: usize = 80;
+const MAX_MENU_ITEMS: usize = 24;
+const MAX_MENU_ID: usize = 32;
+const MAX_SYMBOL: usize = 64;
+const MAX_GROUP: u8 = 9;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +56,60 @@ impl Labels {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct MenuItem {
+    id: String,
+    title: String,
+    symbol: String,
+    group: u8,
+    checked: Option<bool>,
+    destructive: Option<bool>,
+    disabled: Option<bool>,
+    subtitle: Option<String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Menus {
+    add: Vec<MenuItem>,
+    page: Vec<MenuItem>,
+}
+
+fn plain_text(text: &str, limit: usize) -> bool {
+    text.chars().count() <= limit && !text.chars().any(char::is_control)
+}
+
+fn menu_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_MENU_ID && id.chars().all(|c| c.is_ascii_alphabetic())
+}
+
+fn symbol_name(name: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.';
+
+    !name.is_empty() && name.len() <= MAX_SYMBOL && name.chars().all(allowed)
+}
+
+impl MenuItem {
+    fn plain(&self) -> bool {
+        let subtitle = self.subtitle.as_deref().unwrap_or_default();
+
+        menu_id(&self.id)
+            && symbol_name(&self.symbol)
+            && self.group <= MAX_GROUP
+            && plain_text(&self.title, MAX_MENU_TEXT)
+            && plain_text(subtitle, MAX_MENU_TEXT)
+    }
+}
+
+impl Menus {
+    fn plain(&self) -> bool {
+        [&self.add, &self.page]
+            .into_iter()
+            .all(|items| items.len() <= MAX_MENU_ITEMS && items.iter().all(MenuItem::plain))
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Chrome {
     bar: bool,
     tab: Tab,
@@ -61,6 +120,12 @@ pub struct Chrome {
     behind: Option<String>,
     #[serde(default)]
     ai: bool,
+    #[serde(default)]
+    compact: bool,
+    #[serde(default)]
+    wide: bool,
+    #[serde(default)]
+    menus: Menus,
     labels: Labels,
 }
 
@@ -79,11 +144,9 @@ impl Chrome {
     }
 
     fn plain(&self) -> bool {
-        let fits = |label: &&String| {
-            label.chars().count() <= MAX_LABEL && !label.chars().any(char::is_control)
-        };
+        let fits = |label: &&String| plain_text(label, MAX_LABEL);
 
-        self.labels.all().iter().all(fits)
+        self.labels.all().iter().all(fits) && self.menus.plain()
     }
 }
 
@@ -96,8 +159,8 @@ mod native {
 
     use tauri::{AppHandle, Emitter};
 
-    const ACTIONS: [&str; 9] = [
-        "home", "pages", "search", "ai", "add", "back", "favorite", "more", "settings",
+    const ACTIONS: [&str; 10] = [
+        "home", "pages", "search", "ai", "add", "back", "favorite", "more", "settings", "expand",
     ];
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -105,6 +168,14 @@ mod native {
         fn kladde_chrome_update(state: *const c_char, notice: extern "C" fn(*const c_char));
 
         fn kladde_chrome_remember(key: *const c_char);
+    }
+
+    fn menu_pick(action: &str) -> bool {
+        let Some((menu, id)) = action.split_once(':') else {
+            return false;
+        };
+
+        matches!(menu, "add" | "page") && super::menu_id(id)
     }
 
     extern "C" fn notice(action: *const c_char) {
@@ -117,7 +188,7 @@ mod native {
         };
 
         if let Some(app) = APP.get()
-            && ACTIONS.contains(&action)
+            && (ACTIONS.contains(&action) || menu_pick(action))
         {
             let _ = app.emit("chrome", action);
         }

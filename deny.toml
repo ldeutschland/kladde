@@ -1,5 +1,10 @@
 [advisories]
 version = 2
+ignore = [
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint only reaches us through opaque-ke's elliptic-curve; our OPAQUE suite uses Ristretto255, and the fix needs opaque-ke 5 which is still a pre-release" },
+    { id = "RUSTSEC-2026-0620", reason = "the AVX-512 backend of curve25519-dalek 4 is only compiled on nightly; we build with stable, and the fix needs the dalek 3.0 migration" },
+    { id = "RUSTSEC-2026-0215", reason = "smallstr comes from the vendored yrs; no maintained replacement upstream yet" },
+]
 [licenses]
 version = 2
 confidence-threshold = 0.9

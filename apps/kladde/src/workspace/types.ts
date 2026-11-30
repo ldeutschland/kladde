@@ -8,11 +8,13 @@ export type Modal =
   | "history"
   | "sync"
   | "transfer"
+  | "semantic"
   | "capture"
   | "voice"
   | "record"
   | "clipper"
   | "privacy"
+  | "licenses"
   | "support"
   | "books"
   | null;

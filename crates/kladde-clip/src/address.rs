@@ -4,6 +4,7 @@ use url::{Host, Url};
 
 pub const MAX_ADDRESS: usize = 2048;
 const BLOCKED_SUFFIXES: &[&str] = &[".localhost", ".local", ".internal", ".home.arpa"];
+const HEX_PREFIX: &str = "0x";
 
 fn well_formed(input: &str) -> bool {
     !input.is_empty() && input.len() <= MAX_ADDRESS && !input.chars().any(char::is_control)
@@ -73,11 +74,23 @@ pub fn check(url: &Url) -> Result<(), Error> {
     }
 }
 
+fn ends_in_number(domain: &str) -> bool {
+    let last = domain.rsplit('.').next().unwrap_or_default();
+    let decimal = !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit());
+    let hexadecimal = last
+        .strip_prefix(HEX_PREFIX)
+        .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()));
+
+    decimal || hexadecimal
+}
+
 fn public_domain(domain: &str) -> bool {
     let domain = domain.trim_end_matches('.').to_ascii_lowercase();
 
     domain.contains('.')
         && domain != "localhost"
+        && !domain.split('.').any(str::is_empty)
+        && !ends_in_number(&domain)
         && !BLOCKED_SUFFIXES
             .iter()
             .any(|suffix| domain.ends_with(suffix))
@@ -114,10 +127,11 @@ fn public_v6(ip: Ipv6Addr) -> bool {
 
     let segments = ip.segments();
     let global_unicast = (segments[0] & 0xe000) == 0x2000;
-    let documentation = segments[0] == 0x2001 && segments[1] == 0x0db8;
-    let teredo = segments[0] == 0x2001 && segments[1] == 0;
+    let documentation = (segments[0] == 0x2001 && segments[1] == 0x0db8)
+        || (segments[0] == 0x3fff && segments[1] < 0x1000);
+    let protocol_assignments = segments[0] == 0x2001 && segments[1] < 0x0200;
 
-    global_unicast && !documentation && !teredo
+    global_unicast && !documentation && !protocol_assignments
 }
 
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {

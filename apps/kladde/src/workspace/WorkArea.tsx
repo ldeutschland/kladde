@@ -55,6 +55,7 @@ function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
         back={navigation.goBack}
         more={(shown) => overlays.showSheet("page", shown.id)}
         settings={() => overlays.setModal("settings")}
+        ai={workspace.ai.entry ? () => workspace.openAi() : undefined}
       />
     );
 
@@ -152,7 +153,6 @@ function PagesList({ workspace }: { workspace: WorkspaceScope }) {
       t={workspace.t}
       shared={workspace.shared.length}
       capture={workspace.quick.capture}
-      settings={() => workspace.overlays.setModal("settings")}
     />
   );
 }

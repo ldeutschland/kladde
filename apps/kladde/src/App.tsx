@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { BookOpen, LoaderCircle } from "lucide-react";
 import { Notebook } from "./notebook/notebook";
 import { command } from "./platform/native";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
@@ -7,6 +6,7 @@ import { deviceLanguage, translator, type T } from "./locale/locale";
 import { Panel } from "./ui/dialog";
 import { ContextMenuHost } from "./ui/ContextMenu";
 import { Workspace } from "./workspace/Workspace";
+import appIcon from "../icon.svg";
 
 async function startingBook(list: [string, string][]) {
   const opened = await command<string | null>("opened_space");
@@ -17,13 +17,8 @@ async function startingBook(list: [string, string][]) {
 
 function Loading({ label }: { label: string }) {
   return (
-    <main className="welcome loading" aria-busy="true">
-      <div>
-        <div className="mark">
-          <BookOpen />
-        </div>
-        <LoaderCircle className="spin" role="status" aria-label={label} />
-      </div>
+    <main className="welcome" aria-busy="true">
+      <span className="spinner" role="status" aria-label={label} />
     </main>
   );
 }
@@ -42,9 +37,7 @@ function StartScreen({
   return (
     <main className="welcome">
       <div>
-        <div className="mark">
-          <BookOpen />
-        </div>
+        <img className="appmark" src={appIcon} alt="" />
         <h1>{t("welcome")}</h1>
         <p>{t("intro")}</p>
         <div className="welcomeactions">

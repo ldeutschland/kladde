@@ -137,10 +137,6 @@ function QuickButtons({
         <FilePlus />
         {t("newPage")}
       </button>
-      <button onClick={actions.database}>
-        <Table2 />
-        {t("newDb")}
-      </button>
       <button onClick={actions.capture}>
         <SquarePen />
         {t("quickNote")}
@@ -149,6 +145,10 @@ function QuickButtons({
       <button onClick={actions.voice}>
         <Mic />
         {t("voiceNote")}
+      </button>
+      <button onClick={actions.database}>
+        <Table2 />
+        {t("newDb")}
       </button>
       <button onClick={actions.clipWeb}>
         <Scissors />

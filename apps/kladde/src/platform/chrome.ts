@@ -3,8 +3,32 @@ import { listen } from "@tauri-apps/api/event";
 import { command } from "./native";
 
 export type RootTab = "home" | "pages";
+export type MenuName = "add" | "page";
+export type MenuPick = `${MenuName}:${string}`;
 export type ChromeAction =
-  RootTab | "search" | "ai" | "add" | "back" | "favorite" | "more" | "settings";
+  | RootTab
+  | "search"
+  | "ai"
+  | "add"
+  | "back"
+  | "favorite"
+  | "more"
+  | "settings"
+  | "expand"
+  | MenuPick;
+
+export interface NativeMenuItem {
+  id: string;
+  title: string;
+  symbol: string;
+  group: number;
+  checked?: boolean;
+  destructive?: boolean;
+  disabled?: boolean;
+  subtitle?: string;
+}
+
+export type NativeMenus = Record<MenuName, NativeMenuItem[]>;
 
 export interface ChromeState {
   bar: boolean;
@@ -15,11 +39,17 @@ export interface ChromeState {
   view: string;
   behind: string | null;
   ai: boolean;
-  labels: Record<ChromeAction, string>;
+  compact: boolean;
+  wide: boolean;
+  menus: NativeMenus;
+  labels: Record<ChromeLabel, string>;
 }
 
+type ChromeLabel = Exclude<ChromeAction, MenuPick | "expand">;
+
 const OVERLAYS = ".panel, .popover, .aipanel, .inlineai, .viewer";
-const ACTIONS: ReadonlySet<string> = new Set<ChromeAction>([
+const MENU_PICK = /^(add|page):[A-Za-z]{1,32}$/;
+const ACTIONS: ReadonlySet<string> = new Set<ChromeLabel>([
   "home",
   "pages",
   "search",
@@ -37,6 +67,9 @@ const TEXT_FIELD =
 const KEEPS_KEYBOARD =
   "input, textarea, select, button, a, label, summary, .composer, [contenteditable='true'], [role=button], [role=option], [role=menuitem]";
 const DRAG_DISMISS = 12;
+const SCROLLERS = ".phone .document, .phone .home, .pagesview";
+const COMPACT_AFTER = 80;
+const SCROLL_SLOP = 8;
 
 export function watchOverlays(change: (covered: boolean) => void) {
   let frame = 0;
@@ -105,6 +138,30 @@ export function dismissKeyboardOnTouch() {
   };
 }
 
+export function followScrollDirection(change: (compact: boolean) => void) {
+  let last = 0;
+  const scrolled = (e: Event) => {
+    const target = e.target;
+
+    if (!(target instanceof HTMLElement) || !target.matches(SCROLLERS)) return;
+    const end = target.scrollHeight - target.clientHeight;
+    const top = Math.min(Math.max(target.scrollTop, 0), end);
+    const delta = top - last;
+
+    if (Math.abs(delta) < SCROLL_SLOP) return;
+    last = top;
+    change(delta > 0 && top > COMPACT_AFTER);
+  };
+
+  document.addEventListener("scroll", scrolled, {
+    capture: true,
+    passive: true,
+  });
+
+  return () =>
+    document.removeEventListener("scroll", scrolled, { capture: true });
+}
+
 export async function showChrome(state: ChromeState) {
   if (!isTauri()) return false;
 
@@ -120,13 +177,20 @@ export async function rememberScreen(key: string | undefined) {
   await command<boolean>("remember_screen", { key }).catch(() => false);
 }
 
+function isChromeAction(payload: unknown): payload is ChromeAction {
+  if (typeof payload !== "string") return false;
+
+  return (
+    ACTIONS.has(payload) || payload === "expand" || MENU_PICK.test(payload)
+  );
+}
+
 export function onChromeAction(handle: (action: ChromeAction) => void) {
   if (!isTauri()) return () => {};
 
   let live = true;
   const attached = listen<string>("chrome", (event) => {
-    if (live && ACTIONS.has(event.payload))
-      handle(event.payload as ChromeAction);
+    if (live && isChromeAction(event.payload)) handle(event.payload);
   });
 
   return () => {

@@ -1,29 +1,35 @@
 import type { MouseEvent, RefObject } from "react";
-import { FileText, House, Plus, Search, Sparkles } from "lucide-react";
+import { FileText, House, Plus, Search } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { RootTab } from "../platform/chrome";
-import { useAiOn } from "../ai/aiSwitch";
 
 export function BottomNav({
+  compact,
+  expand,
   t,
   tab,
   showTab,
   search,
-  ai,
   add,
 }: {
+  compact: boolean;
+  expand: () => void;
   t: T;
   tab: RootTab;
   showTab: (tab: RootTab) => void;
   search: () => void;
-  ai: () => void;
   add: (e: MouseEvent<HTMLElement>) => void;
 }) {
-  const aiOn = useAiOn();
-
   return (
-    <nav className="bottom" aria-label={t("navigation")}>
-      <div className="bottomtabs">
+    <nav
+      className="bottom"
+      aria-label={t("navigation")}
+      data-compact={compact || undefined}
+    >
+      <div
+        className="bottomtabs"
+        onClickCapture={(e) => folded(e, compact, expand)}
+      >
         <button
           data-current={tab === "home" || undefined}
           onClick={() => showTab("home")}
@@ -42,18 +48,22 @@ export function BottomNav({
           <Search />
           {t("search")}
         </button>
-        {aiOn && (
-          <button onClick={ai}>
-            <Sparkles />
-            {t("ai")}
-          </button>
-        )}
       </div>
       <button className="bottomadd" aria-label={t("createNew")} onClick={add}>
         <Plus />
       </button>
     </nav>
   );
+}
+
+function folded(
+  e: MouseEvent<HTMLElement>,
+  compact: boolean,
+  expand: () => void,
+) {
+  if (!compact) return;
+  e.stopPropagation();
+  expand();
 }
 
 export function PhotoInput({

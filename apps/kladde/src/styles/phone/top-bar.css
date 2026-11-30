@@ -5,8 +5,43 @@
   height: var(--top-space);
   gap: 8px;
   padding: env(safe-area-inset-top) 16px 0;
-  background: linear-gradient(var(--bg) 30%, transparent);
   pointer-events: none;
+}
+.phone .top::before,
+.phone::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  -webkit-backdrop-filter: var(--edge-blur);
+  backdrop-filter: var(--edge-blur);
+  pointer-events: none;
+}
+.phone .top::before {
+  top: 0;
+  bottom: -20px;
+  z-index: -1;
+  background: linear-gradient(
+    var(--bg) 25%,
+    color-mix(in srgb, var(--bg) 55%, transparent) 70%,
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+.phone::after {
+  bottom: 0;
+  z-index: 3;
+  height: calc(var(--bar-space) + 12px);
+  background: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--bg) 55%, transparent)
+  );
+  -webkit-mask-image: linear-gradient(transparent, #000 45%);
+  mask-image: linear-gradient(transparent, #000 45%);
+}
+.phone:has(input:focus, textarea:focus, [contenteditable="true"]:focus)::after {
+  display: none;
 }
 .toptitle {
   flex: 1;

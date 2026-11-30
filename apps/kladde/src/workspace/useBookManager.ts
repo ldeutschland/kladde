@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
-import type { Ask } from "../ui/dialog";
+import type { Ask, PanelBack } from "../ui/dialog";
 import { loadChoices, syncsHere, type SyncChoice } from "../sync/useSyncBooks";
 import { deleteBook, renameBook } from "./bookActions";
 
@@ -19,6 +19,7 @@ export interface BooksPanelProps {
   books: [string, string][];
   t: T;
   ask: Ask;
+  back?: PanelBack;
   actions: BooksPanelActions;
 }
 

@@ -11,6 +11,7 @@ export interface SearchHit {
 }
 
 const MAX_TERMS = 16;
+const FUSION_RANK = 60;
 
 export function searchTerms(query: string) {
   return query
@@ -18,6 +19,53 @@ export function searchTerms(query: string) {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, MAX_TERMS);
+}
+
+export function hitKey(hit: SearchHit) {
+  return hit.doc + "/" + (hit.file ?? "");
+}
+
+export function fusedHits(lists: SearchHit[][]) {
+  const ranked = new Map<string, { hit: SearchHit; score: number }>();
+
+  for (const list of lists) {
+    const counted = new Set<string>();
+
+    for (const hit of list) {
+      const key = hitKey(hit);
+
+      if (counted.has(key)) continue;
+      const seen = ranked.get(key);
+
+      ranked.set(key, {
+        hit: seen?.hit ?? hit,
+        score: (seen?.score ?? 0) + 1 / (FUSION_RANK + counted.size),
+      });
+      counted.add(key);
+    }
+  }
+
+  return [...ranked.values()]
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.hit);
+}
+
+export async function semanticContent(
+  space: string,
+  query: string,
+  parent?: string,
+  hidden?: string[],
+) {
+  try {
+    return await command<SearchHit[]>("semantic_search", {
+      space,
+      query,
+      parent,
+      hidden,
+    });
+  } catch {
+    return [];
+  }
 }
 
 export function searchContent(space: string, query: string, parent?: string) {

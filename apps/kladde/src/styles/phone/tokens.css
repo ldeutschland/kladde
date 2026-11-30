@@ -2,13 +2,16 @@
   --top-space: calc(env(safe-area-inset-top) + 52px);
   --bar-space: calc(max(env(safe-area-inset-bottom), 24px) + 62px);
   --sheet-bottom: var(--keyboard, 0px);
-  --glass: color-mix(in srgb, var(--popover) 72%, transparent);
+  --glass: color-mix(in srgb, var(--popover) 60%, transparent);
+  --glass-shine: rgba(255, 255, 255, 0.22);
   --glass-edge:
-    inset 0 0 0 0.5px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.12);
-  --glass-blur: blur(20px) saturate(180%);
-  --sheet-glass: color-mix(in srgb, var(--popover) 86%, transparent);
+    inset 0 0 0 0.5px var(--border-strong), inset 0 1px 0 var(--glass-shine),
+    0 8px 28px rgba(0, 0, 0, 0.14);
+  --glass-blur: blur(24px) saturate(190%);
+  --sheet-glass: color-mix(in srgb, var(--popover) 78%, transparent);
+  --edge-blur: blur(6px);
   --sheet-gap: 8px;
-  --sheet-radius: 32px;
+  --sheet-radius: 44px;
   --sheet-lift: calc(var(--sheet-bottom) + var(--sheet-gap));
   --sheet-room: calc(
     var(--app-height, 100dvh) - env(safe-area-inset-top) - 2 * var(--sheet-gap)

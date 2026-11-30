@@ -11,6 +11,8 @@ import {
 } from "./pageActions";
 import { PopupLayer, type PopupActions } from "./PopupLayer";
 import type { WorkspaceScope } from "./useWorkspaceViews";
+import type { WorkspaceActions } from "./workspaceActions";
+import type { WorkspaceModel } from "./useWorkspaceModel";
 
 export function WorkspacePopups({ workspace }: { workspace: WorkspaceScope }) {
   return (
@@ -47,7 +49,9 @@ function popupActionsFor(workspace: WorkspaceScope): PopupActions {
   };
 }
 
-function pageMenuActionsFor(workspace: WorkspaceScope): PopupActions["page"] {
+export function pageMenuActionsFor(
+  workspace: WorkspaceModel & WorkspaceActions,
+): PopupActions["page"] {
   const { book, t, context, overlays } = workspace;
 
   return {

@@ -187,7 +187,11 @@ function TreeRow({
         <button aria-label={t("more")} onClick={showMenu}>
           <MoreHorizontal />
         </button>
-        <button aria-label={t("child")} onClick={() => create(page.id)}>
+        <button
+          className="childadd"
+          aria-label={t("child")}
+          onClick={() => create(page.id)}
+        >
           <Plus />
         </button>
       </span>

@@ -1,4 +1,12 @@
-import { FilePlus, Search, Settings, Sparkles, Table2 } from "lucide-react";
+import {
+  FilePlus,
+  Search,
+  Settings,
+  Sparkles,
+  Table2,
+  Type,
+  X,
+} from "lucide-react";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Reveal } from "../search/reveal";
@@ -7,17 +15,39 @@ import { Panel, listKeys } from "../ui/dialog";
 import { PageIcon } from "./tree";
 import { Highlight } from "../search/Highlight";
 import { FileResult } from "../search/FileResult";
-import { searchTerms, type SearchHit } from "../search/search";
+import { hitKey, searchTerms, type SearchHit } from "../search/search";
+import {
+  meaningAvailable,
+  searchesBy,
+  semanticLabel,
+  toggledMode,
+} from "../search/semantic";
 import { wantsNewTab } from "./PageButton";
-import type { Search as SearchState } from "./useSearch";
+import { resultKey, type Search as SearchState } from "./useSearch";
 
 const RECENT_COUNT = 8;
 const QUERY_LENGTH = 256;
+const SEARCH_PARTS = [
+  {
+    part: "words",
+    Icon: Type,
+    word: "searchWordsShort",
+    hint: "searchWordsHint",
+  },
+  {
+    part: "meaning",
+    Icon: Sparkles,
+    word: "searchMeaning",
+    hint: "searchMeaningHint",
+  },
+] as const;
 
 interface Found {
   page: Page;
   files: SearchHit[];
   snippet: string;
+  matched: string;
+  similar: boolean;
 }
 
 type OpenFound = (
@@ -35,18 +65,31 @@ export interface PaletteActions {
   close: () => void;
 }
 
-function groupHits(book: Notebook, hits: SearchHit[]) {
+function groupHits(book: Notebook, hits: SearchHit[], similar: Set<string>) {
   const byPage = new Map<string, Found>();
 
   for (const hit of hits) {
     const page = book.pages.get(hit.doc);
 
     if (!page || page.archived || page.kind === "chat") continue;
-    const result = byPage.get(page.id) ?? { page, files: [], snippet: "" };
+    const result = byPage.get(page.id) ?? {
+      page,
+      files: [],
+      snippet: "",
+      matched: "",
+      similar: true,
+    };
 
     byPage.set(page.id, result);
-    if (hit.file) result.files.push(hit);
-    else result.snippet = hit.snippet;
+    result.similar &&= similar.has(hitKey(hit));
+
+    if (hit.file) {
+      result.files.push(hit);
+      continue;
+    }
+
+    result.snippet = hit.snippet;
+    result.matched = hit.matched ?? "";
   }
 
   return Array.from(byPage.values());
@@ -57,34 +100,53 @@ function recentFound(book: Notebook, all: Page[]): Found[] {
     .filter((p) => !p.archived && p.kind !== "chat")
     .sort((a, b) => book.editedAt(b) - book.editedAt(a))
     .slice(0, RECENT_COUNT)
-    .map((page) => ({ page, files: [], snippet: "" }));
+    .map((page) => ({
+      page,
+      files: [],
+      snippet: "",
+      matched: "",
+      similar: false,
+    }));
 }
 
 function SearchResult({
   book,
   found,
   query,
+  marked,
   t,
   openFound,
 }: {
   book: Notebook;
   found: Found;
   query: string;
+  marked: boolean;
   t: T;
   openFound: OpenFound;
 }) {
   const { page, files, snippet } = found;
   const terms = searchTerms(query);
+  const pageTerms = found.similar && found.matched ? [found.matched] : terms;
   const lowerQuery = query.trim().toLowerCase();
   const parent = page.parent ? book.pages.get(page.parent) : undefined;
 
   return (
     <div className="search-result">
-      <button onClick={(e) => openFound(page.id, { terms }, wantsNewTab(e))}>
+      <button
+        onClick={(e) =>
+          openFound(page.id, { terms: pageTerms }, wantsNewTab(e))
+        }
+      >
         <PageIcon page={page} />
         <span className="grow searchhit">
           <span>
             <Highlight text={page.title || t("untitled")} query={lowerQuery} />
+            {marked && found.similar && (
+              <em className="similartag">
+                <Sparkles />
+                {t("similarMatch")}
+              </em>
+            )}
           </span>
           {!files.length && snippet && (
             <small>
@@ -124,21 +186,28 @@ function SearchStatus({
   empty: boolean;
   t: T;
 }) {
-  const { query, hitsFor, indexPending, error } = search;
+  const { query, hitsFor, indexPending, error, mode, semantic } = search;
+  const building = mode !== "words" && !!semantic && semantic.phase !== "ready";
 
   if (!query.trim()) return null;
 
   return (
     <>
+      {building && (
+        <p className="muted" role="status">
+          {t("semanticIndex")}: {semanticLabel(semantic, t)}
+        </p>
+      )}
       {indexPending > 0 && (
         <p className="muted" role="status">
           {t("indexPending")} · {indexPending}
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      {hitsFor === query.trim() && !error && !indexPending && empty && (
-        <p className="muted">{t("noResults")}</p>
-      )}
+      {hitsFor === resultKey(query, mode) &&
+        !error &&
+        !indexPending &&
+        empty && <p className="muted">{t("noResults")}</p>}
     </>
   );
 }
@@ -153,7 +222,7 @@ function SearchActions({
   actions: PaletteActions;
 }) {
   const lowerQuery = query.trim().toLowerCase();
-  const aiOn = useAiOn();
+  const askable = useAiOn() && !!lowerQuery;
   const quickActions = (
     [
       ["newPage", FilePlus, actions.createPage],
@@ -164,8 +233,8 @@ function SearchActions({
 
   return (
     <>
-      {(quickActions.length > 0 || lowerQuery) && <h4>{t("actions")}</h4>}
-      {aiOn && lowerQuery && (
+      {(quickActions.length > 0 || askable) && <h4>{t("actions")}</h4>}
+      {askable && (
         <button onClick={() => actions.askAi(query.trim())}>
           <Sparkles />
           <span className="grow">
@@ -180,6 +249,29 @@ function SearchActions({
         </button>
       ))}
     </>
+  );
+}
+
+function SearchModes({ search, t }: { search: SearchState; t: T }) {
+  if (!meaningAvailable(search.semantic)) return null;
+
+  return (
+    <div className="searchmodes" role="group" aria-label={t("searchMode")}>
+      {SEARCH_PARTS.map(({ part, Icon, word, hint }) => (
+        <button
+          key={part}
+          role="switch"
+          aria-checked={searchesBy(search.mode, part)}
+          aria-disabled={search.mode === part || undefined}
+          title={t(hint)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => search.setMode(toggledMode(search.mode, part))}
+        >
+          <Icon />
+          {t(word)}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -225,7 +317,7 @@ export function SearchPalette({
   const { query, setQuery } = search;
   const searching = !!query.trim();
   const found = searching
-    ? groupHits(book, search.hits)
+    ? groupHits(book, search.hits, search.similar)
     : recentFound(book, all);
 
   return (
@@ -234,20 +326,32 @@ export function SearchPalette({
       title={t("search")}
       t={t}
       close={actions.close}
-      className="palette"
+      className="palette searchpalette"
     >
       <div className="palettebody" onKeyDown={listKeys}>
-        <label className="searchbox">
-          <Search />
-          <input
-            autoFocus
-            aria-label={t("search")}
-            placeholder={t(mobile ? "search" : "searchContents")}
-            maxLength={QUERY_LENGTH}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
+        <div className="searchrow">
+          <label className="searchbox">
+            <Search />
+            <input
+              autoFocus
+              aria-label={t("search")}
+              placeholder={t(mobile ? "search" : "searchContents")}
+              maxLength={QUERY_LENGTH}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <SearchModes search={search} t={t} />
+          {mobile && (
+            <button
+              className="searchclose"
+              aria-label={t("close")}
+              onClick={actions.close}
+            >
+              <X />
+            </button>
+          )}
+        </div>
         <div className="results">
           {found.length > 0 && <h4>{searching ? t("pages") : t("recent")}</h4>}
           {found.map((item) => (
@@ -256,6 +360,7 @@ export function SearchPalette({
               book={book}
               found={item}
               query={query}
+              marked={search.mode === "both"}
               t={t}
               openFound={actions.openFound}
             />
@@ -265,11 +370,6 @@ export function SearchPalette({
         </div>
         {!mobile && <PaletteHints t={t} />}
       </div>
-      {mobile && (
-        <button className="sheetcancel" onClick={actions.close}>
-          {t("cancel")}
-        </button>
-      )}
     </Panel>
   );
 }

@@ -393,6 +393,147 @@ const copy = {
     "The AI reads, searches, writes and organises in this notebook. It stays off until you turn it on. Shared content is sent in plaintext to OpenRouter and the chosen provider.",
   ],
   aiEnable: ["KI aktivieren", "Turn on AI"],
+  aiIntroLocal: [
+    "Die KI sucht, liest und entwirft in diesem Notizbuch, direkt auf deinem Gerät mit Gemma 4. Dafür lädst du einmalig ein Modell herunter (2,6 oder 3,7 GB). Danach verlassen deine Inhalte das Gerät nicht. Sie ist ausgeschaltet, bis du sie einschaltest.",
+    "The AI searches, reads and drafts in this notebook, right on your device with Gemma 4. You download a model once (2.6 or 3.7 GB). After that your content never leaves the device. It stays off until you turn it on.",
+  ],
+  aiLocalPrivacyDetail: [
+    "Die KI läuft mit Gemma 4 auf diesem Gerät. Das Modell lädst du einmalig von Hugging Face herunter. Hugging Face sieht dabei deine IP-Adresse, aber keine Inhalte. Was du der KI gibst und welche Seiten sie liest, bleibt auf dem Gerät. Von der KI ausgeschlossene Seiten bleiben ausgeschlossen. Du kannst die KI jederzeit wieder ausschalten.",
+    "The AI runs on this device with Gemma 4. You download the model once from Hugging Face, which sees your IP address but no content. What you give the AI and the pages it reads stay on the device. Pages excluded from AI stay excluded. You can turn AI off again at any time.",
+  ],
+  aiCloudSwitch: ["Zu OpenRouter wechseln?", "Switch to OpenRouter?"],
+  aiWhere: ["Wo die KI läuft", "Where the AI runs"],
+  aiLanguage: ["Sprache der KI", "AI language"],
+  aiLanguageApp: ["Wie die App", "Same as the app"],
+  localModel: ["Auf diesem Gerät (Gemma 4)", "On this device (Gemma 4)"],
+  cloudModel: ["OpenRouter (Cloud)", "OpenRouter (cloud)"],
+  localHint: [
+    "Läuft mit Gemma 4 direkt auf diesem Gerät. Nichts verlässt das Gerät, und du brauchst keinen Schlüssel. E2B ist schneller, E4B gründlicher. Lade das Modell am besten im WLAN.",
+    "Runs on this device with Gemma 4. Nothing leaves the device and you need no key. E2B is faster, E4B more thorough. Best downloaded over Wi-Fi.",
+  ],
+  localDrafts: [
+    "Auf dem Gerät legt die KI nur Entwürfe an, die du vor dem Übernehmen prüfst.",
+    "On this device the AI only creates drafts that you review before applying them.",
+  ],
+  modelFast: ["schneller", "faster"],
+  modelThorough: ["gründlicher", "more thorough"],
+  modelSearch: ["Suche nach Bedeutung", "search by meaning"],
+  semanticSearch: ["Semantische Suche", "Semantic search"],
+  semanticEnabled: [
+    "Für dieses Notizbuch einschalten",
+    "Turn on for this notebook",
+  ],
+  semanticHint: [
+    "Findet Seiten und Dateien nach ihrer Bedeutung, auch ohne die genauen Wörter. Das gilt für die Suche und für die KI, egal ob sie auf diesem Gerät oder über OpenRouter läuft. Suchmodell (0,2 GB) und Index bleiben verschlüsselt auf diesem Gerät. Ausschalten löscht den Index dieses Notizbuchs.",
+    "Finds pages and files by meaning, even without the exact words. This works in search and for the AI, whether it runs on this device or through OpenRouter. The search model (0.2 GB) and the index stay encrypted on this device. Turning it off deletes this notebook's index.",
+  ],
+  semanticUnsupported: [
+    "Auf diesem Gerät nicht verfügbar",
+    "Not available on this device",
+  ],
+  semanticOff: ["Aus", "Off"],
+  semanticNeedsModel: ["Suchmodell fehlt", "Search model missing"],
+  semanticPaused: ["Pausiert", "Paused"],
+  semanticFailed: ["Wegen eines Fehlers angehalten", "Stopped by an error"],
+  semanticIndexing: ["Wird indexiert", "Indexing"],
+  semanticWaiting: ["Wartet auf neue Änderungen", "Waiting for recent changes"],
+  semanticReady: ["Aktuell", "Up to date"],
+  semanticIndex: ["Index", "Index"],
+  semanticProgress: [
+    "{done} von {total} Seiten und Dateien · {passages} Abschnitte",
+    "{done} of {total} pages and files · {passages} passages",
+  ],
+  semanticPause: ["Pausieren", "Pause"],
+  semanticResume: ["Fortsetzen", "Resume"],
+  semanticPauseHint: [
+    "Pausieren gilt für alle Notizbücher auf diesem Gerät. Die Suche nutzt solange den bisherigen Index.",
+    "Pausing applies to all notebooks on this device. Search keeps using the index built so far.",
+  ],
+  semanticRebuild: ["Neu aufbauen", "Rebuild"],
+  semanticRebuildAsk: ["Index neu aufbauen?", "Rebuild the index?"],
+  semanticRebuildDetail: [
+    "Der Index dieses Notizbuchs wird gelöscht und im Hintergrund neu erstellt.",
+    "This notebook's index is deleted and rebuilt in the background.",
+  ],
+  semanticOffAsk: [
+    "Semantische Suche ausschalten?",
+    "Turn off semantic search?",
+  ],
+  semanticOffDetail: [
+    "Der Index dieses Notizbuchs wird auf diesem Gerät gelöscht.",
+    "This notebook's index is deleted on this device.",
+  ],
+  semanticTurnOff: ["Ausschalten", "Turn off"],
+  searchMode: ["Suchen nach", "Search by"],
+  searchDefault: ["Standardmäßig suchen nach", "By default, search by"],
+  searchDefaultHint: [
+    "In der Suche kannst du jederzeit umschalten. Ohne semantischen Index sucht sie nach Wörtern.",
+    "You can switch in search at any time. Without a semantic index it searches by words.",
+  ],
+  searchWords: ["Wörtern", "Words"],
+  searchMeaning: ["Bedeutung", "Meaning"],
+  searchBoth: ["Beidem", "Both"],
+  searchWordsShort: ["Wörter", "Words"],
+  searchWordsHint: [
+    "Findet Seiten mit den eingegebenen Wörtern",
+    "Finds pages with the words you type",
+  ],
+  searchMeaningHint: [
+    "Findet Seiten mit ähnlicher Bedeutung",
+    "Finds pages with a similar meaning",
+  ],
+  similarMatch: ["ähnliche Bedeutung", "similar meaning"],
+  modelDownload: ["Laden", "Download"],
+  modelResume: ["Fortsetzen", "Resume"],
+  modelDownloadTitle: ["{name} wird geladen", "Downloading {name}"],
+  modelVerifying: ["Wird geprüft …", "Verifying…"],
+  modelActive: ["Aktiv", "Active"],
+  modelTooLarge: ["Zu groß für dieses Gerät", "Too large for this device"],
+  modelDeleteAsk: ["Modell löschen?", "Delete model?"],
+  modelDeleteDetail: [
+    "Du kannst es später erneut herunterladen.",
+    "You can download it again later.",
+  ],
+  localDevice: [
+    "Dieses Gerät hat zu wenig Arbeitsspeicher für die lokalen Modelle.",
+    "This device doesn't have enough memory for the local models.",
+  ],
+  localUnavailable: [
+    "Das lokale Modell ist gerade nicht verfügbar.",
+    "The local model isn't available right now.",
+  ],
+  localMissing: [
+    "Lade zuerst in den KI-Einstellungen ein Modell herunter.",
+    "Download a model in the AI settings first.",
+  ],
+  localContext: [
+    "Das ist zu viel Text für das Modell auf dem Gerät. Markiere weniger Text oder stell eine kürzere Frage.",
+    "That's too much text for the on-device model. Select less text or ask a shorter question.",
+  ],
+  localBusy: [
+    "Das lokale Modell ist gerade beschäftigt. Versuch es gleich noch einmal.",
+    "The local model is busy right now. Try again shortly.",
+  ],
+  localFailed: [
+    "Das lokale Modell konnte nicht antworten.",
+    "The local model couldn't answer.",
+  ],
+  localNetwork: [
+    "Der Download wurde unterbrochen. Tippe auf „Fortsetzen“, sobald du wieder online bist.",
+    "The download was interrupted. Tap “Resume” once you're back online.",
+  ],
+  localStorage: [
+    "Nicht genug freier Speicher für das Modell.",
+    "Not enough free storage for the model.",
+  ],
+  localSpace: [
+    "Auf diesem Gerät ist zu wenig Speicher frei. Das Modell braucht seine Größe und etwa 1 GB zusätzlich.",
+    "There isn't enough free storage on this device. The model needs its own size plus about 1 GB.",
+  ],
+  localChecksum: [
+    "Die geladene Datei war beschädigt und wurde verworfen. Bitte lade sie erneut.",
+    "The downloaded file was damaged and has been discarded. Please download it again.",
+  ],
   aiSetup: [
     "Hinterlege einen OpenRouter-Schlüssel und wähle ein Modell.",
     "Add an OpenRouter key and choose a model.",
@@ -618,6 +759,11 @@ const copy = {
   group: ["Gruppieren", "Group"],
   none: ["Keine", "None"],
   newView: ["Ansicht hinzufügen", "Add view"],
+  resizeDatabase: ["Höhe der Datenbank ändern", "Resize database"],
+  resizeDatabaseHint: [
+    "Ziehen ändert die Höhe, Doppelklick setzt sie zurück",
+    "Drag to resize, double-click to reset",
+  ],
   csv: ["CSV exportieren", "Export CSV"],
   importInfo: [
     "Importiere Markdown und CSV als Seiten und Datenbanken. PDFs, Bilder und Dokumente werden als durchsuchbare Anhänge eingefügt.",
@@ -876,6 +1022,35 @@ const copy = {
     "Clip waiting: {error}. Kladde will try again shortly.",
   ],
   privacyPolicy: ["Datenschutz", "Privacy policy"],
+  licenses: ["Open-Source-Lizenzen", "Open source licenses"],
+  licensesIntro: [
+    "Kladde enthält Open-Source-Software. Hier stehen die Lizenzen aller Bibliotheken in der App und der KI-Modelle, die sie bei Bedarf lädt. Hinweisdateien der Hersteller sind unverändert übernommen und können auch Teile nennen, die nur beim Bauen verwendet werden.",
+    "Kladde contains open source software. Here are the licenses of all libraries in the app and of the AI models it downloads on demand. Vendor notice files are included unchanged and may also list parts that are only used when building.",
+  ],
+  licensesFree: [
+    "Kladde selbst ist freie Software unter der GNU Affero General Public License 3.0. Du darfst Kladde unter dieser Lizenz weitergeben und verändern. Kladde wird ohne jede Gewährleistung bereitgestellt. Den vollständigen Quellcode findest du hier:",
+    "Kladde itself is free software under the GNU Affero General Public License 3.0. You may redistribute and modify Kladde under this license. Kladde comes with absolutely no warranty. The complete source code is available here:",
+  ],
+  licensesApp: ["Kladde selbst", "Kladde itself"],
+  licensesRust: ["Rust-Bibliotheken", "Rust libraries"],
+  licensesRustStd: ["Rust-Standardbibliothek", "Rust standard library"],
+  licensesWeb: [
+    "JavaScript- und CSS-Bibliotheken",
+    "JavaScript and CSS libraries",
+  ],
+  licensesLiteRt: [
+    "KI-Laufzeit auf dem Gerät (LiteRT-LM)",
+    "On-device AI runtime (LiteRT-LM)",
+  ],
+  licensesModels: [
+    "KI-Modelle (Download bei Bedarf)",
+    "AI models (downloaded on demand)",
+  ],
+  licensesSource: ["Quelle", "Source"],
+  licensesFailed: [
+    "Die Lizenzen konnten nicht geladen werden.",
+    "The licenses could not be loaded.",
+  ],
   support: ["Support", "Support"],
   supportIntro: [
     "Fragen, Fehler oder Wünsche? Schreib eine E-Mail an diese Adresse. Schick bitte keine privaten Notizinhalte mit.",
@@ -1299,4 +1474,25 @@ export function deviceLanguage() {
 
 export function notebookLanguage(book: Notebook) {
   return String(book.settings.get("language") ?? deviceLanguage());
+}
+
+export const LANGUAGE_CHOICES = [
+  { value: "de", label: "Deutsch" },
+  { value: "en", label: "English" },
+];
+const AI_LANGUAGE_KEY = "aiLanguage";
+
+function knownLanguage(language: unknown): language is string {
+  return LANGUAGE_CHOICES.some((choice) => choice.value === language);
+}
+
+export function aiLanguage(book: Notebook) {
+  const stored = book.settings.get(AI_LANGUAGE_KEY);
+
+  return knownLanguage(stored) ? stored : "";
+}
+
+export function setAiLanguage(book: Notebook, language: string) {
+  if (knownLanguage(language)) book.settings.set(AI_LANGUAGE_KEY, language);
+  else book.settings.delete(AI_LANGUAGE_KEY);
 }

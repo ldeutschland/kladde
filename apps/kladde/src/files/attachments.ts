@@ -78,10 +78,15 @@ export function fileMeta(entry: Entry, id: string): FileMeta | undefined {
   };
 }
 
-const VIEWABLE =
-  /^(image\/(png|jpeg|webp|gif|avif)|audio\/(mpeg|ogg|mp4|x-m4a|aac|wav|x-wav)|video\/mp4)$/;
+const IMAGE = /^image\/(png|jpeg|webp|gif|avif)$/;
+const PLAYABLE = /^(audio\/(mpeg|ogg|mp4|x-m4a|aac|wav|x-wav)|video\/mp4)$/;
+const STREAM_ORIGIN = "kladde-media://localhost";
 
 const LOCAL_FILE = /^kladde-file:[0-9a-f-]{36}$/;
+
+function isViewable(type: string) {
+  return IMAGE.test(type) || PLAYABLE.test(type);
+}
 
 export const FILE_RETRY_MS = [2000, 5000, 10000, 20000, 40000, 60000];
 const NOT_YET = /Download (failed|denied)/;
@@ -109,7 +114,7 @@ async function awaitedPart(book: Notebook, doc: string, id: string) {
 type FileBlock = "file" | "image" | "audio" | "video";
 
 export function fileBlockType(file: File): FileBlock {
-  if (!VIEWABLE.test(file.type)) return "file";
+  if (!isViewable(file.type)) return "file";
 
   return file.type.slice(0, file.type.indexOf("/")) as FileBlock;
 }
@@ -210,11 +215,19 @@ export async function localFile(book: Notebook, entry: Entry, url: string) {
     meta = fileMeta(entry, id);
 
   if (!meta) return "";
-  const type = VIEWABLE.test(meta.type)
-    ? meta.type
-    : "application/octet-stream";
+  const type = isViewable(meta.type) ? meta.type : "application/octet-stream";
 
   return URL.createObjectURL(await fileBlob(book, entry, id, type));
+}
+
+export function streamedFile(book: Notebook, entry: Entry, url: string) {
+  if (!isTauri() || !LOCAL_FILE.test(url)) return "";
+  const id = url.slice(12),
+    type = fileMeta(entry, id)?.type ?? "";
+
+  if (!PLAYABLE.test(type)) return "";
+
+  return `${STREAM_ORIGIN}/${book.id}/${entry.id}/${id}?type=${type}`;
 }
 
 export function isPdf(entry: Entry, url: string, name: string) {
