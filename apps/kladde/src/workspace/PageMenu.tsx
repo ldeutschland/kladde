@@ -12,6 +12,7 @@ import {
   MoveHorizontal,
   Pencil,
   Search,
+  Share,
   Star,
   Table2,
   Trash2,
@@ -41,24 +42,28 @@ function LayoutSwitches({
   book,
   page,
   t,
+  mobile,
 }: {
   book: Notebook;
   page: Page;
   t: T;
+  mobile: boolean;
 }) {
   const small = !!book.settings.get("small");
 
   return (
     <>
-      <button
-        className="switchitem"
-        aria-pressed={page.wide}
-        onClick={() => book.change(page.id, { wide: !page.wide })}
-      >
-        <MoveHorizontal />
-        {t("wide")}
-        <span className="switch" />
-      </button>
+      {!mobile && (
+        <button
+          className="switchitem"
+          aria-pressed={page.wide}
+          onClick={() => book.change(page.id, { wide: !page.wide })}
+        >
+          <MoveHorizontal />
+          {t("wide")}
+          <span className="switch" />
+        </button>
+      )}
       <button
         className="switchitem"
         aria-pressed={small}
@@ -93,6 +98,7 @@ function AiItems({
 
   return (
     <>
+      <hr />
       {(page.kind === "page" || page.kind === "row") && (
         <button onClick={chooseRole}>
           <Brain />
@@ -144,6 +150,127 @@ function CreateItems({
   );
 }
 
+function EditItems({
+  book,
+  page,
+  t,
+  close,
+  showFavorite,
+  mobile,
+  actions,
+}: {
+  book: Notebook;
+  page: Page;
+  t: T;
+  close: () => void;
+  showFavorite: boolean;
+  mobile: boolean;
+  actions: PageMenuActions;
+}) {
+  return (
+    <>
+      {showFavorite && (
+        <button
+          onClick={() => {
+            void book.change(page.id, { favorite: !page.favorite });
+            close();
+          }}
+        >
+          <Star />
+          {page.favorite ? t("removeFavorite") : t("addFavorite")}
+        </button>
+      )}
+      {!mobile && (
+        <button onClick={() => actions.openTab(page.id)}>
+          <AppWindow />
+          {t("openInNewTab")}
+        </button>
+      )}
+      <button onClick={() => actions.duplicate(page.id)}>
+        <Copy />
+        {t("duplicate")}
+      </button>
+      <button onClick={() => actions.rename(page)}>
+        <Pencil />
+        {t("rename")}
+      </button>
+      {page.kind !== "row" && (
+        <button onClick={() => actions.move(page.id)}>
+          <CornerUpRight />
+          {t("moveTo")}
+        </button>
+      )}
+    </>
+  );
+}
+
+function AddItems({
+  page,
+  t,
+  current,
+  actions,
+}: {
+  page: Page;
+  t: T;
+  current: boolean;
+  actions: PageMenuActions;
+}) {
+  const record = current && page.kind !== "database";
+
+  if (page.kind !== "page" && !record) return null;
+
+  return (
+    <>
+      <hr />
+      {page.kind === "page" && (
+        <CreateItems page={page} t={t} create={actions.create} />
+      )}
+      {record && (
+        <button onClick={actions.record}>
+          <Mic />
+          {t("audioNote")}
+        </button>
+      )}
+    </>
+  );
+}
+
+function ShareItems({
+  page,
+  t,
+  current,
+  mobile,
+  actions,
+}: {
+  page: Page;
+  t: T;
+  current: boolean;
+  mobile: boolean;
+  actions: PageMenuActions;
+}) {
+  return (
+    <>
+      <hr />
+      {current && page.kind !== "database" && (
+        <button onClick={actions.find}>
+          <Search />
+          {t("findInPage")}
+        </button>
+      )}
+      {current && (
+        <button onClick={() => actions.history(page.id)}>
+          <History />
+          {t("history")}
+        </button>
+      )}
+      <button onClick={() => actions.export(page)}>
+        {mobile ? <Share /> : <Download />}
+        {mobile ? t("shareFile") : t("export")}
+      </button>
+    </>
+  );
+}
+
 export function PageMenu({
   book,
   page,
@@ -168,67 +295,32 @@ export function PageMenu({
   return (
     <Popover anchor={anchor} label={t("actions")} close={close}>
       <div className="menu" onKeyDown={listKeys}>
-        {current && <LayoutSwitches book={book} page={page} t={t} />}
-        <button
-          onClick={() => {
-            void book.change(page.id, { favorite: !page.favorite });
-            close();
-          }}
-        >
-          <Star />
-          {page.favorite ? t("removeFavorite") : t("addFavorite")}
-        </button>
-        {!mobile && (
-          <button onClick={() => actions.openTab(page.id)}>
-            <AppWindow />
-            {t("openInNewTab")}
-          </button>
+        {current && (
+          <LayoutSwitches book={book} page={page} t={t} mobile={mobile} />
         )}
-        <button onClick={() => actions.duplicate(page.id)}>
-          <Copy />
-          {t("duplicate")}
-        </button>
+        <EditItems
+          book={book}
+          page={page}
+          t={t}
+          close={close}
+          showFavorite={!(mobile && current)}
+          mobile={mobile}
+          actions={actions}
+        />
+        <AddItems page={page} t={t} current={current} actions={actions} />
         <AiItems
           book={book}
           page={page}
           t={t}
           chooseRole={actions.chooseRole}
         />
-        <button onClick={() => actions.rename(page)}>
-          <Pencil />
-          {t("rename")}
-        </button>
-        {page.kind !== "row" && (
-          <button onClick={() => actions.move(page.id)}>
-            <CornerUpRight />
-            {t("moveTo")}
-          </button>
-        )}
-        {page.kind === "page" && (
-          <CreateItems page={page} t={t} create={actions.create} />
-        )}
-        {current && page.kind !== "database" && (
-          <button onClick={actions.record}>
-            <Mic />
-            {t("audioNote")}
-          </button>
-        )}
-        {current && page.kind !== "database" && (
-          <button onClick={actions.find}>
-            <Search />
-            {t("findInPage")}
-          </button>
-        )}
-        {current && (
-          <button onClick={() => actions.history(page.id)}>
-            <History />
-            {t("history")}
-          </button>
-        )}
-        <button onClick={() => actions.export(page)}>
-          <Download />
-          {t("export")}
-        </button>
+        <ShareItems
+          page={page}
+          t={t}
+          current={current}
+          mobile={mobile}
+          actions={actions}
+        />
         <hr />
         <button className="danger" onClick={() => actions.trash(page)}>
           <Trash2 />
