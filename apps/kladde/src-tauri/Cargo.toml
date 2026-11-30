@@ -15,7 +15,7 @@ browser-extension = []
 native-acceptance = ["kladde-sync/native-acceptance"]
 
 [build-dependencies]
-cc = "=1.11.2"
+cc = "=1.12.0"
 tauri-build.workspace = true
 
 [dependencies]
