@@ -55,7 +55,6 @@ function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
         back={navigation.goBack}
         more={(shown) => overlays.showSheet("page", shown.id)}
         settings={() => overlays.setModal("settings")}
-        ai={workspace.ai.entry ? () => workspace.openAi() : undefined}
       />
     );
 

@@ -99,6 +99,8 @@ function PhoneNavigation({
       tab={navigation.tab}
       showTab={navigation.showTab}
       search={workspace.showSearch}
+      ai={() => workspace.openAi()}
+      aiShown={workspace.ai.policy.enabled}
       add={(e) => overlays.showPopup("add", workspace.book.id, e)}
     />
   );

@@ -43,7 +43,7 @@ export function useWorkspaceInput(
     theme: model.theme,
     dark: model.dark,
     behind: navigation.behind,
-    ai: model.ai.entry,
+    ai: model.ai.policy.enabled,
     menus: { add: shownItems(menus.add), page: shownItems(menus.page) },
     nativeChrome: model.nativeChrome,
     setNativeChrome: model.setNativeChrome,
@@ -114,7 +114,7 @@ function runChromeAction(
   if (runMenuPick(menus, action)) return;
   if (action === "home" || action === "pages") navigation.showTab(action);
   if (action === "search") actions.showSearch();
-  if (action === "ai" && model.ai.entry) actions.openAi();
+  if (action === "ai" && model.ai.policy.enabled) actions.openAi();
   if (action === "back") navigation.goBack();
   if (action === "settings") overlays.setModal("settings");
   if (action === "add") overlays.showSheet("add", book.id);

@@ -124,6 +124,7 @@ private let tabItems = [
     TabItem(action: "home", symbol: "house", selectable: true),
     TabItem(action: "pages", symbol: "doc.text", selectable: true),
     TabItem(action: "search", symbol: "magnifyingglass", selectable: false),
+    TabItem(action: "ai", symbol: "sparkles", selectable: false),
 ]
 
 private final class PassthroughGlass: UIVisualEffectView {
@@ -163,7 +164,6 @@ private final class Chrome: NSObject {
     private let backButton = UIButton(type: .system)
     private let pageGroup = UIVisualEffectView()
     private let pageGlass = Chrome.glass()
-    private let aiButton = UIButton(type: .system)
     private let favoriteButton = UIButton(type: .system)
     private let moreButton = UIButton(type: .system)
     private let settingsButton = UIButton(type: .system)
@@ -324,7 +324,6 @@ private final class Chrome: NSObject {
             fix(button, action)
         }
         let grouped: [(UIButton, String, String)] = [
-            (aiButton, "sparkles", "ai"),
             (favoriteButton, "star", "favorite"),
             (moreButton, "ellipsis", "more"),
         ]
@@ -332,7 +331,7 @@ private final class Chrome: NSObject {
             button.configuration = inset(symbol)
             fix(button, action)
         }
-        let pair = UIStackView(arrangedSubviews: [aiButton, favoriteButton, moreButton])
+        let pair = UIStackView(arrangedSubviews: [favoriteButton, moreButton])
         pair.axis = .horizontal
         pair.translatesAutoresizingMaskIntoConstraints = false
         pageGroup.effect = pageGlass
@@ -518,7 +517,8 @@ private final class Chrome: NSObject {
         switch action {
         case "home": return labels.home
         case "pages": return labels.pages
-        default: return labels.search
+        case "search": return labels.search
+        default: return labels.ai
         }
     }
 
@@ -540,8 +540,6 @@ private final class Chrome: NSObject {
         }
         addButton.accessibilityLabel = state.labels.add
         backButton.accessibilityLabel = state.labels.back
-        aiButton.accessibilityLabel = state.labels.ai
-        aiButton.isHidden = !state.ai
         favoriteButton.accessibilityLabel = state.labels.favorite
         favoriteButton.accessibilityTraits = state.favorite ? [.button, .selected] : .button
         moreButton.accessibilityLabel = state.labels.more
@@ -595,7 +593,7 @@ private final class Chrome: NSObject {
         compact = folded
         for item in tabItems {
             let selected = item.selectable && item.action == state?.tab
-            tabButtons[item.action]?.isHidden = folded && !selected
+            tabButtons[item.action]?.isHidden = !shown(item) || (folded && !selected)
         }
         guard changed else { return }
         glidePress?.isEnabled = !folded
@@ -661,10 +659,18 @@ private final class Chrome: NSObject {
         hover(index)
     }
 
+    private var shownItems: [TabItem] {
+        tabItems.filter(shown)
+    }
+
+    private func shown(_ item: TabItem) -> Bool {
+        item.action != "ai" || state?.ai == true
+    }
+
     private func dropLens(choosing: Bool) {
         guard let index = hovered else { return }
         hover(nil)
-        let items = tabItems
+        let items = shownItems
         guard items.indices.contains(index) else { return }
         let item = items[index]
         if choosing, item.selectable, let button = tabButtons[item.action] {
@@ -684,14 +690,14 @@ private final class Chrome: NSObject {
     }
 
     private func tabIndex(at x: CGFloat) -> Int {
-        let count = tabItems.count
+        let count = shownItems.count
         let width = tabs.bounds.width / CGFloat(count)
         guard width > 0 else { return 0 }
         return min(max(Int(x / width), 0), count - 1)
     }
 
     private func placeLens(at x: CGFloat) {
-        let width = tabs.bounds.width / CGFloat(tabItems.count)
+        let width = tabs.bounds.width / CGFloat(shownItems.count)
         let center = min(max(x, width / 2), tabs.bounds.width - width / 2)
         let cell = CGRect(x: center - width / 2, y: 0, width: width, height: tabs.bounds.height)
         let frame = tabs.convert(cell, to: lens.superview)
@@ -713,7 +719,7 @@ private final class Chrome: NSObject {
     }
 
     private func shownButton(_ index: Int?) -> UIButton? {
-        let items = tabItems
+        let items = shownItems
         guard let index, items.indices.contains(index) else { return nil }
         return tabButtons[items[index].action]
     }

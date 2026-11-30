@@ -7,7 +7,6 @@ import {
   Menu,
   MoreHorizontal,
   Settings,
-  Sparkles,
   Star,
 } from "lucide-react";
 import type { Notebook, Page } from "../notebook/notebook";
@@ -67,7 +66,6 @@ export function PhoneHeader({
   back,
   more,
   settings,
-  ai,
 }: {
   book: Notebook;
   page: Page | null | undefined;
@@ -75,7 +73,6 @@ export function PhoneHeader({
   back: () => void;
   more: (page: Page) => void;
   settings: () => void;
-  ai?: () => void;
 }) {
   return (
     <header className="top">
@@ -101,11 +98,6 @@ export function PhoneHeader({
       )}
       {page ? (
         <span className="glassgroup">
-          {ai && (
-            <button aria-label={t("ai")} onClick={ai}>
-              <Sparkles />
-            </button>
-          )}
           <FavoriteButton book={book} page={page} t={t} />
           <button aria-label={t("more")} onClick={() => more(page)}>
             <MoreHorizontal />

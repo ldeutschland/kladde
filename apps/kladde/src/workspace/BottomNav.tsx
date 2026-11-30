@@ -1,5 +1,5 @@
 import type { MouseEvent, RefObject } from "react";
-import { FileText, House, Plus, Search } from "lucide-react";
+import { FileText, House, Plus, Search, Sparkles } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { RootTab } from "../platform/chrome";
 
@@ -10,6 +10,8 @@ export function BottomNav({
   tab,
   showTab,
   search,
+  ai,
+  aiShown,
   add,
 }: {
   compact: boolean;
@@ -18,6 +20,8 @@ export function BottomNav({
   tab: RootTab;
   showTab: (tab: RootTab) => void;
   search: () => void;
+  ai: () => void;
+  aiShown: boolean;
   add: (e: MouseEvent<HTMLElement>) => void;
 }) {
   return (
@@ -48,6 +52,12 @@ export function BottomNav({
           <Search />
           {t("search")}
         </button>
+        {aiShown && (
+          <button onClick={ai}>
+            <Sparkles />
+            {t("ai")}
+          </button>
+        )}
       </div>
       <button className="bottomadd" aria-label={t("createNew")} onClick={add}>
         <Plus />
