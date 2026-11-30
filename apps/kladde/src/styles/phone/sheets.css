@@ -186,6 +186,54 @@ body:has(.phone) .searchmodes > button svg.lucide {
   width: 16px;
   height: 16px;
 }
+body:has(.phone) .searchpalette {
+  padding-bottom: 0;
+}
+body:has(.phone) .searchpalette .palettebody {
+  flex: 1;
+}
+body:has(.phone) .searchpalette .results {
+  flex: 1;
+  order: 1;
+  padding-top: 8px;
+}
+body:has(.phone) .searchpalette .searchrow {
+  flex-wrap: wrap;
+  gap: 10px;
+  order: 2;
+  padding: 8px 12px
+    calc(8px + max(0px, env(safe-area-inset-bottom) - var(--keyboard, 0px)));
+  border: 0;
+}
+body:has(.phone) .searchpalette .searchrow .searchbox {
+  flex: 1 1 0;
+  min-height: 48px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 24px;
+}
+body:has(.phone) .searchpalette .searchmodes {
+  flex-basis: 100%;
+  order: -1;
+  padding: 0 4px 2px;
+}
+body:has(.phone) .searchpalette .searchbox,
+body:has(.phone) .searchclose {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge);
+}
+body:has(.phone) .searchclose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text);
+}
 body:has(.phone) .searchhit > span {
   overflow: hidden;
   text-overflow: ellipsis;

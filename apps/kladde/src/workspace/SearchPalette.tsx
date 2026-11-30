@@ -5,6 +5,7 @@ import {
   Sparkles,
   Table2,
   Type,
+  X,
 } from "lucide-react";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
@@ -325,7 +326,7 @@ export function SearchPalette({
       title={t("search")}
       t={t}
       close={actions.close}
-      className="palette"
+      className="palette searchpalette"
     >
       <div className="palettebody" onKeyDown={listKeys}>
         <div className="searchrow">
@@ -341,6 +342,15 @@ export function SearchPalette({
             />
           </label>
           <SearchModes search={search} t={t} />
+          {mobile && (
+            <button
+              className="searchclose"
+              aria-label={t("close")}
+              onClick={actions.close}
+            >
+              <X />
+            </button>
+          )}
         </div>
         <div className="results">
           {found.length > 0 && <h4>{searching ? t("pages") : t("recent")}</h4>}
@@ -360,11 +370,6 @@ export function SearchPalette({
         </div>
         {!mobile && <PaletteHints t={t} />}
       </div>
-      {mobile && (
-        <button className="sheetcancel" onClick={actions.close}>
-          {t("cancel")}
-        </button>
-      )}
     </Panel>
   );
 }
