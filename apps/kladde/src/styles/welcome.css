@@ -12,19 +12,13 @@
   flex-direction: column;
   align-items: center;
 }
-.mark {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
-  background: var(--ink);
-  color: var(--on-ink);
+.appmark {
+  display: block;
+  width: 72px;
+  height: 72px;
   margin-bottom: 24px;
-}
-.mark svg.lucide {
-  width: 28px;
-  height: 28px;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }
 .welcome h1 {
   font-size: 32px;
