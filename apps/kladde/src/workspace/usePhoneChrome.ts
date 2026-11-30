@@ -5,6 +5,7 @@ import { followEdgeSwipe } from "./edgeSwipe";
 import { showPicture, viewKey } from "./viewMemory";
 import {
   dismissKeyboardOnTouch,
+  followScrollDirection,
   followViewport,
   onChromeAction,
   showChrome,
@@ -48,6 +49,7 @@ function chromeLabels(t: T) {
 interface Gestures {
   act: (action: ChromeAction) => void;
   covered: (covered: boolean) => void;
+  compact: (compact: boolean) => void;
   canSwipe: () => boolean;
   back: () => void;
   under: (surface: HTMLElement) => HTMLElement | null;
@@ -59,6 +61,7 @@ function followPhone(gestures: Gestures) {
   const stopOverlays = watchOverlays(gestures.covered);
   const stopKeyboard = dismissKeyboardOnTouch();
   const stopViewport = followViewport();
+  const stopScroll = followScrollDirection(gestures.compact);
   const stopSwipe = followEdgeSwipe({
     surface: () =>
       document.querySelector<HTMLElement>(".phone .work > .document"),
@@ -73,10 +76,15 @@ function followPhone(gestures: Gestures) {
     stopOverlays();
     stopKeyboard();
     stopViewport();
+    stopScroll();
   };
 }
 
-function useNativeBars(chrome: PhoneChrome, covered: boolean) {
+function useNativeBars(
+  chrome: PhoneChrome,
+  covered: boolean,
+  compact: boolean,
+) {
   const { mobile, t, tab, page, theme, dark, behind, ai, setNativeChrome } =
     chrome;
   const opened = !!page,
@@ -97,6 +105,7 @@ function useNativeBars(chrome: PhoneChrome, covered: boolean) {
       view: shownView,
       behind: opened ? behind : null,
       ai,
+      compact,
       menus: JSON.parse(menus) as NativeMenus,
       labels: chromeLabels(t),
     }).then((shown) => {
@@ -117,13 +126,29 @@ function useNativeBars(chrome: PhoneChrome, covered: boolean) {
     shownView,
     behind,
     ai,
+    compact,
     menus,
     t,
   ]);
 }
 
+function useCompactBar(view: string) {
+  const [compact, setCompact] = useState(false);
+  const [shownView, setShownView] = useState(view);
+
+  if (view !== shownView) {
+    setShownView(view);
+    setCompact(false);
+  }
+
+  return [compact, setCompact] as const;
+}
+
 export function usePhoneChrome(chrome: PhoneChrome) {
   const [covered, setCovered] = useState(false);
+  const [compact, setCompact] = useCompactBar(
+    viewKey(chrome.page?.id ?? null, chrome.tab),
+  );
   const act = useRef(chrome.act),
     swipeBack = useRef<(() => void) | null>(null),
     swipeUnder = useRef<(surface: HTMLElement) => HTMLElement | null>(
@@ -138,12 +163,16 @@ export function usePhoneChrome(chrome: PhoneChrome) {
     if (!chrome.mobile) return;
 
     return followPhone({
-      act: (action) => act.current(action),
+      act: (action) =>
+        action === "expand" ? setCompact(false) : act.current(action),
       covered: setCovered,
+      compact: setCompact,
       canSwipe: () => !!swipeBack.current,
       back: () => swipeBack.current?.(),
       under: (surface) => swipeUnder.current(surface),
     });
   }, [chrome.mobile]);
-  useNativeBars(chrome, covered);
+  useNativeBars(chrome, covered, compact);
+
+  return { compact, expand: () => setCompact(false) };
 }

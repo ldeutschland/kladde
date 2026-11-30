@@ -9,6 +9,9 @@
   body:has(.phone) .panel.versions {
     animation: fade 0.16s ease-out;
   }
+  .bottomtabs {
+    transition: flex-basis 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
   .phone .aipanel {
     animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   }

@@ -35,7 +35,7 @@ export function useWorkspaceInput(
   });
   const menus = nativeMenuEntries(model, actions);
 
-  usePhoneChrome({
+  return usePhoneChrome({
     mobile,
     t: model.t,
     tab: navigation.tab,

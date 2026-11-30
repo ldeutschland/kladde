@@ -6,6 +6,7 @@ public typealias ChromeNotice = @convention(c) (UnsafePointer<CChar>) -> Void
 private enum Measure {
     static let side: CGFloat = 16
     static let barHeight: CGFloat = 62
+    static let compactBar: CGFloat = 76
     static let barLift: CGFloat = 12
     static let barInset: CGFloat = 4
     static let gap: CGFloat = 10
@@ -82,6 +83,7 @@ private struct ChromeState: Decodable, Equatable {
     let view: String?
     let behind: String?
     let ai: Bool
+    let compact: Bool
     let menus: Menus
     let labels: Labels
 }
@@ -136,6 +138,10 @@ private final class Chrome: NSObject {
     private var notice: ChromeNotice?
     private var state: ChromeState?
     private var typing = false
+    private var compact = false
+    private var stretchPin: NSLayoutConstraint?
+    private var compactPin: NSLayoutConstraint?
+    private var glidePress: UILongPressGestureRecognizer?
     private weak var host: UIView?
     private weak var web: WKWebView?
     private var documentPin: NSKeyValueObservation?
@@ -271,6 +277,9 @@ private final class Chrome: NSObject {
         buildLens(in: view)
         let resting = bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: Measure.barLift)
         resting.priority = .defaultHigh
+        let stretch = addButton.leadingAnchor.constraint(equalTo: bar.trailingAnchor, constant: Measure.gap)
+        stretchPin = stretch
+        compactPin = bar.widthAnchor.constraint(equalToConstant: Measure.compactBar)
         NSLayoutConstraint.activate([
             cluster.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             cluster.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -284,7 +293,7 @@ private final class Chrome: NSObject {
             bar.heightAnchor.constraint(equalToConstant: Measure.barHeight),
             bar.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -Measure.barLift),
             resting,
-            addButton.leadingAnchor.constraint(equalTo: bar.trailingAnchor, constant: Measure.gap),
+            stretch,
             addButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Measure.side),
             addButton.widthAnchor.constraint(equalToConstant: Measure.barHeight),
             addButton.heightAnchor.constraint(equalToConstant: Measure.barHeight),
@@ -301,6 +310,7 @@ private final class Chrome: NSObject {
         glide.minimumPressDuration = Measure.lensDelay
         glide.allowableMovement = .greatestFiniteMagnitude
         bar.addGestureRecognizer(glide)
+        glidePress = glide
     }
 
     private func buildTop(in view: UIView) {
@@ -539,6 +549,7 @@ private final class Chrome: NSObject {
         favoriteButton.configuration?.baseForegroundColor = state.favorite ? .systemYellow : .label
         attach(menu(state.menus.add, named: "add"), to: addButton)
         attach(menu(state.menus.page, named: "page"), to: moreButton)
+        foldTabs(state.compact)
         let page = state.top == "page"
         let root = state.top == "root"
         show(backButton, page)
@@ -575,6 +586,26 @@ private final class Chrome: NSObject {
         button.menu = menu
         button.showsMenuAsPrimaryAction = menu != nil
         button.preferredMenuElementOrder = .fixed
+    }
+
+    private func foldTabs(_ folded: Bool) {
+        let changed = folded != compact
+        compact = folded
+        for item in tabItems {
+            let selected = item.selectable && item.action == state?.tab
+            tabButtons[item.action]?.isHidden = folded && !selected
+        }
+        guard changed else { return }
+        glidePress?.isEnabled = !folded
+        stretchPin?.isActive = !folded
+        compactPin?.isActive = folded
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            host?.layoutIfNeeded()
+            return
+        }
+        UIView.animate(springDuration: Measure.spring, bounce: Measure.bounce) {
+            self.host?.layoutIfNeeded()
+        }
     }
 
     private func moveSelection(to button: UIButton, animated: Bool) {
@@ -719,6 +750,11 @@ private final class Chrome: NSObject {
     }
 
     private func pick(_ item: TabItem) {
+        if compact {
+            foldTabs(false)
+            send("expand")
+            return
+        }
         if item.selectable, item.action != state?.tab {
             selectionFeedback.selectionChanged()
         }

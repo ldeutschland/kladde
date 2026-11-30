@@ -14,6 +14,7 @@ export type ChromeAction =
   | "favorite"
   | "more"
   | "settings"
+  | "expand"
   | MenuPick;
 
 export interface NativeMenuItem {
@@ -38,11 +39,12 @@ export interface ChromeState {
   view: string;
   behind: string | null;
   ai: boolean;
+  compact: boolean;
   menus: NativeMenus;
   labels: Record<ChromeLabel, string>;
 }
 
-type ChromeLabel = Exclude<ChromeAction, MenuPick>;
+type ChromeLabel = Exclude<ChromeAction, MenuPick | "expand">;
 
 const OVERLAYS = ".panel, .popover, .aipanel, .inlineai, .viewer";
 const MENU_PICK = /^(add|page):[A-Za-z]{1,32}$/;
@@ -64,6 +66,9 @@ const TEXT_FIELD =
 const KEEPS_KEYBOARD =
   "input, textarea, select, button, a, label, summary, .composer, [contenteditable='true'], [role=button], [role=option], [role=menuitem]";
 const DRAG_DISMISS = 12;
+const SCROLLERS = ".phone .document, .phone .home, .pagesview";
+const COMPACT_AFTER = 80;
+const SCROLL_SLOP = 8;
 
 export function watchOverlays(change: (covered: boolean) => void) {
   let frame = 0;
@@ -132,6 +137,30 @@ export function dismissKeyboardOnTouch() {
   };
 }
 
+export function followScrollDirection(change: (compact: boolean) => void) {
+  let last = 0;
+  const scrolled = (e: Event) => {
+    const target = e.target;
+
+    if (!(target instanceof HTMLElement) || !target.matches(SCROLLERS)) return;
+    const end = target.scrollHeight - target.clientHeight;
+    const top = Math.min(Math.max(target.scrollTop, 0), end);
+    const delta = top - last;
+
+    if (Math.abs(delta) < SCROLL_SLOP) return;
+    last = top;
+    change(delta > 0 && top > COMPACT_AFTER);
+  };
+
+  document.addEventListener("scroll", scrolled, {
+    capture: true,
+    passive: true,
+  });
+
+  return () =>
+    document.removeEventListener("scroll", scrolled, { capture: true });
+}
+
 export async function showChrome(state: ChromeState) {
   if (!isTauri()) return false;
 
@@ -150,7 +179,9 @@ export async function rememberScreen(key: string | undefined) {
 function isChromeAction(payload: unknown): payload is ChromeAction {
   if (typeof payload !== "string") return false;
 
-  return ACTIONS.has(payload) || MENU_PICK.test(payload);
+  return (
+    ACTIONS.has(payload) || payload === "expand" || MENU_PICK.test(payload)
+  );
 }
 
 export function onChromeAction(handle: (action: ChromeAction) => void) {

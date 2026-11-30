@@ -121,6 +121,8 @@ pub struct Chrome {
     #[serde(default)]
     ai: bool,
     #[serde(default)]
+    compact: bool,
+    #[serde(default)]
     menus: Menus,
     labels: Labels,
 }
@@ -155,8 +157,8 @@ mod native {
 
     use tauri::{AppHandle, Emitter};
 
-    const ACTIONS: [&str; 9] = [
-        "home", "pages", "search", "ai", "add", "back", "favorite", "more", "settings",
+    const ACTIONS: [&str; 10] = [
+        "home", "pages", "search", "ai", "add", "back", "favorite", "more", "settings", "expand",
     ];
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
