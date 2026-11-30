@@ -1,4 +1,5 @@
-use crate::capture::clip_inbox::{self, MAX_MESSAGE, Message, Refusal};
+use crate::capture::clip_inbox::{self, Refusal};
+use kladde_clip::{MAX_MESSAGE, Message};
 use serde_json::json;
 use std::{
     io::{self, Read, Write},
@@ -86,24 +87,7 @@ fn accept(frame: &[u8], dir: &Path) -> Result<(), Refusal> {
 }
 
 fn read_frame(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
-    let mut size = [0u8; 4];
-
-    match input.read_exact(&mut size) {
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        other => other?,
-    }
-
-    let size = u32::from_ne_bytes(size) as usize;
-
-    if size == 0 || size > MAX_MESSAGE {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-
-    let mut frame = vec![0u8; size];
-
-    input.read_exact(&mut frame)?;
-
-    Ok(Some(frame))
+    kladde_clip::read_frame(input, MAX_MESSAGE)
 }
 
 fn write_frame(output: &mut impl Write, value: &serde_json::Value) -> io::Result<()> {

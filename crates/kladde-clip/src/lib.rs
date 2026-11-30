@@ -2,10 +2,15 @@ mod address;
 mod article;
 mod fetch;
 mod markdown;
+mod message;
 
 use serde::Serialize;
 
 pub use markdown::IMAGE_PLACEHOLDER;
+pub use message::{
+    InvalidMessage, Kind, MAX_HTML, MAX_IMAGE, MAX_IMAGES, MAX_MESSAGE, MAX_NOTE, MAX_TITLE,
+    Message, Picture, read_frame,
+};
 
 const MAX_PAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;

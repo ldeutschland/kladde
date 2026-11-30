@@ -1351,6 +1351,7 @@ dependencies = [
  "html5ever",
  "reqwest",
  "serde",
+ "serde_json",
  "tendril",
  "thiserror",
  "tokio",
