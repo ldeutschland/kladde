@@ -1232,3 +1232,50 @@ test("moves between tabs, a page and back on the phone", async ({
   await bar.getByRole("button", { name: "Start" }).click();
   await expect(page.locator(".recents")).toContainText("Unterwegs");
 });
+test("empties the trash only after asking and then offers nothing more to empty", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name.includes("iphone"), "sidebar trash only");
+
+  for (const title of ["Altpapier", "Entwurf"]) {
+    await page
+      .locator(".quick")
+      .getByRole("button", { name: "Neue Seite" })
+      .click();
+    await page.getByRole("textbox", { name: "Titel", exact: true }).fill(title);
+    await page
+      .locator("header.top")
+      .getByRole("button", { name: "Seitenaktionen" })
+      .click();
+    await page.getByRole("button", { name: "In den Papierkorb" }).click();
+  }
+
+  await page
+    .locator("aside")
+    .getByRole("button", { name: "Papierkorb" })
+    .click();
+  const trash = page.getByRole("dialog", { name: "Papierkorb", exact: true });
+  const question = page.getByRole("dialog", { name: "Papierkorb leeren?" });
+  const emptyButton = trash.getByRole("button", { name: "Papierkorb leeren" });
+
+  await expect(trash).toContainText("Altpapier");
+  await expect(trash).toContainText("Entwurf");
+  await emptyButton.click();
+  await question.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(trash).toContainText("Altpapier");
+  await emptyButton.click();
+  await question.getByRole("button", { name: "Papierkorb leeren" }).click();
+  await expect(trash).toContainText(
+    "Gelöschte Seiten landen hier und lassen sich wiederherstellen.",
+  );
+  await expect(emptyButton).toHaveCount(0);
+  await page.reload();
+  await page
+    .locator("aside")
+    .getByRole("button", { name: "Papierkorb" })
+    .click();
+  await expect(trash).toContainText(
+    "Gelöschte Seiten landen hier und lassen sich wiederherstellen.",
+  );
+  await expect(emptyButton).toHaveCount(0);
+});

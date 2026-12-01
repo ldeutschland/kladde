@@ -8,6 +8,7 @@ import {
   moveTab,
   selectTab,
   startTabs,
+  stepKey,
   tabPage,
   visit,
   type TabSet,
@@ -71,6 +72,25 @@ describe("tab history", () => {
     expect(moveInHistory(set, -2)).toBeNull();
     expect(moveInHistory(set, 1)).toBeNull();
     expect(tabPage(activeTab(moveInHistory(set, -1)!))).toBeNull();
+  });
+});
+
+describe("history steps", () => {
+  it("names the same step again after going forward and back", () => {
+    const set = visit(visit(startTabs(), "a"), "b");
+    const back = moveInHistory(set, -1)!;
+
+    expect(stepKey(moveInHistory(back, 1)!)).toBe(stepKey(set));
+    expect(stepKey(back)).not.toBe(stepKey(set));
+  });
+
+  it("tells the same position in different tabs apart", () => {
+    const first = visit(startTabs(), "a");
+    const second = visit(addTab(first, "b")!, "c");
+
+    expect(activeTab(second).cursor).toBe(activeTab(first).cursor);
+    expect(stepKey(second)).not.toBe(stepKey(first));
+    expect(stepKey(selectTab(second, first.active)!)).toBe(stepKey(first));
   });
 });
 
