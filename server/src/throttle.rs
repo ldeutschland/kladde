@@ -148,6 +148,78 @@ fn network(address: IpAddr) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
+
+    const CLIENT_CHOSEN: &str = "203.0.113.7";
+    const PROXY_SEEN: &str = "198.51.100.9";
+
+    fn forwarded(lines: &[&[u8]]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+
+        for line in lines {
+            headers.append(FORWARDED_FOR, HeaderValue::from_bytes(line).unwrap());
+        }
+
+        headers
+    }
+
+    #[test]
+    fn the_last_forwarded_for_line_decides_the_key_so_a_second_line_cannot_pick_it() {
+        let headers = forwarded(&[CLIENT_CHOSEN.as_bytes(), PROXY_SEEN.as_bytes()]);
+
+        assert_eq!(forwarded_client(&headers).as_deref(), Some(PROXY_SEEN));
+    }
+
+    #[test]
+    fn an_unusable_last_line_gives_no_key_instead_of_falling_back_to_an_earlier_one() {
+        let headers = forwarded(&[CLIENT_CHOSEN.as_bytes(), b"unknown"]);
+
+        assert_eq!(forwarded_client(&headers), None);
+    }
+
+    #[test]
+    fn the_nearest_entry_of_a_forwarded_list_wins_with_whitespace_trimmed() {
+        let line = format!("{CLIENT_CHOSEN}, 10.0.0.1 ,\t {PROXY_SEEN}  ");
+        let headers = forwarded(&[line.as_bytes()]);
+
+        assert_eq!(forwarded_client(&headers).as_deref(), Some(PROXY_SEEN));
+    }
+
+    #[test]
+    fn ipv6_clients_share_a_key_per_slash_64_and_mapped_ipv4_counts_as_ipv4() {
+        let cases: [(&[u8], &str); 4] = [
+            (b"2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"),
+            (b"2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:db8:1:2::/64"),
+            (b"2001:DB8:A::1", "2001:db8:a:0::/64"),
+            (b"::ffff:198.51.100.9", PROXY_SEEN),
+        ];
+
+        for (line, key) in cases {
+            assert_eq!(
+                forwarded_client(&forwarded(&[line])).as_deref(),
+                Some(key),
+                "{line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_unparsable_or_non_ascii_forwarded_for_gives_no_key() {
+        assert_eq!(forwarded_client(&HeaderMap::new()), None);
+
+        for line in [
+            &b""[..],
+            b"unknown",
+            b"203.0.113.7:8080",
+            b"[2001:db8::1]",
+            b"203.0.113.7,",
+            b"203.0.113.7, ",
+            b"203.0.113.\xc3\xa4",
+            "203.0.113.7, \u{e4}".as_bytes(),
+        ] {
+            assert_eq!(forwarded_client(&forwarded(&[line])), None, "{line:?}");
+        }
+    }
 
     #[test]
     fn a_window_counts_down_and_forgetting_resets_it() {
