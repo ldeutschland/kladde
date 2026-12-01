@@ -6,6 +6,7 @@ export default defineConfig({
   workers: 2,
   use: {
     baseURL: "http://127.0.0.1:1420",
+    locale: "de-DE",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
