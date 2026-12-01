@@ -174,6 +174,29 @@ fn the_limit_cuts_text_at_a_character_boundary_and_marks_it_partial() {
 }
 
 #[test]
+fn text_that_fills_the_limit_exactly_is_read_completely() {
+    let read = format!("{GREETING}\n");
+    let document = word_paragraph(GREETING);
+    let parts = [("word/document.xml", document.as_str())];
+
+    assert_eq!(text_of(&parts, read.len()), ready(&read));
+    assert_eq!(
+        text_of(&parts, GREETING.len()),
+        Some(OfficeText::Partial(GREETING.into()))
+    );
+    let (one, two) = (slide("Eins"), slide("Zwei"));
+    let slides = [
+        ("ppt/slides/slide1.xml", one.as_str()),
+        ("ppt/slides/slide2.xml", two.as_str()),
+    ];
+
+    assert_eq!(
+        text_of(&slides, "Eins\nZwei\n".len()),
+        ready("Eins\nZwei\n")
+    );
+}
+
+#[test]
 fn a_file_that_is_no_zip_is_unreadable_and_a_zip_without_text_parts_is_unsupported() {
     for bytes in [&b""[..], b"PK\x03\x04kaputt", b"%PDF-1.7"] {
         assert_eq!(office_text(bytes, ROOMY), None, "{bytes:?}");

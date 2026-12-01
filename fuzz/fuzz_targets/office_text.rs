@@ -110,7 +110,7 @@ fn check(bytes: &[u8], limit: u8) {
     let limit = 1 + usize::from(limit) * LIMIT_STEP;
 
     match office_text(bytes, limit) {
-        Some(OfficeText::Ready(text)) => assert!(text.len() < limit),
+        Some(OfficeText::Ready(text)) => assert!(text.len() <= limit),
         Some(OfficeText::Partial(text)) => assert!(text.len() <= limit),
         Some(OfficeText::Unsupported) | None => {}
     }

@@ -127,7 +127,7 @@ fn append_xml_text(xml: &str, output: &mut String, limit: usize) -> Option<bool>
             _ => {}
         }
 
-        if output.len() >= limit {
+        if output.len() > limit {
             output.truncate(output.floor_char_boundary(limit));
 
             return Some(false);
