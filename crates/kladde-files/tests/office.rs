@@ -214,3 +214,20 @@ fn a_file_that_is_no_zip_is_unreadable_and_a_zip_without_text_parts_is_unsupport
         Some(OfficeText::Unsupported)
     );
 }
+
+#[test]
+fn spreadsheet_cells_show_their_shared_text_once_and_never_its_index() {
+    let strings = "<sst><si><t>Miete</t></si><si><t>Strom</t></si></sst>";
+    let sheet = "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\"><v>950</v></c><c r=\"C1\" t=\"s\"><v>1</v></c><c r=\"D1\" t=\"str\"><f>A1</f><v>Miete</v></c><c r=\"E1\" t=\"n\"><v>7</v></c></row></sheetData></worksheet>";
+
+    assert_eq!(
+        text_of(
+            &[
+                ("xl/worksheets/sheet1.xml", sheet),
+                ("xl/sharedStrings.xml", strings)
+            ],
+            ROOMY
+        ),
+        ready("Miete\nStrom\n950\nMiete\n7\n")
+    );
+}

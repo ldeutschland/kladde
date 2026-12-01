@@ -1,4 +1,8 @@
-use quick_xml::{Reader, events::Event};
+use quick_xml::{
+    Reader,
+    events::{BytesEnd, BytesStart, Event},
+};
+
 use std::io::{Cursor, Read};
 
 const XML_LIMIT: u64 = 16 * 1024 * 1024;
@@ -66,9 +70,46 @@ pub fn office_text(bytes: &[u8], limit: usize) -> Option<OfficeText> {
 struct TextScan {
     depth: usize,
     text_depth: Option<usize>,
+    in_shared_string_cell: bool,
+}
+
+fn refers_to_shared_string(cell: &BytesStart) -> bool {
+    cell.try_get_attribute("t")
+        .ok()
+        .flatten()
+        .is_some_and(|kind| kind.value.as_ref() == "s")
 }
 
 impl TextScan {
+    fn start(&mut self, element: &BytesStart) -> Option<()> {
+        let name = element.local_name();
+
+        if name.as_ref() == "c" {
+            self.in_shared_string_cell = refers_to_shared_string(element);
+        }
+
+        let holds_text = match name.as_ref() {
+            "t" | "p" | "h" => true,
+            "v" => !self.in_shared_string_cell,
+            _ => false,
+        };
+
+        self.open(holds_text)
+    }
+
+    fn end(&mut self, element: &BytesEnd, output: &mut String) -> Option<()> {
+        let name = element.local_name();
+        let cell = name.as_ref() == "c";
+        let ends_line =
+            matches!(name.as_ref(), "p" | "h" | "si") || (cell && !self.in_shared_string_cell);
+
+        if cell {
+            self.in_shared_string_cell = false;
+        }
+
+        self.close(ends_line, output)
+    }
+
     fn open(&mut self, holds_text: bool) -> Option<()> {
         self.depth += 1;
 
@@ -108,14 +149,8 @@ fn append_xml_text(xml: &str, output: &mut String, limit: usize) -> Option<bool>
 
     loop {
         match reader.read_event().ok()? {
-            Event::Start(e) => {
-                scan.open(matches!(e.local_name().as_ref(), "t" | "v" | "p" | "h"))?
-            }
-            Event::End(e) => {
-                let ends_line = matches!(e.local_name().as_ref(), "p" | "h" | "si" | "c");
-
-                scan.close(ends_line, output)?
-            }
+            Event::Start(e) => scan.start(&e)?,
+            Event::End(e) => scan.end(&e, output)?,
             Event::Empty(e) if matches!(e.local_name().as_ref(), "tab" | "br" | "s") => {
                 output.push(' ')
             }
