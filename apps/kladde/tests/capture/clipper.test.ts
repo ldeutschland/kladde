@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readClip, readInbound } from "../../src/capture/clipper";
+import { readClip, readInbound, readableClip } from "../../src/capture/clipper";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUg==";
 
@@ -67,5 +67,87 @@ describe("browser clips", () => {
     expect(
       readClip(clip({ images: [], url: "https://example.com/" })).url,
     ).toBe("https://example.com/");
+  });
+});
+
+describe("readable clips", () => {
+  const text = (value: string, styles: Record<string, boolean> = {}) => ({
+    type: "text",
+    text: value,
+    styles,
+  });
+
+  it("removes escapes the markdown conversion left in plain text", () => {
+    const [block] = readableClip([
+      {
+        type: "paragraph",
+        props: { caption: "a\\:b", name: "x\\/y", url: "https\\://x" },
+        content: [
+          text('Preis\\: 5\\% \\"netto\\" \\& mehr\\?'),
+          {
+            type: "link",
+            href: "https://example.com/a\\?b",
+            content: [text("Seite\\/2")],
+          },
+        ],
+        children: [
+          { type: "paragraph", props: {}, content: [text("Kind\\@Haus")] },
+        ],
+      },
+    ]);
+
+    expect(block).toEqual({
+      type: "paragraph",
+      props: { caption: "a:b", name: "x/y", url: "https\\://x" },
+      content: [
+        text('Preis: 5% "netto" & mehr?'),
+        {
+          type: "link",
+          href: "https://example.com/a\\?b",
+          content: [text("Seite/2")],
+        },
+      ],
+      children: [
+        { type: "paragraph", props: {}, content: [text("Kind@Haus")] },
+      ],
+    });
+  });
+
+  it("keeps code and escapes that mean something as they are", () => {
+    const code = { type: "codeBlock", content: [text("a\\:b")] };
+    const [block, kept] = readableClip([
+      {
+        type: "paragraph",
+        content: [text("x\\:y", { code: true }), text("\\*fett\\* \\\\ \\[")],
+      },
+      code,
+    ]);
+
+    expect(block).toMatchObject({
+      content: [text("x\\:y", { code: true }), text("\\*fett\\* \\\\ \\[")],
+    });
+    expect(kept).toBe(code);
+  });
+
+  it("tidies table cells and leaves malformed blocks alone", () => {
+    const [table, ...odd] = readableClip<unknown>([
+      {
+        type: "table",
+        content: {
+          type: "tableContent",
+          rows: [{ cells: [[text("a\\;b")], text("c\\=d")] }, "kaputt"],
+        },
+      },
+      null,
+      "Text\\:",
+      [text("x\\:")],
+    ]);
+
+    expect(table).toMatchObject({
+      content: {
+        rows: [{ cells: [[text("a;b")], text("c=d")] }, "kaputt"],
+      },
+    });
+    expect(odd).toEqual([null, "Text\\:", [text("x\\:")]]);
   });
 });

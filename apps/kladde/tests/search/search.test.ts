@@ -12,8 +12,15 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
-const { notebookCitation, readPassage, searchContent, searchTerms } =
-  await import("../../src/search/search");
+const { command } = await import("../../src/platform/native");
+const {
+  fusedHits,
+  notebookCitation,
+  readPassage,
+  searchContent,
+  searchTerms,
+  semanticContent,
+} = await import("../../src/search/search");
 
 const DOC = "3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f";
 const FILE = "0b1c2d3e-4f50-4617-8a9b-cdef01234567";
@@ -70,6 +77,44 @@ describe("asking the core", () => {
         args: { space: "space", doc: DOC, file: FILE, offset: 42, wait: false },
       },
     ]);
+  });
+
+  it("finds nothing by meaning instead of failing when the meaning search breaks", async () => {
+    vi.mocked(command).mockRejectedValueOnce(Error("model missing"));
+    expect(await semanticContent("space", "Urlaub")).toEqual([]);
+  });
+});
+
+describe("merging word and meaning hits", () => {
+  const page = (doc: string, offset = 0) => hit({ doc, file: null, offset });
+
+  it("ranks what both searches found above what only one found", () => {
+    const words = [page("a"), page("b")];
+    const meaning = [page("c"), page("a")];
+
+    expect(fusedHits([words, meaning]).map((found) => found.doc)).toEqual([
+      "a",
+      "c",
+      "b",
+    ]);
+  });
+
+  it("counts a place once per list and keeps the first passage found for it", () => {
+    const first = page("a", 10);
+    const words = [first, page("a", 99), page("b")];
+    const meaning = [page("b"), page("c")];
+    const fused = fusedHits([words, meaning]);
+
+    expect(fused.map((found) => found.doc)).toEqual(["b", "a", "c"]);
+    expect(fused[1]).toBe(first);
+    expect(fused[0]).toBe(words[2]);
+  });
+
+  it("keeps hits in a page and in its files apart", () => {
+    const inPage = hit({ file: null });
+    const inFile = hit();
+
+    expect(fusedHits([[inPage, inFile]])).toEqual([inPage, inFile]);
   });
 });
 
