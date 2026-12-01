@@ -43,6 +43,10 @@ fn visible(c: char) -> char {
     }
 }
 
+fn dot_or_space(c: char) -> bool {
+    c == '.' || c.is_whitespace()
+}
+
 fn defused(name: &str) -> String {
     let launchable = Path::new(name)
         .extension()
@@ -66,7 +70,7 @@ pub fn clean_name(name: &str) -> String {
         cleaned.push(c);
     }
 
-    let trimmed = cleaned.trim().trim_start_matches('.');
+    let trimmed = cleaned.trim_matches(dot_or_space);
 
     if trimmed.is_empty() {
         FALLBACK.into()

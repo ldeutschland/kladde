@@ -44,7 +44,8 @@ fn unsafe_char(c: char) -> bool {
 }
 
 fn launchable(name: &str) -> bool {
-    let extension = Path::new(name)
+    let shown = name.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    let extension = Path::new(shown)
         .extension()
         .and_then(|extension| extension.to_str());
 

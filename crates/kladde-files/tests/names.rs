@@ -130,3 +130,18 @@ fn numbered_copies_keep_their_extension_last() {
         "Bericht (4294967295).pdf"
     );
 }
+
+#[test]
+fn trailing_dots_and_spaces_cannot_hide_a_launchable_extension() {
+    for (name, cleaned) in [
+        ("x.command.", "x.command.txt"),
+        ("x.command. .", "x.command.txt"),
+        ("RUN.SH...", "RUN.SH.txt"),
+        ("Link.webloc .", "Link.webloc.txt"),
+        ("Bericht.pdf.", "Bericht.pdf"),
+        (" . .profile", "profile"),
+        (". .", FALLBACK),
+    ] {
+        assert_eq!(clean_name(name), cleaned, "{name:?}");
+    }
+}
