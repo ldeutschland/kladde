@@ -1,4 +1,4 @@
-import { erasePage, restorePage } from "./commands";
+import { emptyTrash, erasePage, restorePage } from "./commands";
 import { ModalLayer, type ModalActions, type ModalState } from "./ModalLayer";
 import { newWorkspace, switchBook } from "./pageActions";
 import type { WorkspaceScope } from "./useWorkspaceViews";
@@ -62,6 +62,7 @@ function modalActionsFor(workspace: WorkspaceScope): ModalActions {
     reloadBooks: workspace.reloadBooks,
     restore: (target) => void restorePage(book, target),
     erase: (target) => void erasePage(book, ask, t, target),
+    emptyTrash: () => void emptyTrash(book, ask, t),
     palette: paletteActionsFor(workspace),
     settings: settingsActionsFor(workspace),
     books: booksActionsFor(workspace),

@@ -36,6 +36,7 @@ export interface ModalActions {
   reloadBooks: () => Promise<void>;
   restore: (target: string) => void;
   erase: (page: Page) => void;
+  emptyTrash: () => void;
   palette: PaletteActions;
   settings: SettingsActions;
   books: BooksPanelActions;
@@ -264,6 +265,7 @@ export function ModalLayer({
         t={t}
         restore={actions.restore}
         erase={actions.erase}
+        emptyTrash={actions.emptyTrash}
         close={actions.close}
       />
     );

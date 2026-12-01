@@ -210,10 +210,16 @@
 .searchbox input:focus-visible {
   box-shadow: none;
 }
+.trashbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 .trash .searchbox {
+  flex: 1;
+  min-width: 0;
   height: 36px;
   padding: 0 10px;
-  margin-bottom: 8px;
   border-bottom: 0;
   border-radius: 6px;
   background: var(--field);
@@ -224,6 +230,18 @@
 }
 .trash .searchbox input {
   font-size: 14px;
+}
+.trashbar > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+}
+.trashbar > button svg.lucide {
+  width: 15px;
+  height: 15px;
 }
 .results {
   display: flex;

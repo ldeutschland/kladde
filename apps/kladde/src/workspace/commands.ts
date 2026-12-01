@@ -56,8 +56,35 @@ export async function erasePage(book: Notebook, ask: Ask, t: T, target: Page) {
   });
 
   if (!confirmed) return;
-  const erasable = book
-    .branch(target.id)
+  await eraseBranches(book, [target.id]);
+}
+
+export function trashedRoots(book: Notebook) {
+  return Array.from(book.pages.values()).filter(
+    (p) =>
+      p.archived &&
+      !(p.parent && book.pages.get(p.parent)?.archived === p.archived),
+  );
+}
+
+export async function emptyTrash(book: Notebook, ask: Ask, t: T) {
+  const confirmed = await ask(t("emptyTrashQuestion"), undefined, {
+    detail: t("emptyTrashDetail"),
+    action: t("emptyTrash"),
+    danger: true,
+  });
+
+  if (!confirmed) return;
+  await book.pages.whole();
+  await eraseBranches(
+    book,
+    trashedRoots(book).map((root) => root.id),
+  );
+}
+
+async function eraseBranches(book: Notebook, roots: string[]) {
+  const erasable = roots
+    .flatMap((root) => book.branch(root))
     .filter((id) => !isFixedAiPage(book, id));
 
   await book.erase(erasable, (doomed) => command("forget", { id: doomed }));

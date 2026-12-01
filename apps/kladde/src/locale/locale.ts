@@ -1324,6 +1324,13 @@ const copy = {
     "Gelöschte Seiten landen hier und lassen sich wiederherstellen.",
     "Deleted pages land here and can be restored.",
   ],
+  emptyTrash: ["Papierkorb leeren", "Empty trash"],
+  emptyTrashShort: ["Leeren", "Empty"],
+  emptyTrashQuestion: ["Papierkorb leeren?", "Empty the trash?"],
+  emptyTrashDetail: [
+    "Alle Seiten im Papierkorb und alles darin werden unwiderruflich gelöscht.",
+    "Every page in the trash and everything inside it will be deleted for good.",
+  ],
   newPassword: ["Neues Passwort", "New password"],
   movedTo: ["Verschoben nach „{place}“", "Moved to “{place}”"],
   hintSelect: ["Auswählen", "Select"],
