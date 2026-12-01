@@ -1,16 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Notebook, Page } from "../../src/notebook/notebook";
+import type { Notebook as Book, Page } from "../../src/notebook/notebook";
 import type { T } from "../../src/locale/locale";
+import { fixedAiId } from "../../src/ai/fixedAiPages";
 
 vi.mock("../../src/platform/native", () => ({
   command: vi.fn(async () => undefined),
 }));
 
-const { erasePage, firstLetter, movePage, pick, restorePage } =
-  await import("../../src/workspace/commands");
+const { command } = await import("../../src/platform/native");
+const { Notebook } = await import("../../src/notebook/notebook");
+const {
+  emptyTrash,
+  erasePage,
+  firstLetter,
+  movePage,
+  pick,
+  restorePage,
+  trashedRoots,
+} = await import("../../src/workspace/commands");
 
 const t = ((key: string) =>
   key === "movedTo" ? "Moved to {place}" : key) as T;
+const confirm = vi.fn(async () => "yes");
+const decline = vi.fn(async () => null);
 
 function page(id: string, overrides: Partial<Page> = {}): Page {
   return {
@@ -40,12 +52,46 @@ function fakeBook(pages: Page[]) {
 }
 
 function asBook(book: ReturnType<typeof fakeBook>) {
-  return book as unknown as Notebook;
+  return book as unknown as Book;
+}
+
+function ids(pages: Page[]) {
+  return pages.map((item) => item.id);
+}
+
+function forgotten() {
+  return vi
+    .mocked(command)
+    .mock.calls.filter(([name]) => name === "forget")
+    .map(([, args]) => String(args?.id));
+}
+
+async function notebookWithTrash() {
+  const book = await Notebook.create("Notizbuch");
+  const kept = book.add("bleibt");
+  const folder = book.add("Ordner");
+  const child = book.add("Kind", "page", folder.id);
+  const outer = book.add("Außen");
+  const earlier = book.add("vorher gelöscht", "page", outer.id);
+
+  await book.flush();
+  await book.trashBranch(earlier.id, 1);
+  await book.trashBranch(outer.id, 2);
+  await book.trashBranch(folder.id, 3);
+
+  return {
+    book,
+    kept: kept.id,
+    trashed: [folder.id, child.id, outer.id, earlier.id],
+    outer: outer.id,
+    earlier: earlier.id,
+  };
 }
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("workspace helpers", () => {
@@ -125,14 +171,121 @@ describe("moving pages", () => {
 describe("erasing", () => {
   it("erases nothing when the question is declined", async () => {
     const book = fakeBook([page("a")]);
-    const ask = vi.fn(async () => null);
 
-    await erasePage(asBook(book), ask, t, page("a"));
-    expect(ask).toHaveBeenCalledWith("eraseQuestion", undefined, {
+    await erasePage(asBook(book), decline, t, page("a"));
+    expect(decline).toHaveBeenCalledWith("eraseQuestion", undefined, {
       detail: "eraseDetail",
       action: "erase",
       danger: true,
     });
     expect(book.erase).not.toHaveBeenCalled();
+  });
+
+  it("erases a page with what was trashed along with it but not what was trashed before", async () => {
+    const { book, outer, earlier } = await notebookWithTrash();
+
+    await erasePage(book, confirm, t, book.pages.get(outer)!);
+    expect(book.pages.has(outer)).toBe(false);
+    expect(book.pages.get(earlier)?.archived).toBe(1);
+    expect(book.pages.get(earlier)?.parent).toBeNull();
+    expect(forgotten()).toEqual([outer]);
+  });
+});
+
+describe("listing the trash", () => {
+  it("lists a branch trashed in one go only by its top page", () => {
+    const book = fakeBook([
+      page("folder", { archived: 1 }),
+      page("child", { parent: "folder", archived: 1 }),
+      page("grandchild", { parent: "child", archived: 1 }),
+      page("listed"),
+    ]);
+
+    expect(ids(trashedRoots(asBook(book)))).toEqual(["folder"]);
+  });
+
+  it("lists a page on its own when its parent was trashed at another time, is in use or is gone", () => {
+    const book = fakeBook([
+      page("folder", { archived: 2 }),
+      page("earlier", { parent: "folder", archived: 1 }),
+      page("inUse"),
+      page("leftBehind", { parent: "inUse", archived: 3 }),
+      page("orphan", { parent: "gone", archived: 4 }),
+    ]);
+
+    expect(ids(trashedRoots(asBook(book)))).toEqual([
+      "folder",
+      "earlier",
+      "leftBehind",
+      "orphan",
+    ]);
+  });
+
+  it("is empty when nothing is trashed", () => {
+    const book = fakeBook([page("a"), page("b", { parent: "a" })]);
+
+    expect(trashedRoots(asBook(book))).toEqual([]);
+  });
+});
+
+describe("emptying the trash", () => {
+  it("erases nothing when the question is declined", async () => {
+    const { book, trashed } = await notebookWithTrash();
+
+    await emptyTrash(book, decline, t);
+    expect(decline).toHaveBeenCalledWith("emptyTrashQuestion", undefined, {
+      detail: "emptyTrashDetail",
+      action: "emptyTrash",
+      danger: true,
+    });
+    expect(trashed.every((id) => book.pages.has(id))).toBe(true);
+    expect(forgotten()).toEqual([]);
+  });
+
+  it("erases every trashed page and keeps the pages in use", async () => {
+    const { book, kept, trashed } = await notebookWithTrash();
+
+    await emptyTrash(book, confirm, t);
+    expect(ids([...book.pages.values()])).toEqual([kept]);
+    expect(book.pages.get(kept)?.archived).toBeNull();
+    expect(forgotten().sort()).toEqual([...trashed].sort());
+    expect(trashedRoots(book)).toEqual([]);
+  });
+
+  it("keeps a trashed fixed AI page but erases the pages under it", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const memory = fixedAiId(book.id, "memory")!;
+
+    book.add("Erinnerungen", "page", null, memory);
+    const note = book.add("Notiz", "page", memory);
+
+    await book.flush();
+    await book.trashBranch(memory, 1);
+    await emptyTrash(book, confirm, t);
+    expect(book.pages.has(memory)).toBe(true);
+    expect(book.pages.has(note.id)).toBe(false);
+    expect(forgotten()).toEqual([note.id]);
+  });
+
+  it("also erases trashed pages that were still loading when asked", async () => {
+    const { book } = await notebookWithTrash();
+    const late = page("late", { archived: 4 });
+
+    vi.spyOn(book.pages, "whole").mockImplementationOnce(async () =>
+      book.pages.set(late.id, late),
+    );
+    await emptyTrash(book, confirm, t);
+    expect(book.pages.has(late.id)).toBe(false);
+    expect(forgotten()).toContain(late.id);
+  });
+
+  it("leaves the pages in use alone when the trash is already empty", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const kept = book.add("bleibt");
+
+    await book.flush();
+    await emptyTrash(book, confirm, t);
+    expect(book.pages.has(kept.id)).toBe(true);
+    expect(forgotten()).toEqual([]);
   });
 });
