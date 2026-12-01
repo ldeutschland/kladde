@@ -74,3 +74,13 @@ fn empty_and_oversized_frames_are_refused_before_their_body_is_read() {
         assert_eq!(input.position(), PREFIX_BYTES, "{size}");
     }
 }
+
+#[test]
+fn a_length_prefix_cut_short_is_an_error_not_a_clean_end() {
+    for cut in 1..PREFIX_BYTES {
+        let stream = prefix(8)[..usize::try_from(cut).unwrap()].to_vec();
+        let error = read_frame(&mut Cursor::new(stream), LIMIT).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::UnexpectedEof, "{cut}");
+    }
+}
