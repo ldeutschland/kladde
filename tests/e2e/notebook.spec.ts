@@ -1028,6 +1028,12 @@ async function storedPage(
   }, title);
 }
 
+async function reloadAndOpenAi(page: import("@playwright/test").Page) {
+  await page.reload();
+  await expect(page.locator(".askbox")).toBeVisible();
+  await page.keyboard.press("Meta+j");
+}
+
 async function askAi(panel: import("@playwright/test").Locator, text: string) {
   await panel.locator(".composer textarea").fill(text);
   await panel.locator(".composer .send").click();
@@ -1092,15 +1098,13 @@ test("takes back an earlier automatic AI change after more messages and a restar
   await expect(panel.getByRole("button", { name: "Senden" })).toBeVisible();
   await expect(changes).toHaveCount(1);
 
-  await page.reload();
-  await page.keyboard.press("Meta+j");
+  await reloadAndOpenAi(page);
   await expect(changes).toContainText("Änderungen übernommen · 1");
   await changes.getByRole("button", { name: "Rückgängig" }).click();
   await expect(changes).toContainText("Änderungen rückgängig gemacht · 1");
   await expect.poll(() => storedPage(page, "KI-Entwurf")).toBe("trashed");
 
-  await page.reload();
-  await page.keyboard.press("Meta+j");
+  await reloadAndOpenAi(page);
   await expect(changes).toContainText("Änderungen rückgängig gemacht · 1");
   await expect(changes.getByRole("button", { name: "Rückgängig" })).toHaveCount(
     0,
