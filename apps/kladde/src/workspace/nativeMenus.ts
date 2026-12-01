@@ -1,6 +1,7 @@
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { ROLE_LABELS, exclusionSource, pageRole } from "../ai/aiPages";
+import { isFixedAiPage } from "../ai/fixedAiPages";
 import type { NativeMenuItem } from "../platform/chrome";
 import type { QuickActions } from "./HomeView";
 import type { PageMenuActions } from "./PageMenu";
@@ -36,10 +37,16 @@ export function pageMenuEntries(menu: PageMenuContext): MenuEntry[] {
     ...createEntries(menu),
     ...aiEntries(menu),
     ...shareEntries(menu),
+    ...trashEntries(menu),
+  ];
+}
+
+function trashEntries({ book, page, t, actions }: PageMenuContext) {
+  if (isFixedAiPage(book, page.id)) return [];
+
+  return [
     {
-      ...entry("trash", menu.t("toTrash"), "trash", 5, () =>
-        menu.actions.trash(menu.page),
-      ),
+      ...entry("trash", t("toTrash"), "trash", 5, () => actions.trash(page)),
       destructive: true,
     },
   ];
@@ -81,14 +88,14 @@ function layoutEntries({ book, t }: PageMenuContext): MenuEntry[] {
   ];
 }
 
-function editEntries({ page, t, actions }: PageMenuContext): MenuEntry[] {
+function editEntries({ book, page, t, actions }: PageMenuContext): MenuEntry[] {
   const entries = [
     entry("duplicate", t("duplicate"), "plus.square.on.square", 1, () =>
       actions.duplicate(page.id),
     ),
   ];
 
-  if (page.kind === "row") return entries;
+  if (page.kind === "row" || isFixedAiPage(book, page.id)) return entries;
 
   return [
     ...entries,
@@ -135,6 +142,7 @@ function aiEntries(menu: PageMenuContext): MenuEntry[] {
   };
 
   if (page.kind !== "page" && page.kind !== "row") return [exclude];
+  if (isFixedAiPage(book, page.id)) return [exclude];
 
   return [
     {

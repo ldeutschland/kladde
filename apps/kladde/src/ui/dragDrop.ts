@@ -1,6 +1,7 @@
 import type { DragEvent } from "react";
 import { mayMove, type Notebook, type Page } from "../notebook/notebook";
 import { comparePages, placementSort } from "../notebook/pageSort";
+import { isFixedAiPage } from "../ai/fixedAiPages";
 
 const PAGE_TYPE = "text/kladde";
 const TAB_TYPE = "text/kladde-tab";
@@ -152,7 +153,9 @@ function targetOrder(book: Notebook, id: string, target: Page, place: Place) {
 export function movable(book: Notebook, id: string) {
   const page = book.pages.get(id);
 
-  return !!page && page.kind !== "row" && page.kind !== "chat";
+  if (!page || isFixedAiPage(book, id)) return false;
+
+  return page.kind !== "row" && page.kind !== "chat";
 }
 
 export function canPlace(

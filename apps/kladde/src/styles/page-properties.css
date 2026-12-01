@@ -176,6 +176,12 @@
   font-size: 20px;
   font-weight: 700;
 }
+.aihomeintro {
+  margin: 4px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
 .subpages {
   display: flex;
   flex-direction: column;

@@ -3,7 +3,7 @@ import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { SYNC_OFF, withFiles, type SyncStatus } from "../sync/sync";
 import { startSyncLoop } from "../sync/syncLoop";
-import { mergeAiTrees } from "../ai/aiPages";
+import { settleAiTree } from "../ai/aiPages";
 
 function recoveredText(titles: string[], t: T) {
   return t("syncRecovered").replace(
@@ -34,7 +34,7 @@ export function useSyncStatus(
         result: (report) => {
           if (report.recovered.length)
             notify(recoveredText(report.recovered, t));
-          if (report.changed.length) void mergeAiTrees(book).catch(() => {});
+          if (report.changed.length) void settleAiTree(book, t).catch(() => {});
           onRemoved.current(report.removed);
         },
         arrived: () => void onArrived.current().catch(() => {}),

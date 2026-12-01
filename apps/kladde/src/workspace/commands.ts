@@ -4,6 +4,7 @@ import type { Ask } from "../ui/dialog";
 import { command } from "../platform/native";
 import { saveFile } from "../files/attachments";
 import { download } from "../files/download";
+import { isFixedAiPage } from "../ai/fixedAiPages";
 import type { ImageKey, Toast } from "./types";
 
 export const IMAGE_TYPES = [
@@ -55,9 +56,11 @@ export async function erasePage(book: Notebook, ask: Ask, t: T, target: Page) {
   });
 
   if (!confirmed) return;
-  await book.erase(book.branch(target.id), (doomed) =>
-    command("forget", { id: doomed }),
-  );
+  const erasable = book
+    .branch(target.id)
+    .filter((id) => !isFixedAiPage(book, id));
+
+  await book.erase(erasable, (doomed) => command("forget", { id: doomed }));
 }
 
 export async function exportPage(book: Notebook, t: T, target: Page) {

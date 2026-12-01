@@ -14,6 +14,7 @@ import type { T } from "../locale/locale";
 import type { RootTab } from "../platform/chrome";
 import type { Policy } from "../ai/assistant";
 import type { Reveal } from "../search/reveal";
+import { fixedAiId } from "../ai/fixedAiPages";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { PageImage } from "./PageImage";
 import { PageIcon } from "./tree";
@@ -76,6 +77,12 @@ function ChildPages({
   if (!children.length) return null;
 
   return <nav className="subpages">{children.map(render)}</nav>;
+}
+
+function AiHomeIntro({ book, page, t }: { book: Notebook; page: Page; t: T }) {
+  if (fixedAiId(book.id, "root") !== page.id) return null;
+
+  return <p className="aihomeintro">{t("aiHomeIntro")}</p>;
 }
 
 function ViewFailed({ t }: { t: T }) {
@@ -308,19 +315,22 @@ function PageContent({
           reveal={setup.reveal?.page === entry.id ? setup.reveal : undefined}
           revealed={setup.revealed}
           after={
-            <ChildPages
-              book={book}
-              entry={entry}
-              render={(p) => (
-                <PageButton
-                  key={p.id}
-                  page={p}
-                  link={link}
-                  t={t}
-                  className="subpage"
-                />
-              )}
-            />
+            <>
+              <AiHomeIntro book={book} page={page} t={t} />
+              <ChildPages
+                book={book}
+                entry={entry}
+                render={(p) => (
+                  <PageButton
+                    key={p.id}
+                    page={p}
+                    link={link}
+                    t={t}
+                    className="subpage"
+                  />
+                )}
+              />
+            </>
           }
         />
       )}

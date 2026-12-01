@@ -1,5 +1,4 @@
-import { markdown, writeMarkdown } from "../notebook/content";
-import { pageLink } from "../notebook/links";
+import { markdown, restoreContent, writeMarkdown } from "../notebook/content";
 import { withLinksHidden } from "../editor/pageLinkSpec";
 import {
   mayMove,
@@ -8,6 +7,7 @@ import {
   type Page,
 } from "../notebook/notebook";
 import type { T, Word } from "../locale/locale";
+import { fixedAiId, isFixedAiPage, type FixedSlot } from "./fixedAiPages";
 
 export const AI_ROLES = ["instructions", "template", "memory"] as const;
 export type AiRole = (typeof AI_ROLES)[number];
@@ -45,9 +45,12 @@ const ROOT_SLOT = "root";
 const MEMORY_PAGE_KEY = "aiMemoryPage";
 const MEMORY_AUTO_KEY = "aiMemoryAuto";
 const LEGACY_TEMPLATES_KEY = "agentTemplates";
+const ROOT_ICON = "✨";
 const ROLE_KINDS: Page["kind"][] = ["page", "row"];
+const TREE_SLOTS = [ROOT_SLOT, ...AI_ROLES] as const;
 
-type Slot = AiRole | typeof ROOT_SLOT;
+type Slot = (typeof TREE_SLOTS)[number];
+type AiTree = Record<Slot, string>;
 
 function isRole(value: unknown): value is AiRole {
   return (AI_ROLES as readonly unknown[]).includes(value);
@@ -67,8 +70,7 @@ function pointerKey(slot: Slot) {
   return slot === ROOT_SLOT ? ROOT_KEY : FOLDER_PREFIX + slot;
 }
 
-function folderRole(book: Notebook, parent: string | null) {
-  if (!parent) return null;
+function legacyFolderRole(book: Notebook, parent: string) {
   const slot = slotOf(book, parent);
 
   if (isRole(slot)) return slot;
@@ -77,6 +79,13 @@ function folderRole(book: Notebook, parent: string | null) {
     AI_ROLES.find((role) => book.settings.get(pointerKey(role)) === parent) ??
     null
   );
+}
+
+function folderRole(book: Notebook, parent: string | null) {
+  if (!parent) return null;
+  const fixed = AI_ROLES.find((role) => fixedAiId(book.id, role) === parent);
+
+  return fixed ?? legacyFolderRole(book, parent);
 }
 
 export function pageRole(book: Notebook, page: Page | undefined) {
@@ -93,35 +102,35 @@ function livePage(book: Notebook, id: unknown) {
   return page && !page.archived && page.kind === "page" ? page : undefined;
 }
 
-function slotPages(book: Notebook, slot: Slot) {
+function slotIds(book: Notebook, slot: Slot) {
   const registered = [...book.settings.keys()]
     .filter((key) => key.startsWith(TREE_PREFIX))
     .map((key) => key.slice(TREE_PREFIX.length))
     .filter((id) => slotOf(book, id) === slot);
-  const ids = new Set<unknown>([
-    ...registered,
-    book.settings.get(pointerKey(slot)),
-  ]);
 
-  return [...ids].flatMap((id) => livePage(book, id) ?? []);
+  return [
+    ...new Set<unknown>([...registered, book.settings.get(pointerKey(slot))]),
+  ];
+}
+
+function slotPages(book: Notebook, slot: Slot) {
+  return slotIds(book, slot).flatMap((id) => livePage(book, id) ?? []);
 }
 
 function firstById(pages: Page[]) {
   return pages.map((page) => page.id).sort()[0];
 }
 
-export function aiRootId(book: Notebook) {
+function legacyRootId(book: Notebook) {
   const pointed = livePage(book, book.settings.get(ROOT_KEY));
 
   return pointed?.id ?? firstById(slotPages(book, ROOT_SLOT)) ?? null;
 }
 
-function folderId(book: Notebook, root: string, role: AiRole) {
-  const pointed = livePage(book, book.settings.get(pointerKey(role)));
-
-  if (pointed?.parent === root) return pointed.id;
-
-  return firstById(slotPages(book, role).filter((p) => p.parent === root));
+export function aiRootId(book: Notebook) {
+  return (
+    livePage(book, fixedAiId(book.id, ROOT_SLOT))?.id ?? legacyRootId(book)
+  );
 }
 
 type PageLookup = { get: (id: string) => Page | undefined };
@@ -198,6 +207,10 @@ export function markdownForAi(entry: Entry, hidden: (id: unknown) => boolean) {
 
 const MAX_DEPTH = 100;
 
+function inAiTree(book: Notebook, id: string, root: string | null) {
+  return id === root || isFixedAiPage(book, id) || !!slotOf(book, id);
+}
+
 export function aiProtected(book: Notebook, id: unknown) {
   if (typeof id !== "string" || !id) return false;
   const root = aiRootId(book);
@@ -206,7 +219,7 @@ export function aiProtected(book: Notebook, id: unknown) {
   if (pageRole(book, page)) return true;
 
   for (let depth = 0; page && depth < MAX_DEPTH; depth++) {
-    if (page.id === root || slotOf(book, page.id)) return true;
+    if (inAiTree(book, page.id, root)) return true;
     page = page.parent ? book.pages.get(page.parent) : undefined;
   }
 
@@ -242,100 +255,127 @@ async function mergeInto(book: Notebook, from: string, into: string) {
   const patch = keptOut ? { parent: into, aiExcluded: true } : { parent: into };
 
   for (const child of movable) await book.change(child.id, patch);
-  book.settings.delete(TREE_PREFIX + from);
-  if (movable.length === children.length)
+  if (movable.length === children.length && !book.pages.get(from)?.archived)
     await book.change(from, { archived: Date.now() });
 }
 
-async function mergeSlot(book: Notebook, pages: Page[], slot: Slot) {
-  const kept = firstById(pages);
+function requireFixedId(book: Notebook, slot: FixedSlot) {
+  const id = fixedAiId(book.id, slot);
 
-  if (!kept) return null;
-  for (const page of pages)
-    if (page.id !== kept) await mergeInto(book, page.id, kept);
-  claim(book, kept, slot);
-
-  return kept;
-}
-
-export async function mergeAiTrees(book: Notebook) {
-  await book.pages.whole();
-  const root = await mergeSlot(book, slotPages(book, ROOT_SLOT), ROOT_SLOT);
-
-  if (!root) return;
-
-  for (const role of AI_ROLES) {
-    const folders = slotPages(book, role).filter((p) => p.parent === root);
-
-    await mergeSlot(book, folders, role);
-  }
-}
-
-async function ensureAiRoot(book: Notebook, t: T) {
-  const existing = aiRootId(book);
-
-  if (existing) {
-    claim(book, existing, ROOT_SLOT);
-
-    return existing;
-  }
-
-  const root = book.add(t("aiTree"), "page", null);
-
-  await book.change(root.id, { icon: "✨" });
-  claim(book, root.id, ROOT_SLOT);
-
-  return root.id;
-}
-
-function ensureFolder(book: Notebook, root: string, role: AiRole, t: T) {
-  const id =
-    folderId(book, root, role) ??
-    book.add(t(ROLE_LABELS[role]), "page", root).id;
-
-  claim(book, id, role);
+  if (!id) throw Error("AI pages unavailable");
 
   return id;
 }
 
-export async function ensureAiTree(book: Notebook, t: T) {
-  await mergeAiTrees(book);
-  const root = await ensureAiRoot(book, t);
-
+function fixedTree(book: Notebook) {
   return Object.fromEntries(
-    AI_ROLES.map((role) => [role, ensureFolder(book, root, role, t)]),
-  ) as Record<AiRole, string>;
+    TREE_SLOTS.map((slot) => [slot, requireFixedId(book, slot)]),
+  ) as AiTree;
+}
+
+async function placeFixedPage(
+  book: Notebook,
+  id: string,
+  parent: string | null,
+) {
+  const page = book.pages.get(id);
+
+  if (!page) return;
+  if (page.archived) await book.trashBranch(id, null);
+  if (page.parent !== parent && mayMove(book.pages, id, parent))
+    await book.change(id, { parent });
+}
+
+async function settleRoot(book: Notebook, t: T, root: string) {
+  if (book.pages.has(root)) return placeFixedPage(book, root, null);
+  book.add(t("aiTree"), "page", null, root);
+  await book.change(root, { icon: ROOT_ICON });
+}
+
+async function settleFolder(book: Notebook, t: T, tree: AiTree, role: AiRole) {
+  const id = tree[role];
+
+  if (book.pages.has(id)) return placeFixedPage(book, id, tree.root);
+  book.add(t(ROLE_LABELS[role]), "page", tree.root, id);
+}
+
+function legacySlotPages(book: Notebook, slot: Slot, tree: AiTree) {
+  const fixed = new Set<unknown>(Object.values(tree));
+  const known = (id: unknown) =>
+    typeof id === "string" && !fixed.has(id) ? book.pages.get(id) : undefined;
+
+  return slotIds(book, slot).flatMap((id) => {
+    const page = known(id);
+
+    return page?.kind === "page" ? [page] : [];
+  });
+}
+
+async function adoptLegacyLearnedPage(book: Notebook, tree: AiTree) {
+  const learned = requireFixedId(book, "learned");
+  const legacy = livePage(book, book.settings.get(MEMORY_PAGE_KEY));
+
+  if (!legacy || legacy.id === learned || book.pages.has(learned)) return;
+  if (aiExcluded(book, legacy.id)) return;
+  const source = await book.load(legacy.id);
+
+  restoreContent(book.add(legacy.title, "page", tree.memory, learned), source);
+  await book.trashBranch(legacy.id, Date.now());
+}
+
+async function adoptLegacyTrees(book: Notebook, tree: AiTree) {
+  await adoptLegacyLearnedPage(book, tree);
+
+  for (const role of AI_ROLES)
+    for (const legacy of legacySlotPages(book, role, tree))
+      await mergeInto(book, legacy.id, tree[role]);
+  for (const legacy of legacySlotPages(book, ROOT_SLOT, tree))
+    await mergeInto(book, legacy.id, tree.root);
+}
+
+function keepOlderVersionsInStep(book: Notebook, tree: AiTree) {
+  const learned = requireFixedId(book, "learned");
+
+  for (const slot of TREE_SLOTS) claim(book, tree[slot], slot);
+  if (book.pages.has(learned) && book.settings.get(MEMORY_PAGE_KEY) !== learned)
+    book.settings.set(MEMORY_PAGE_KEY, learned);
+}
+
+export async function ensureAiTree(book: Notebook, t: T) {
+  await book.pages.whole();
+  const tree = fixedTree(book);
+
+  await settleRoot(book, t, tree.root);
+  for (const role of AI_ROLES) await settleFolder(book, t, tree, role);
+  await adoptLegacyTrees(book, tree);
+  await placeFixedPage(book, requireFixedId(book, "learned"), tree.memory);
+  keepOlderVersionsInStep(book, tree);
+
+  return tree;
+}
+
+function anyAiTree(book: Notebook) {
+  const root = fixedAiId(book.id, ROOT_SLOT);
+
+  return (
+    (!!root && book.pages.has(root)) ||
+    TREE_SLOTS.some((slot) => slotPages(book, slot).length > 0)
+  );
+}
+
+export async function settleAiTree(book: Notebook, t: T) {
+  await book.pages.whole();
+  if (!anyAiTree(book)) return;
+  await ensureAiTree(book, t);
+  await book.flush();
 }
 
 export async function ensureRoleFolder(book: Notebook, role: AiRole, t: T) {
   return (await ensureAiTree(book, t))[role];
 }
 
-function homeText(t: T, folders: Record<AiRole, string>) {
-  const links = AI_ROLES.map(
-    (role) =>
-      "- [" +
-      t(ROLE_LABELS[role]) +
-      "](" +
-      pageLink(folders[role]) +
-      ") – " +
-      t(ROLE_HINTS[role]),
-  );
-
-  return [t("aiHomeIntro"), "", ...links].join("\n");
-}
-
 export async function prepareAiHome(book: Notebook, t: T) {
-  const folders = await ensureAiTree(book, t);
-  const root = aiRootId(book);
-
-  if (!root) throw Error("AI page unavailable");
-  const entry = await book.load(root);
-
-  if (!markdown(entry).trim()) {
-    writeMarkdown(entry, homeText(t, folders));
-    await book.change(root, {});
-  }
+  const { root } = await ensureAiTree(book, t);
 
   await book.flush();
 
@@ -350,6 +390,7 @@ export async function setAiRole(
   const page = book.pages.get(id);
 
   if (!page || !ROLE_KINDS.includes(page.kind)) throw Error("Invalid page");
+  if (isFixedAiPage(book, id)) throw Error("Fixed AI page");
   await book.change(id, { ai: role ?? "" });
 }
 
@@ -412,17 +453,21 @@ export function setMemoryAuto(book: Notebook, on: boolean) {
 }
 
 export async function memoryPage(book: Notebook, t: T) {
-  const known = book.pages.get(String(book.settings.get(MEMORY_PAGE_KEY)));
-  const usable = known && !known.archived && pageRole(book, known) === "memory";
+  const tree = await ensureAiTree(book, t);
+  const learned = requireFixedId(book, "learned");
 
-  if (usable && !aiExcluded(book, known.id)) return book.load(known.id);
-  if (aiExcluded(book, await ensureRoleFolder(book, "memory", t)))
+  if (aiExcluded(book, tree.memory))
     throw Error("The memory folder is excluded from AI");
-  const entry = await createRolePage(book, "memory", t, t("aiMemoryLearned"));
 
-  book.settings.set(MEMORY_PAGE_KEY, entry.id);
+  if (!book.pages.has(learned)) {
+    book.add(t("aiMemoryLearned"), "page", tree.memory, learned);
+    keepOlderVersionsInStep(book, tree);
+  }
 
-  return entry;
+  if (aiExcluded(book, learned))
+    throw Error("The memory page is excluded from AI");
+
+  return book.load(learned);
 }
 
 function legacyText(value: Record<string, unknown>) {

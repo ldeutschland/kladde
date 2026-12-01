@@ -22,6 +22,7 @@ import type { T } from "../locale/locale";
 import { Popover, listKeys } from "../ui/dialog";
 import { ROLE_LABELS, exclusionSource, pageRole } from "../ai/aiPages";
 import { useAiOn } from "../ai/aiSwitch";
+import { isFixedAiPage } from "../ai/fixedAiPages";
 import { since } from "./since";
 
 export interface PageMenuActions {
@@ -93,13 +94,14 @@ function AiItems({
   const role = pageRole(book, page);
   const exclusion = exclusionSource(book.pages, page.id);
   const inherited = !!exclusion && exclusion.id !== page.id;
+  const fixed = isFixedAiPage(book, page.id);
 
   if (!aiOn) return null;
 
   return (
     <>
       <hr />
-      {(page.kind === "page" || page.kind === "row") && (
+      {(page.kind === "page" || page.kind === "row") && !fixed && (
         <button onClick={chooseRole}>
           <Brain />
           <span className="grow">{t("aiUseAs")}</span>
@@ -194,7 +196,7 @@ function EditItems({
         <Pencil />
         {t("rename")}
       </button>
-      {page.kind !== "row" && (
+      {page.kind !== "row" && !isFixedAiPage(book, page.id) && (
         <button onClick={() => actions.move(page.id)}>
           <CornerUpRight />
           {t("moveTo")}
@@ -321,11 +323,15 @@ export function PageMenu({
           mobile={mobile}
           actions={actions}
         />
-        <hr />
-        <button className="danger" onClick={() => actions.trash(page)}>
-          <Trash2 />
-          {t("toTrash")}
-        </button>
+        {!isFixedAiPage(book, page.id) && (
+          <>
+            <hr />
+            <button className="danger" onClick={() => actions.trash(page)}>
+              <Trash2 />
+              {t("toTrash")}
+            </button>
+          </>
+        )}
         <footer>
           {t("editedAt")} {since(book.editedAt(page), lang, t)}
         </footer>
