@@ -813,11 +813,43 @@ export async function mock<T>(
         reason: "",
       };
       break;
+    case "snapshots":
+      result = simulatedSnapshotOverview(data);
+      break;
+    case "take_snapshot":
+      simulatedSnapshots.unshift({ time: Date.now(), kind: "manual" });
+      break;
+    case "restore_snapshot":
+    case "resume_storage":
+      break;
     default:
       throw new Error("Requires native application");
   }
 
   return result as T;
+}
+
+const SIMULATED_DAY_MS = 24 * 60 * 60 * 1000;
+const simulatedSnapshots = [1, 2, 5].map((days) => ({
+  time: Date.now() - days * SIMULATED_DAY_MS,
+  kind: "daily",
+}));
+
+function simulatedSnapshotOverview(data: Record<string, Stored>) {
+  const notes = Object.values(data);
+  const contents = {
+    notebooks: notes.filter((note) => note.kind === "workspace").length,
+    pages: notes.filter((note) => note.kind === "page").length,
+  };
+  const snapshots = simulatedSnapshots.map(({ time, kind }) => ({
+    id: `${time}-${kind}`,
+    time,
+    kind,
+    bytes: 3_400_000,
+    contents,
+  }));
+
+  return { snapshots, problem: null };
 }
 
 const SIMULATED_SPEECH = [

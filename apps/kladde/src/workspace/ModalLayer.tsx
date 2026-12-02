@@ -6,6 +6,7 @@ import { Panel } from "../ui/dialog";
 import type { NoteBlock } from "../capture/Recorder";
 import { SyncPanel } from "../sync/SyncPanel";
 import { SemanticSettings } from "../search/SemanticSettings";
+import { Snapshots } from "../files/SnapshotPanel";
 import {
   Capture,
   HistoryPanel,
@@ -176,6 +177,23 @@ function ToolModal({
         <SemanticSettings book={book} ask={ask} t={t} />
       </Panel>
     );
+  if (modal === "snapshots")
+    return (
+      <Panel
+        title={t("snapshots")}
+        t={t}
+        close={actions.close}
+        back={back}
+        className="transferpanel"
+      >
+        <Snapshots
+          t={t}
+          ask={ask}
+          lang={state.lang}
+          prepare={() => book.flush()}
+        />
+      </Panel>
+    );
   if (modal === "sync")
     return (
       <Panel title={t("sync")} t={t} close={actions.close} back={back}>
@@ -233,7 +251,8 @@ export function ModalLayer({
     modal === "support" ||
     modal === "sync" ||
     modal === "semantic" ||
-    modal === "transfer"
+    modal === "transfer" ||
+    modal === "snapshots"
   )
     return <ToolModal key={modal} state={state} actions={actions} />;
   if (modal === "search")

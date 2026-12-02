@@ -6,6 +6,7 @@ import { deviceLanguage, translator, type T } from "./locale/locale";
 import { Panel } from "./ui/dialog";
 import { ContextMenuHost } from "./ui/ContextMenu";
 import { Workspace } from "./workspace/Workspace";
+import { SnapshotsPanel, useHasSnapshots } from "./files/SnapshotPanel";
 import appIcon from "../icon.svg";
 
 async function startingBook(list: [string, string][]) {
@@ -27,11 +28,15 @@ function StartScreen({
   ready,
   t,
   start,
+  recover,
 }: {
   ready: boolean;
   t: T;
   start: (sync: boolean) => void;
+  recover: () => void;
 }) {
+  const recoverable = useHasSnapshots();
+
   if (!ready) return <Loading label={t("loading")} />;
 
   return (
@@ -45,6 +50,9 @@ function StartScreen({
             {t("local")}
           </button>
           <button onClick={() => start(true)}>{t("connect")}</button>
+          {recoverable && (
+            <button onClick={recover}>{t("snapshotRecover")}</button>
+          )}
         </div>
       </div>
     </main>
@@ -124,7 +132,7 @@ function useAppSession() {
 
 type Session = ReturnType<typeof useAppSession>;
 
-function FailedWorkspace({ t }: { t: T }) {
+function FailedWorkspace({ t, recover }: { t: T; recover: () => void }) {
   return (
     <main className="welcome">
       <div className="emptystate">
@@ -132,6 +140,7 @@ function FailedWorkspace({ t }: { t: T }) {
         <button className="primary" onClick={() => location.reload()}>
           {t("retry")}
         </button>
+        <button onClick={recover}>{t("snapshotRecover")}</button>
       </div>
     </main>
   );
@@ -141,13 +150,18 @@ function OpenWorkspace({
   book,
   session,
   t,
+  recover,
 }: {
   book: Notebook;
   session: Session;
   t: T;
+  recover: () => void;
 }) {
   return (
-    <ErrorBoundary key={book.id} fallback={<FailedWorkspace t={t} />}>
+    <ErrorBoundary
+      key={book.id}
+      fallback={<FailedWorkspace t={t} recover={recover} />}
+    >
       <Suspense fallback={<Loading label={t("loading")} />}>
         <Workspace
           key={book.id}
@@ -163,11 +177,29 @@ function OpenWorkspace({
   );
 }
 
-function ErrorPanel({ session, t }: { session: Session; t: T }) {
+function ErrorPanel({
+  session,
+  t,
+  recover,
+}: {
+  session: Session;
+  t: T;
+  recover: () => void;
+}) {
   return (
     <Panel t={t} title={t("err")} close={() => session.setError("")}>
       <p role="alert">{session.error}</p>
       <footer>
+        {!session.book && (
+          <button
+            onClick={() => {
+              session.setError("");
+              recover();
+            }}
+          >
+            {t("snapshotRecover")}
+          </button>
+        )}
         <button
           className="primary"
           onClick={() => {
@@ -184,22 +216,31 @@ function ErrorPanel({ session, t }: { session: Session; t: T }) {
 
 export function App() {
   const session = useAppSession();
+  const [recovering, setRecovering] = useState(false);
   const { book } = session;
-  const t = translator(deviceLanguage());
+  const lang = deviceLanguage();
+  const t = translator(lang);
+  const recover = () => setRecovering(true);
 
   return (
     <>
       {book ? (
-        <OpenWorkspace book={book} session={session} t={t} />
+        <OpenWorkspace book={book} session={session} t={t} recover={recover} />
       ) : (
         <StartScreen
           ready={session.ready}
           t={t}
           start={(sync) => void session.start(sync, t("firstBook"))}
+          recover={recover}
         />
       )}
       {!book && <ContextMenuHost t={t} />}
-      {session.error && <ErrorPanel session={session} t={t} />}
+      {session.error && (
+        <ErrorPanel session={session} t={t} recover={recover} />
+      )}
+      {recovering && (
+        <SnapshotsPanel t={t} lang={lang} close={() => setRecovering(false)} />
+      )}
     </>
   );
 }

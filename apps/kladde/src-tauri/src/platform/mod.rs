@@ -3,6 +3,7 @@ pub mod continued_processing;
 pub mod haptic;
 pub mod ios_navigation_bars;
 pub mod keychain;
+pub mod storage;
 
 #[cfg(target_os = "macos")]
 pub mod navigation_gestures;

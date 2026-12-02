@@ -4,6 +4,7 @@ import {
   BookCopy,
   ChevronRight,
   Cloud,
+  DatabaseBackup,
   LifeBuoy,
   Monitor,
   Moon,
@@ -36,6 +37,7 @@ export interface SettingsActions {
   ai: () => void;
   semantic: () => void;
   transfer: () => void;
+  snapshots: () => void;
   clipper: () => void;
   privacy: () => void;
   licenses: () => void;
@@ -127,6 +129,11 @@ function WorkspaceSettings({
         <button onClick={actions.transfer}>
           <ArrowLeftRight />
           {t("transfer")}
+          <ChevronRight className="trail" />
+        </button>
+        <button onClick={actions.snapshots}>
+          <DatabaseBackup />
+          {t("snapshots")}
           <ChevronRight className="trail" />
         </button>
         <Suspense fallback={null}>

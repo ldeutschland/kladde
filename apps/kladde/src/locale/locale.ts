@@ -178,6 +178,83 @@ const copy = {
     "Wähle eine .kladde-Datei aus einem Kladde-Backup.",
     "Choose a .kladde file from a Kladde backup.",
   ],
+  snapshots: ["Automatische Sicherungen", "Automatic snapshots"],
+  snapshotsInfo: [
+    "Kladde sichert alle Notizbücher auf diesem Gerät einmal am Tag. Behalten werden alle Sicherungen des letzten Tages, eine pro Tag der letzten Woche und eine pro Woche der letzten fünf Wochen. Ein wiederhergestellter Stand setzt sich auch über den Sync auf deinen anderen Geräten durch.",
+    "Kladde backs up every notebook on this device once a day. It keeps every snapshot from the last day, one per day for the last week and one per week for the last five weeks. A restored state also wins through sync on your other devices.",
+  ],
+  snapshotTake: ["Jetzt sichern", "Back up now"],
+  snapshotTakeHint: [
+    "Sichert sofort alle Notizbücher auf diesem Gerät",
+    "Backs up every notebook on this device right away",
+  ],
+  snapshotList: ["Sicherungen auf diesem Gerät", "Snapshots on this device"],
+  snapshotNone: [
+    "Noch keine Sicherung. Die erste entsteht kurz nach dem Start.",
+    "No snapshot yet. The first one is made shortly after launch.",
+  ],
+  snapshotDaily: ["Automatisch", "Automatic"],
+  snapshotManual: ["Manuell", "Manual"],
+  snapshotBeforeRestore: ["Vor Wiederherstellung", "Before a restore"],
+  snapshotNotebook: ["{n} Notizbuch", "{n} notebook"],
+  snapshotNotebooks: ["{n} Notizbücher", "{n} notebooks"],
+  snapshotPage: ["{n} Seite", "{n} page"],
+  snapshotPages: ["{n} Seiten", "{n} pages"],
+  snapshotUnreadable: ["Nicht lesbar", "Unreadable"],
+  snapshotRestoreAsk: [
+    "Stand vom {date} wiederherstellen?",
+    "Restore the state from {date}?",
+  ],
+  snapshotRestoreDetail: [
+    "Alle Notizbücher auf diesem Gerät gehen auf diesen Stand zurück, auch auf deinen synchronisierten Geräten. Der aktuelle Stand bleibt vorher als Sicherung erhalten, spätere Änderungen findest du im Versionsverlauf. Danach öffnet Kladde neu.",
+    "Every notebook on this device goes back to this state, on your synced devices too. The current state is kept as a snapshot first, and later changes stay in the version history. Kladde then reopens.",
+  ],
+  snapshotRecover: ["Aus Sicherung wiederherstellen", "Restore from snapshot"],
+  snapshotWorking: ["Einen Moment …", "One moment …"],
+  snapshotReopening: [
+    "Kladde öffnet den wiederhergestellten Stand …",
+    "Kladde is opening the restored state …",
+  ],
+  snapshotLastFailed: [
+    "Die letzte Sicherung ist fehlgeschlagen: {problem}",
+    "The last snapshot failed: {problem}",
+  ],
+  snapshotsUnavailable: [
+    "Sicherungen sind gerade nicht verfügbar.",
+    "Snapshots are unavailable right now.",
+  ],
+  snapshotUnknown: [
+    "Diese Sicherung gibt es nicht mehr.",
+    "This snapshot no longer exists.",
+  ],
+  snapshotBusy: [
+    "Kladde speichert gerade. Versuche es gleich noch einmal.",
+    "Kladde is saving right now. Try again in a moment.",
+  ],
+  snapshotNoRoom: [
+    "Nicht genug freier Speicher für eine Sicherung.",
+    "Not enough free storage for a snapshot.",
+  ],
+  snapshotCopyFailed: [
+    "Die Sicherung konnte nicht geschrieben werden.",
+    "The snapshot could not be written.",
+  ],
+  snapshotLiveDamaged: [
+    "Die aktuelle Datenbank ist beschädigt und wurde nicht gesichert. Stelle eine frühere Sicherung wieder her.",
+    "The current database is damaged and was not backed up. Restore an earlier snapshot.",
+  ],
+  snapshotDamaged: [
+    "Diese Sicherung ist beschädigt. Wähle eine frühere.",
+    "This snapshot is damaged. Choose an earlier one.",
+  ],
+  snapshotEmpty: [
+    "Es gibt noch kein Notizbuch zum Sichern.",
+    "There is no notebook to back up yet.",
+  ],
+  snapshotSwapFailed: [
+    "Die Datenbank konnte nicht ersetzt werden.",
+    "The database could not be replaced.",
+  ],
   notionZipHint: [
     "Export im Format „Markdown & CSV“ mit Unterseiten",
     "Export in the “Markdown & CSV” format with subpages",

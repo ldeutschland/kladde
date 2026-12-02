@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-const SCHEMA_VERSION: i64 = 7;
+pub(crate) const SCHEMA_VERSION: i64 = 7;
 const FULL_AUTO_VACUUM: i64 = 1;
 const MAX_REBUILT_BYTES: i64 = 256 * 1024 * 1024;
 const USED_BYTES: &str = "SELECT (c.page_count-f.freelist_count)*s.page_size FROM pragma_page_count() c,pragma_freelist_count() f,pragma_page_size() s";
@@ -27,18 +27,24 @@ fn release_free_pages(db: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+pub(crate) fn unlock(conn: &Connection, key: &[u8; 32]) -> Result<(), Error> {
+    let raw = Zeroizing::new(format!("PRAGMA key=\"x'{}'\"", hex::encode(key)));
+
+    conn.execute_batch(&raw)?;
+    let cipher: String = conn.query_row("PRAGMA cipher_version", [], |r| r.get(0))?;
+
+    if cipher.is_empty() {
+        return Err(Error::Invalid);
+    }
+
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, Error> {
         let conn = Connection::open(path)?;
-        let raw = Zeroizing::new(format!("PRAGMA key=\"x'{}'\"", hex::encode(key)));
 
-        conn.execute_batch(&raw)?;
-        let cipher: String = conn.query_row("PRAGMA cipher_version", [], |r| r.get(0))?;
-
-        if cipher.is_empty() {
-            return Err(Error::Invalid);
-        }
-
+        unlock(&conn, key)?;
         conn.execute_batch("PRAGMA cipher_memory_security=ON; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON; PRAGMA trusted_schema=OFF;")?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
 

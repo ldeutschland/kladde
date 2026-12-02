@@ -12,7 +12,6 @@ mod notebook;
 mod platform;
 mod sync;
 use notebook::vault::Vault;
-use std::sync::Mutex;
 
 pub fn start() {
     #[cfg(feature = "browser-extension")]
@@ -57,10 +56,11 @@ fn with_shared_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<taur
         .manage(attachments::uploads::Uploads::default())
         .manage(capture::audio_notes::Recorder::default())
         .manage(notebook::backup::Restores::default())
+        .manage(notebook::snapshots::Snapshots::default())
         .manage(ai::Runs::default())
         .manage(local_ai::LocalRuns::default())
         .manage(local_ai::Downloads::default())
-        .manage(Vault(Mutex::new(None)))
+        .manage(Vault::default())
 }
 
 fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -80,6 +80,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(target_os = "ios")]
     attachments::downloads_folder::discard_shared(app.handle());
     sync::live_watch::start(app.handle().clone());
+    notebook::snapshots::start(app.handle().clone());
 
     Ok(())
 }
@@ -186,7 +187,11 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::backup::import_backup,
         notebook::backup::import_backup_start,
         notebook::backup::import_backup_part,
-        notebook::backup::import_backup_abort
+        notebook::backup::import_backup_abort,
+        notebook::snapshots::snapshots,
+        notebook::snapshots::take_snapshot,
+        notebook::snapshots::restore_snapshot,
+        notebook::snapshots::resume_storage
     ]
 }
 

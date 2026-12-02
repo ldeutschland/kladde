@@ -1,4 +1,8 @@
-use crate::platform::{app_lifecycle::Hold, continued_processing::ContinuedProcessing};
+use crate::platform::{
+    app_lifecycle::Hold,
+    continued_processing::ContinuedProcessing,
+    storage::{available_space, exclude_from_backup},
+};
 
 use futures_util::StreamExt;
 use reqwest::{Client, Response, StatusCode, header::RANGE, redirect};
@@ -7,7 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    ffi::{CString, c_char, c_int, c_void},
+    ffi::{c_char, c_int, c_void},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -115,13 +119,6 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-#[cfg(any(target_os = "ios", target_os = "macos"))]
-unsafe extern "C" {
-    fn kladde_exclude_from_backup(path: *const c_char) -> bool;
-
-    fn kladde_available_space(path: *const c_char) -> i64;
-}
-
 pub fn device_memory() -> u64 {
     let mut memory: u64 = 0;
     let mut length = std::mem::size_of::<u64>();
@@ -140,32 +137,6 @@ pub fn device_memory() -> u64 {
 
 pub fn fits_device(model: &LocalModel) -> bool {
     device_memory() >= model.memory
-}
-
-fn c_path(path: &Path) -> Option<CString> {
-    CString::new(path.to_str()?).ok()
-}
-
-fn exclude_from_backup(path: &Path) {
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    if let Some(text) = c_path(path) {
-        unsafe { kladde_exclude_from_backup(text.as_ptr()) };
-    }
-
-    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
-    let _ = path;
-}
-
-#[cfg(any(target_os = "ios", target_os = "macos"))]
-fn available_space(path: &Path) -> Option<u64> {
-    let text = c_path(path)?;
-
-    u64::try_from(unsafe { kladde_available_space(text.as_ptr()) }).ok()
-}
-
-#[cfg(not(any(target_os = "ios", target_os = "macos")))]
-fn available_space(_: &Path) -> Option<u64> {
-    None
 }
 
 fn has_room(model: &LocalModel, received: u64, available: Option<u64>) -> bool {

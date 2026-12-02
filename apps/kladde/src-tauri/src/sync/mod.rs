@@ -25,6 +25,10 @@ pub struct SyncState {
 }
 
 impl SyncState {
+    pub async fn hold(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+
     fn stuck_in(&self, space: Uuid) -> BTreeSet<Uuid> {
         let known = self.stuck.lock().ok();
 

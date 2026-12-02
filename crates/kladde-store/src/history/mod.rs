@@ -20,7 +20,9 @@ const LARGE_CHANGE: &str = "change";
 
 const REMOTE: &str = "remote";
 
-const REQUESTED_CAUSES: [&str; 3] = ["ai", "restore", "file"];
+const BEFORE_RESTORE: &str = "restore";
+
+const REQUESTED_CAUSES: [&str; 3] = ["ai", BEFORE_RESTORE, "file"];
 
 const ADDED_COLUMNS: [&str; 3] = ["label", "cause", "origin"];
 
@@ -108,6 +110,14 @@ fn insert(
     db.execute(KEEP, params![id, note.rev, time, record, label, cause])?;
 
     Ok(())
+}
+
+pub(crate) fn keep_before_restore(db: &Connection, note: &Note) -> Result<(), Error> {
+    if note.kind == automatic_versions::UNVERSIONED_KIND {
+        return Ok(());
+    }
+
+    insert(db, note, now(), None, Some(BEFORE_RESTORE))
 }
 
 impl Store {

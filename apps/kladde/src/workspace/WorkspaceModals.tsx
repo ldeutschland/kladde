@@ -112,6 +112,7 @@ function settingsActionsFor(
     ai: workspace.setupAi,
     semantic: show("semantic"),
     transfer: show("transfer"),
+    snapshots: show("snapshots"),
     clipper: show("clipper"),
     privacy: show("privacy"),
     licenses: show("licenses"),

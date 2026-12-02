@@ -285,6 +285,10 @@ fn build_tauri() {
         "import_backup_start",
         "import_backup_part",
         "import_backup_abort",
+        "snapshots",
+        "take_snapshot",
+        "restore_snapshot",
+        "resume_storage",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
 

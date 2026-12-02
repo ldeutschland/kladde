@@ -27,7 +27,7 @@ pub(super) async fn exchange_if_needed(
     report: &mut Report,
 ) -> Result<(), Error> {
     if needed_step(local, link.access, id, remote_seq, outbox)? == NeededStep::Nothing {
-        return Ok(());
+        return settle_current(local, &[id]);
     }
 
     exchange_doc(local, link, id, report).await
@@ -147,16 +147,34 @@ pub(super) async fn receive_pull(
     }
 
     if cursor.seq == start.seq {
-        return received;
+        return settle_restored(local, keys, received);
     }
 
     damaged |= !keep_pulled(local, keys, incoming, cursor, start, report)?;
 
     if damaged {
         report_damaged(report, keys.id);
+
+        return received;
+    }
+
+    settle_restored(local, keys, received)
+}
+
+fn settle_restored(
+    local: &impl Local,
+    keys: &DocKeys,
+    received: Result<(), Error>,
+) -> Result<(), Error> {
+    if received.is_ok() {
+        settle_current(local, &[keys.id])?;
     }
 
     received
+}
+
+pub(super) fn settle_current(local: &impl Local, ids: &[Uuid]) -> Result<(), Error> {
+    local.with(|store| store.settle_restored(ids))
 }
 
 fn keep_pulled(

@@ -106,6 +106,10 @@
     "allow-import-backup-start",
     "allow-import-backup-part",
     "allow-import-backup-abort",
+    "allow-snapshots",
+    "allow-take-snapshot",
+    "allow-restore-snapshot",
+    "allow-resume-storage",
     "allow-load-manifest",
     "allow-load-state"
   ]

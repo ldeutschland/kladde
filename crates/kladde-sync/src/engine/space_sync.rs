@@ -45,7 +45,7 @@ pub async fn sync_latest(
     ensure_chains(local, client, access).await?;
     let after = known_mark(local, access)?;
 
-    if after > 0 && !has_untracked_docs(local, access)? {
+    if after > 0 && !has_untracked_docs(local, access)? && !has_restored(local, access)? {
         let state = remote_changes(client, access, after, &relay).await?;
 
         if state.mark.is_some_and(|mark| mark >= after) {
@@ -80,6 +80,10 @@ async fn sync_recent(
     };
 
     finish_round(local, client, access, synced, report).await;
+}
+
+fn has_restored(local: &impl Local, access: &Access) -> Result<bool, Error> {
+    local.with(|store| store.has_restored(access.space))
 }
 
 #[derive(Default)]

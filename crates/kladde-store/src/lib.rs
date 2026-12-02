@@ -14,8 +14,11 @@ mod parts;
 mod passages;
 mod private_state;
 mod readable;
+mod restored_notes;
+mod revert;
 mod search;
 mod shared_versions;
+mod snapshot_check;
 mod space_deletion;
 
 pub use archive::Archive;
@@ -28,6 +31,7 @@ pub use parts::MAX_FILE_PARTS;
 pub use passages::{EmbeddedPassage, PassageProgress, PassageSource, PassageVector};
 pub use search::{Attachment, AttachmentJob, ExtractedText, Passage, SearchHit};
 pub use shared_versions::{SharedVersion, Shares};
+pub use snapshot_check::{SnapshotContents, snapshot_contents, verify_snapshot};
 
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing {
