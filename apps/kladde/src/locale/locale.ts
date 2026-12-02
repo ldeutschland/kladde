@@ -389,8 +389,8 @@ const copy = {
   askAiShort: ["KI fragen", "Ask AI"],
   aiHello: ["Wie kann ich helfen?", "How can I help?"],
   aiIntro: [
-    "Die KI liest, sucht, schreibt und ordnet in diesem Notizbuch. Sie ist ausgeschaltet, bis du sie einschaltest. Geteilte Inhalte gehen im Klartext an OpenRouter und den gewählten Anbieter.",
-    "The AI reads, searches, writes and organises in this notebook. It stays off until you turn it on. Shared content is sent in plaintext to OpenRouter and the chosen provider.",
+    "Die KI liest, sucht, schreibt und ordnet in diesem Notizbuch. Sie ist ausgeschaltet, bis du sie einschaltest. Geteilte Inhalte gehen im Klartext an den KI-Anbieter, den du wählst.",
+    "The AI reads, searches, writes and organises in this notebook. It stays off until you turn it on. Shared content is sent in plaintext to the AI provider you choose.",
   ],
   aiEnable: ["KI aktivieren", "Turn on AI"],
   aiIntroLocal: [
@@ -401,12 +401,15 @@ const copy = {
     "Die KI läuft mit Gemma 4 auf diesem Gerät. Das Modell lädst du einmalig von Hugging Face herunter. Hugging Face sieht dabei deine IP-Adresse, aber keine Inhalte. Was du der KI gibst und welche Seiten sie liest, bleibt auf dem Gerät. Von der KI ausgeschlossene Seiten bleiben ausgeschlossen. Du kannst die KI jederzeit wieder ausschalten.",
     "The AI runs on this device with Gemma 4. You download the model once from Hugging Face, which sees your IP address but no content. What you give the AI and the pages it reads stay on the device. Pages excluded from AI stay excluded. You can turn AI off again at any time.",
   ],
-  aiCloudSwitch: ["Zu OpenRouter wechseln?", "Switch to OpenRouter?"],
+  aiCloudSwitch: ["Anbieter wechseln?", "Switch provider?"],
   aiWhere: ["Wo die KI läuft", "Where the AI runs"],
   aiLanguage: ["Sprache der KI", "AI language"],
   aiLanguageApp: ["Wie die App", "Same as the app"],
   localModel: ["Auf diesem Gerät (Gemma 4)", "On this device (Gemma 4)"],
   cloudModel: ["OpenRouter (Cloud)", "OpenRouter (cloud)"],
+  anthropicModel: ["Anthropic (Cloud)", "Anthropic (cloud)"],
+  openaiModel: ["OpenAI (Cloud)", "OpenAI (cloud)"],
+  compatibleModel: ["OpenAI-kompatibler Server", "OpenAI-compatible server"],
   localHint: [
     "Läuft mit Gemma 4 direkt auf diesem Gerät. Nichts verlässt das Gerät, und du brauchst keinen Schlüssel. E2B ist schneller, E4B gründlicher. Lade das Modell am besten im WLAN.",
     "Runs on this device with Gemma 4. Nothing leaves the device and you need no key. E2B is faster, E4B more thorough. Best downloaded over Wi-Fi.",
@@ -424,8 +427,8 @@ const copy = {
     "Turn on for this notebook",
   ],
   semanticHint: [
-    "Findet Seiten und Dateien nach ihrer Bedeutung, auch ohne die genauen Wörter. Das gilt für die Suche und für die KI, egal ob sie auf diesem Gerät oder über OpenRouter läuft. Suchmodell (0,2 GB) und Index bleiben verschlüsselt auf diesem Gerät. Ausschalten löscht den Index dieses Notizbuchs.",
-    "Finds pages and files by meaning, even without the exact words. This works in search and for the AI, whether it runs on this device or through OpenRouter. The search model (0.2 GB) and the index stay encrypted on this device. Turning it off deletes this notebook's index.",
+    "Findet Seiten und Dateien nach ihrer Bedeutung, auch ohne die genauen Wörter. Das gilt für die Suche und für die KI, egal ob sie auf diesem Gerät oder bei einem Anbieter läuft. Suchmodell (0,2 GB) und Index bleiben verschlüsselt auf diesem Gerät. Ausschalten löscht den Index dieses Notizbuchs.",
+    "Finds pages and files by meaning, even without the exact words. This works in search and for the AI, whether it runs on this device or with a provider. The search model (0.2 GB) and the index stay encrypted on this device. Turning it off deletes this notebook's index.",
   ],
   semanticUnsupported: [
     "Auf diesem Gerät nicht verfügbar",
@@ -535,8 +538,8 @@ const copy = {
     "The downloaded file was damaged and has been discarded. Please download it again.",
   ],
   aiSetup: [
-    "Hinterlege einen OpenRouter-Schlüssel und wähle ein Modell.",
-    "Add an OpenRouter key and choose a model.",
+    "Richte einen Anbieter ein und wähle ein Modell.",
+    "Set up a provider and choose a model.",
   ],
   setUp: ["Einrichten", "Set up"],
   thinking: ["Denkt nach …", "Thinking…"],
@@ -931,6 +934,32 @@ const copy = {
   ],
   enabled: ["KI aktiviert", "AI enabled"],
   apiKey: ["OpenRouter-Schlüssel", "OpenRouter key"],
+  anthropicKey: ["Anthropic-Schlüssel", "Anthropic key"],
+  openaiKey: ["OpenAI-Schlüssel", "OpenAI key"],
+  serverAddress: ["Serveradresse", "Server address"],
+  serverKey: ["API-Schlüssel (optional)", "API key (optional)"],
+  serverHint: [
+    "Die Basisadresse der API, etwa https://api.mistral.ai/v1 oder http://localhost:11434/v1 für Ollama. Ohne https geht nur ein Server auf diesem Gerät. Adresse und Schlüssel werden zusammen gespeichert, gib den Schlüssel bei jeder Änderung neu ein.",
+    "The API's base address, such as https://api.mistral.ai/v1 or http://localhost:11434/v1 for Ollama. Without https only a server on this device works. Address and key are saved together, so enter the key again whenever you change them.",
+  ],
+  serverSaved: [
+    "Server im Schlüsselbund gespeichert.",
+    "Server saved in the keychain.",
+  ],
+  providerCostHint: [
+    "Kladde kennt die Preise dieses Anbieters nicht. Es zeigt keine Kosten an und kann kein Kostenlimit durchsetzen. Lege ein Ausgabenlimit in deinem Konto beim Anbieter fest.",
+    "Kladde doesn't know this provider's prices, so it shows no costs and can't enforce a budget. Set a spending limit in your account with the provider.",
+  ],
+  aiDirectPrivacyDetail: [
+    "Für deine Anfragen sendet Kladde Inhalte dieses Notizbuchs im Klartext an {provider}: was du der KI gibst, Seiten, die der Assistent für eine Anfrage liest, sowie deine KI-Anweisungen und Erinnerungen. Von der KI ausgeschlossene Seiten werden nie gesendet. Ob und wie lange die Inhalte dort gespeichert werden, bestimmt der Anbieter. Du kannst die KI jederzeit wieder ausschalten.",
+    "For your requests, Kladde sends content from this notebook in plaintext to {provider}: what you give the AI, pages the assistant reads for a request, and your AI instructions and memories. Pages excluded from AI are never sent. Whether and how long the content is retained there is up to the provider. You can turn AI off again at any time.",
+  ],
+  anthropicName: ["Anthropic (USA)", "Anthropic (USA)"],
+  openaiName: ["OpenAI (USA)", "OpenAI (USA)"],
+  serverName: [
+    "den Server, dessen Adresse du einträgst",
+    "the server whose address you enter",
+  ],
   model: ["Modell", "Model"],
   models: ["Modelle laden", "Load models"],
   mode: ["Berechtigung", "Permission"],
@@ -1149,13 +1178,21 @@ const copy = {
   ],
   webSearch: ["Websuche", "Web search"],
   webSearchHint: [
-    "Websuche über OpenRouter ein- oder ausschalten. Suchbegriffe gehen an den Suchanbieter. Es können zusätzliche Kosten anfallen.",
-    "Toggle OpenRouter web search. Queries go to the search provider. Additional charges may apply.",
+    "Websuche ein- oder ausschalten. Suchbegriffe gehen an den KI-Anbieter und seinen Suchdienst. Es können zusätzliche Kosten anfallen.",
+    "Toggle web search. Queries go to the AI provider and its search service. Additional charges may apply.",
   ],
   webSources: ["Webquellen", "Web sources"],
   webSearchNotice: [
     "Suchbegriffe gehen über OpenRouter an Exa. Jede Suche kostet zusätzlich.",
     "Queries go to Exa through OpenRouter. Each search costs extra.",
+  ],
+  webSearchNoticeAnthropic: [
+    "Anthropic sucht selbst im Netz. Jede Suche kostet zusätzlich. Ein Admin kann die Websuche in der Claude Console abschalten.",
+    "Anthropic searches the web itself. Each search costs extra. An admin can turn web search off in the Claude Console.",
+  ],
+  webSearchNoticeOpenai: [
+    "OpenAI sucht selbst im Netz. Jede Suche kostet zusätzlich.",
+    "OpenAI searches the web itself. Each search costs extra.",
   ],
   stepFiles: ["Anhänge aufgelistet", "Listed attachments"],
   stepFileRead: ["Anhang gelesen", "Read attachment"],

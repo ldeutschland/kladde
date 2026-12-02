@@ -49,12 +49,12 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 ### AI (optional, off by default)
 
 - **On-device AI** with Gemma 4 on the Mac and the iPhone. You download the model once (E2B or E4B); after that nothing leaves the device
-- **Cloud AI** through OpenRouter with your own key and any model it offers, optionally with web search
+- **Cloud AI** with your own key through OpenRouter (any model it offers), Anthropic, OpenAI or any OpenAI-compatible server such as Ollama, optionally with web search on OpenRouter, Anthropic and OpenAI
 - **Assistant** that searches, reads, writes and organizes pages and databases, with citations from your notebook. On the device it only creates drafts that you review before applying them
 - **Inline AI** on selected text in the editor
 - Pages can be **excluded from AI**, and changes made by the AI are saved as a version first, so you can undo them
 
-With OpenRouter, the content the AI works with is sent in plaintext to OpenRouter and the model's provider. With the on-device models it stays on the device.
+With a cloud provider, the content the AI works with is sent in plaintext to that provider, and with OpenRouter also to the model's provider. With the on-device models it stays on the device.
 
 ### Sync
 

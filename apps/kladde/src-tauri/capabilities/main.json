@@ -50,6 +50,8 @@
     "allow-ai-policy",
     "allow-ai-settings",
     "allow-ai-key",
+    "allow-ai-server",
+    "allow-ai-server-address",
     "allow-ai-models",
     "allow-ai-start",
     "allow-ai-stop",

@@ -2,7 +2,15 @@ import { ArrowUpRight } from "lucide-react";
 import { Select } from "../ui/Select";
 import { SwitchItem } from "../ui/SwitchItem";
 import { memoryAuto, setMemoryAuto } from "../ai/aiPages";
-import { onDevice, providerOf, type Policy } from "../ai/assistant";
+import {
+  isProvider,
+  onDevice,
+  providerOf,
+  PROVIDERS,
+  viaOpenrouter,
+  type Policy,
+  type Provider,
+} from "../ai/assistant";
 import { localOffered, type LocalStatus } from "../ai/localModel";
 import type { Notebook } from "../notebook/notebook";
 import type { Ask } from "../ui/dialog";
@@ -11,6 +19,7 @@ import {
   LANGUAGE_CHOICES,
   setAiLanguage,
   type T,
+  type Word,
 } from "../locale/locale";
 import { LocalModels } from "./LocalModels";
 import { effectiveMode, modeChoices } from "./modes";
@@ -18,6 +27,22 @@ import { useAiSettings } from "./useAiSettings";
 
 const BUDGET_MAX = 50;
 const STEPS_MAX = 100;
+const ADDRESS_MAX = 512;
+const ADDRESS_EXAMPLE = "http://localhost:11434/v1";
+
+const PROVIDER_LABELS: Record<Provider, Word> = {
+  local: "localModel",
+  openrouter: "cloudModel",
+  anthropic: "anthropicModel",
+  openai: "openaiModel",
+  compatible: "compatibleModel",
+};
+
+const KEY_LABELS: Partial<Record<Provider, Word>> = {
+  openrouter: "apiKey",
+  anthropic: "anthropicKey",
+  openai: "openaiKey",
+};
 
 type Settings = ReturnType<typeof useAiSettings>;
 
@@ -35,21 +60,58 @@ function validSteps(steps: number) {
   return Number.isInteger(steps) && steps >= 1 && steps <= STEPS_MAX;
 }
 
-function KeyForm({ settings, t }: Omit<SectionProps, "policy">) {
+function KeyField({
+  settings,
+  label,
+  t,
+}: {
+  settings: Settings;
+  label: string;
+  t: T;
+}) {
+  return (
+    <label>
+      {label}
+      <span className="aifield">
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          ref={settings.keyField}
+        />
+        <button>{t("save")}</button>
+      </span>
+    </label>
+  );
+}
+
+function KeyForm({ settings, policy, t }: SectionProps) {
+  const label = t(KEY_LABELS[providerOf(policy)] ?? "apiKey");
+
   return (
     <form onSubmit={(event) => void settings.saveKey(event)}>
+      <KeyField settings={settings} label={label} t={t} />
+    </form>
+  );
+}
+
+function ServerForm({ settings, t }: Omit<SectionProps, "policy">) {
+  return (
+    <form onSubmit={(event) => void settings.saveServer(event)}>
       <label>
-        {t("apiKey")}
-        <span className="aifield">
-          <input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            ref={settings.keyField}
-          />
-          <button>{t("save")}</button>
-        </span>
+        {t("serverAddress")}
+        <input
+          type="url"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={ADDRESS_MAX}
+          placeholder={ADDRESS_EXAMPLE}
+          value={settings.address}
+          onChange={(event) => settings.setAddress(event.target.value)}
+        />
       </label>
+      <KeyField settings={settings} label={t("serverKey")} t={t} />
+      <p className="settinghint">{t("serverHint")}</p>
     </form>
   );
 }
@@ -81,47 +143,58 @@ function ModelField({ settings, policy, t }: SectionProps) {
   );
 }
 
-function LimitFields({ settings, policy, t }: SectionProps) {
+function BudgetField({ settings, policy, t }: SectionProps) {
   return (
-    <>
-      <label>
-        {t("limit")}
-        <input
-          type="number"
-          min="0.01"
-          max={String(BUDGET_MAX)}
-          step="0.01"
-          defaultValue={policy.budget}
-          onBlur={(event) => {
-            const budget = Number(event.target.value);
+    <label>
+      {t("limit")}
+      <input
+        type="number"
+        min="0.01"
+        max={String(BUDGET_MAX)}
+        step="0.01"
+        defaultValue={policy.budget}
+        onBlur={(event) => {
+          const budget = Number(event.target.value);
 
-            if (validBudget(budget)) void settings.change({ budget });
-          }}
-        />
-      </label>
-      <label>
-        {t("stepLimit")}
-        <input
-          type="number"
-          min="1"
-          max={String(STEPS_MAX)}
-          defaultValue={policy.steps}
-          onBlur={(event) => {
-            const steps = Number(event.target.value);
-
-            if (validSteps(steps)) void settings.change({ steps });
-          }}
-        />
-      </label>
-    </>
+          if (validBudget(budget)) void settings.change({ budget });
+        }}
+      />
+    </label>
   );
 }
 
-function ProviderField({ settings, policy, t }: SectionProps) {
-  const choices = [
-    { value: "local", label: t("localModel") },
-    { value: "openrouter", label: t("cloudModel") },
-  ];
+function StepField({ settings, policy, t }: SectionProps) {
+  return (
+    <label>
+      {t("stepLimit")}
+      <input
+        type="number"
+        min="1"
+        max={String(STEPS_MAX)}
+        defaultValue={policy.steps}
+        onBlur={(event) => {
+          const steps = Number(event.target.value);
+
+          if (validSteps(steps)) void settings.change({ steps });
+        }}
+      />
+    </label>
+  );
+}
+
+function ProviderField({
+  local,
+  ...section
+}: SectionProps & { local: LocalStatus | null }) {
+  const { settings, policy, t } = section;
+  const offered = PROVIDERS.filter(
+    (provider) =>
+      provider !== "local" || onDevice(policy) || localOffered(local),
+  );
+  const choices = offered.map((provider) => ({
+    value: provider,
+    label: t(PROVIDER_LABELS[provider]),
+  }));
 
   return (
     <label>
@@ -130,20 +203,24 @@ function ProviderField({ settings, policy, t }: SectionProps) {
         label={t("aiWhere")}
         value={providerOf(policy)}
         choices={choices}
-        change={(next) =>
-          void settings.chooseProvider(
-            next === "local" ? "local" : "openrouter",
-          )
-        }
+        change={(next) => {
+          if (isProvider(next)) void settings.chooseProvider(next);
+        }}
       />
     </label>
   );
 }
 
 function CloudModel(section: SectionProps) {
+  const server = providerOf(section.policy) === "compatible";
+
   return (
     <>
-      <KeyForm settings={section.settings} t={section.t} />
+      {server ? (
+        <ServerForm settings={section.settings} t={section.t} />
+      ) : (
+        <KeyForm {...section} />
+      )}
       <ModelField {...section} />
     </>
   );
@@ -152,6 +229,14 @@ function CloudModel(section: SectionProps) {
 function CloudLimits(section: SectionProps) {
   const { settings, policy, t } = section;
 
+  if (!viaOpenrouter(policy))
+    return (
+      <>
+        <StepField {...section} />
+        <p className="settinghint">{t("providerCostHint")}</p>
+      </>
+    );
+
   return (
     <>
       <SwitchItem
@@ -159,7 +244,8 @@ function CloudLimits(section: SectionProps) {
         pressed={policy.zdr}
         toggle={() => void settings.toggleZdr()}
       />
-      <LimitFields {...section} />
+      <BudgetField {...section} />
+      <StepField {...section} />
     </>
   );
 }
@@ -252,7 +338,7 @@ function EnabledSettings({
 
   return (
     <>
-      {(onPhone || localOffered(local)) && <ProviderField {...section} />}
+      <ProviderField {...section} local={local} />
       {onPhone ? (
         <LocalModels
           policy={policy}

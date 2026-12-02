@@ -1,4 +1,4 @@
-use kladde_ai::{Error, Model, Policy, Turn, stream};
+use kladde_ai::{Error, Model, Policy, Provider, Turn, hosted, stream};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
@@ -41,6 +41,7 @@ fn function_tool(name: &str) -> Value {
 fn refusal(policy: &Policy, model: &Model, turn: Turn, limits: (f64, u64)) -> Error {
     let cancel = CancellationToken::new();
     let key = Zeroizing::new(String::from("kein-echter-schluessel"));
+    let connection = hosted(Provider::Openrouter, Some(key)).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -49,7 +50,7 @@ fn refusal(policy: &Policy, model: &Model, turn: Turn, limits: (f64, u64)) -> Er
     cancel.cancel();
     runtime
         .block_on(stream(
-            &key,
+            &connection,
             policy,
             model,
             turn,

@@ -229,6 +229,8 @@ fn build_tauri() {
         "ai_policy",
         "ai_settings",
         "ai_key",
+        "ai_server",
+        "ai_server_address",
         "ai_models",
         "ai_start",
         "ai_stop",

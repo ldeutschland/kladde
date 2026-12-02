@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { command } from "../platform/native";
 import {
   loadModels,
@@ -11,7 +11,7 @@ import type { LocalStatus } from "../ai/localModel";
 import type { Notebook } from "../notebook/notebook";
 import type { Ask } from "../ui/dialog";
 import type { T } from "../locale/locale";
-import { cloudAllowed, enabledPolicy } from "./aiConsent";
+import { enabledPolicy, providerAllowed } from "./aiConsent";
 
 interface SettingsOptions {
   book: Notebook;
@@ -32,7 +32,16 @@ export function useAiSettings({
 }: SettingsOptions) {
   const [models, setModels] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [address, setAddress] = useState("");
   const keyField = useRef<HTMLInputElement>(null);
+  const provider = providerOf(policy);
+
+  useEffect(() => {
+    if (provider !== "compatible") return;
+    command<string | null>("ai_server_address")
+      .then((saved) => setAddress(saved ?? ""))
+      .catch(() => {});
+  }, [provider]);
 
   async function change(patch: Partial<Policy>) {
     const next = { ...policy, ...patch };
@@ -64,8 +73,27 @@ export function useAiSettings({
     field.value = "";
 
     try {
-      await command("ai_key", { key: value });
+      await command("ai_key", { provider, key: value });
       setNote(t("keySaved"));
+      await refreshModels();
+    } catch (error) {
+      setNote(String(error));
+    }
+  }
+
+  async function saveServer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const field = keyField.current;
+    const server = address.trim();
+
+    if (!field || !server) return;
+    const key = field.value.trim();
+
+    field.value = "";
+
+    try {
+      await command("ai_server", { address: server, key });
+      setNote(t("serverSaved"));
       await refreshModels();
     } catch (error) {
       setNote(String(error));
@@ -79,10 +107,11 @@ export function useAiSettings({
     if (next) await change(next);
   }
 
-  async function chooseProvider(provider: Provider) {
-    if (provider === providerOf(policy)) return;
-    if (provider === "openrouter" && !(await cloudAllowed(ask, t))) return;
-    await change({ provider, web_search: false, model: "" });
+  async function chooseProvider(next: Provider) {
+    if (next === provider) return;
+    if (next !== "local" && !(await providerAllowed(next, ask, t))) return;
+    setModels([]);
+    await change({ provider: next, web_search: false, model: "" });
   }
 
   async function toggleZdr() {
@@ -100,9 +129,12 @@ export function useAiSettings({
     models,
     note,
     keyField,
+    address,
+    setAddress,
     change,
     refreshModels,
     saveKey,
+    saveServer,
     toggleEnabled,
     chooseProvider,
     toggleZdr,

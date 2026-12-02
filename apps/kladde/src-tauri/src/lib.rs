@@ -131,6 +131,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         ai::ai_policy,
         ai::ai_settings,
         ai::ai_key,
+        ai::ai_server,
+        ai::ai_server_address,
         ai::ai_models,
         ai::ai_start,
         ai::ai_stop,

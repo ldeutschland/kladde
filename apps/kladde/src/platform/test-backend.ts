@@ -740,6 +740,12 @@ export async function mock<T>(
     case "ai_key":
       localStorage.setItem("kladde-test-ai-key", "true");
       break;
+    case "ai_server":
+      localStorage.setItem("kladde-test-ai-server", String(args.address));
+      break;
+    case "ai_server_address":
+      result = localStorage.getItem("kladde-test-ai-server");
+      break;
     case "ai_models":
       result = [{ id: "simuliert/kladde-dev" }];
       break;

@@ -13,8 +13,14 @@ import {
   X,
 } from "lucide-react";
 import type { Notebook, Page } from "../notebook/notebook";
-import type { T } from "../locale/locale";
-import { onDevice, type Policy } from "../ai/assistant";
+import type { T, Word } from "../locale/locale";
+import {
+  offersWebSearch,
+  onDevice,
+  providerOf,
+  type Policy,
+  type Provider,
+} from "../ai/assistant";
 import type { AiRole } from "../ai/aiPages";
 import { ATTACHED_PAGES } from "../ai/AgentRun";
 import { Popover, listKeys } from "../ui/dialog";
@@ -215,6 +221,12 @@ function PagePicker({ c }: { c: ComposerProps }) {
   );
 }
 
+const WEB_NOTICES: Partial<Record<Provider, Word>> = {
+  openrouter: "webSearchNotice",
+  anthropic: "webSearchNoticeAnthropic",
+  openai: "webSearchNoticeOpenai",
+};
+
 function WebToggle({ c }: { c: ComposerProps }) {
   const { t, policy } = c;
 
@@ -238,7 +250,7 @@ function ComposerBar({ c }: { c: ComposerProps }) {
 
   return (
     <div className="composerbar">
-      {!local && <WebToggle c={c} />}
+      {offersWebSearch(providerOf(policy)) && <WebToggle c={c} />}
       <Select
         label={t("mode")}
         value={effectiveMode(c.mode, policy)}
@@ -303,7 +315,9 @@ export function Composer(c: ComposerProps) {
       <ComposerBar c={c} />
       {c.webError && <p role="alert">{c.webError}</p>}
       {c.policy.web_search && (
-        <small className="webnotice">{t("webSearchNotice")}</small>
+        <small className="webnotice">
+          {t(WEB_NOTICES[providerOf(c.policy)] ?? "webSearchNotice")}
+        </small>
       )}
     </form>
   );

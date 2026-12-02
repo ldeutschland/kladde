@@ -4,7 +4,7 @@ use crate::{
     platform::keychain::{read_secret, write_secret},
 };
 
-use kladde_ai::{Model, Policy, Turn};
+use kladde_ai::{Connection, Model, Policy, Provider, Turn};
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{AppHandle, State, ipc::Channel};
 use tokio_util::sync::CancellationToken;
@@ -12,6 +12,9 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const RUN_TOKENS: u64 = 2_000_000;
+const COMPATIBLE_SECRET: &str = "openai-compatible";
+const MIN_HOSTED_KEY_LENGTH: usize = 12;
+const MAX_KEY_LENGTH: usize = 512;
 
 #[derive(Default)]
 pub struct Runs {
@@ -83,15 +86,88 @@ pub fn ai_settings(
     Ok(())
 }
 
-#[tauri::command]
-pub fn ai_key(app: AppHandle, key: String) -> Result<(), String> {
-    let key = Zeroizing::new(key);
+fn hosted_secret(provider: Provider) -> Result<&'static str, String> {
+    match provider {
+        Provider::Openrouter => Ok("openrouter"),
+        Provider::Anthropic => Ok("anthropic"),
+        Provider::Openai => Ok("openai"),
+        Provider::Local | Provider::Compatible => Err("No API key for this provider".into()),
+    }
+}
 
-    if key.len() < 12 || key.len() > 512 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+fn valid_key(key: &str, min_length: usize) -> bool {
+    (min_length..=MAX_KEY_LENGTH).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
+#[tauri::command]
+pub fn ai_key(app: AppHandle, provider: Provider, key: String) -> Result<(), String> {
+    let key = Zeroizing::new(key);
+    let name = hosted_secret(provider)?;
+
+    if !valid_key(&key, MIN_HOSTED_KEY_LENGTH) {
         return Err("Invalid API key".into());
     }
 
-    write_secret(&app.config().identifier, "openrouter", key.as_bytes())
+    write_secret(&app.config().identifier, name, key.as_bytes())
+}
+
+#[tauri::command]
+pub fn ai_server(app: AppHandle, address: String, key: String) -> Result<(), String> {
+    let key = Zeroizing::new(key);
+    let address = kladde_ai::server_address(&address).map_err(|e| e.to_string())?;
+
+    if !key.is_empty() && !valid_key(&key, 1) {
+        return Err("Invalid API key".into());
+    }
+
+    let mut secret = Zeroizing::new(String::with_capacity(address.len() + 1 + key.len()));
+
+    secret.push_str(&address);
+    secret.push('\n');
+    secret.push_str(&key);
+
+    write_secret(
+        &app.config().identifier,
+        COMPATIBLE_SECRET,
+        secret.as_bytes(),
+    )
+}
+
+#[tauri::command]
+pub fn ai_server_address(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(saved_server(&app)?.map(|server| server.address().to_owned()))
+}
+
+fn saved_server(app: &AppHandle) -> Result<Option<Connection>, String> {
+    let Some(secret) = read_secret(&app.config().identifier, COMPATIBLE_SECRET)? else {
+        return Ok(None);
+    };
+
+    let text = std::str::from_utf8(&secret).map_err(|_| "Keychain")?;
+    let (address, key) = text.split_once('\n').ok_or("Keychain")?;
+    let key = (!key.is_empty()).then(|| Zeroizing::new(key.to_owned()));
+
+    kladde_ai::compatible(address, key)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+fn saved_key(app: &AppHandle, provider: Provider) -> Result<Option<Zeroizing<String>>, String> {
+    let Some(key) = read_secret(&app.config().identifier, hosted_secret(provider)?)? else {
+        return Ok(None);
+    };
+
+    let key = std::str::from_utf8(&key).map_err(|_| "Keychain")?;
+
+    Ok(Some(Zeroizing::new(key.to_owned())))
+}
+
+fn connection(app: &AppHandle, provider: Provider) -> Result<Connection, String> {
+    if provider == Provider::Compatible {
+        return saved_server(app)?.ok_or_else(|| "Enter server address".into());
+    }
+
+    kladde_ai::hosted(provider, saved_key(app, provider)?).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -101,14 +177,19 @@ pub async fn ai_models(
     runs: State<'_, Runs>,
     space: Uuid,
 ) -> Result<Vec<Model>, String> {
-    if !policy(&app, &vault, space)?.enabled {
+    let settings = policy(&app, &vault, space)?;
+
+    if !settings.enabled {
         return Err("AI disabled".into());
     }
 
-    let models = kladde_ai::models(&kladde_ai::client().map_err(|e| e.to_string())?)
+    let models = kladde_ai::models(&connection(&app, settings.provider)?)
         .await
         .map_err(|e| e.to_string())?;
-    *runs.models.lock().map_err(|_| "AI")? = models.clone();
+
+    if settings.provider == Provider::Openrouter {
+        *runs.models.lock().map_err(|_| "AI")? = models.clone();
+    }
 
     Ok(models)
 }
@@ -122,7 +203,7 @@ pub fn ai_start(
 ) -> Result<Uuid, String> {
     let settings = policy(&app, &vault, space)?;
 
-    if !settings.uses_openrouter() || settings.model.is_empty() {
+    if !settings.uses_api() || settings.model.is_empty() {
         return Err("Choose a model".into());
     }
 
@@ -186,24 +267,33 @@ fn begin_turn(runs: &Runs, run: Uuid, web_search: bool) -> Result<TurnStart, Str
     })
 }
 
-fn chosen_model(runs: &Runs, settings: &Policy) -> Result<Model, String> {
-    runs.models
+fn cached_model(runs: &Runs, id: &str) -> Result<Option<Model>, String> {
+    Ok(runs
+        .models
         .lock()
         .map_err(|_| "AI")?
         .iter()
-        .find(|m| m.id == settings.model)
-        .cloned()
-        .ok_or_else(|| "Refresh model list".into())
+        .find(|m| m.id == id)
+        .cloned())
 }
 
-fn api_key(app: &AppHandle) -> Result<Zeroizing<String>, String> {
-    let key = read_secret(&app.config().identifier, "openrouter")?.ok_or("Enter API key")?;
+async fn chosen_model(runs: &Runs, settings: &Policy) -> Result<Model, String> {
+    if settings.provider != Provider::Openrouter {
+        return Ok(Model::unpriced(&settings.model));
+    }
 
-    Ok(Zeroizing::new(
-        std::str::from_utf8(&key)
-            .map_err(|_| "Keychain")?
-            .to_owned(),
-    ))
+    if let Some(model) = cached_model(runs, &settings.model)? {
+        return Ok(model);
+    }
+
+    let openrouter = kladde_ai::hosted(Provider::Openrouter, None).map_err(|e| e.to_string())?;
+    let models = kladde_ai::models(&openrouter)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    *runs.models.lock().map_err(|_| "AI")? = models;
+
+    cached_model(runs, &settings.model)?.ok_or_else(|| "Refresh model list".into())
 }
 
 fn finish_turn(
@@ -243,10 +333,10 @@ pub async fn ai_turn(
 ) -> Result<f64, String> {
     let start = begin_turn(&runs, run, turn.web_search)?;
     let settings = policy(&app, &vault, start.space)?;
-    let model = chosen_model(&runs, &settings)?;
-    let key = api_key(&app)?;
+    let model = chosen_model(&runs, &settings).await?;
+    let connection = connection(&app, settings.provider)?;
     let result = kladde_ai::stream(
-        &key,
+        &connection,
         &settings,
         &model,
         turn,
