@@ -840,10 +840,15 @@ const copy = {
   group: ["Gruppieren", "Group"],
   none: ["Keine", "None"],
   newView: ["Ansicht hinzufügen", "Add view"],
-  resizeDatabase: ["Höhe der Datenbank ändern", "Resize database"],
+  resizeDatabase: ["Höhe der Datenbank ändern", "Resize database height"],
   resizeDatabaseHint: [
     "Ziehen ändert die Höhe, Doppelklick setzt sie zurück",
-    "Drag to resize, double-click to reset",
+    "Drag to change the height, double-click to reset",
+  ],
+  resizeDatabaseWidth: ["Breite der Datenbank ändern", "Resize database width"],
+  resizeDatabaseWidthHint: [
+    "Ziehen ändert die Breite, Doppelklick setzt sie zurück",
+    "Drag to change the width, double-click to reset",
   ],
   csv: ["CSV exportieren", "Export CSV"],
   importInfo: [
