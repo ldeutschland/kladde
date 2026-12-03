@@ -170,6 +170,7 @@ private final class Chrome: NSObject {
     private var screens: [String: UIView] = [:]
     private var screenOrder: [String] = []
     private var swipe: Swipe?
+    private var shareWindow: UIWindow?
     private let cluster = PassthroughGlass()
     private let bar = UIVisualEffectView()
     private let barGlass = Chrome.glass()
@@ -864,13 +865,31 @@ private final class Chrome: NSObject {
     }
 
     func share(_ url: URL) {
-        guard let controller = window?.rootViewController else { return }
+        guard let scene = window?.windowScene else { return }
+        let stage = openShareWindow(in: scene)
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { _, _, _, _ in
+        sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+            self?.closeShareWindow(stage)
         }
-        sheet.popoverPresentationController?.sourceView = controller.view
-        controller.present(sheet, animated: true)
+        sheet.popoverPresentationController?.sourceView = stage.rootViewController?.view
+        stage.rootViewController?.present(sheet, animated: true)
+    }
+
+    private func openShareWindow(in scene: UIWindowScene) -> UIWindow {
+        let stage = UIWindow(windowScene: scene)
+        stage.rootViewController = UIViewController()
+        stage.tintColor = Palette.tint
+        stage.overrideUserInterfaceStyle = window?.overrideUserInterfaceStyle ?? .unspecified
+        stage.isHidden = false
+        shareWindow = stage
+        return stage
+    }
+
+    private func closeShareWindow(_ stage: UIWindow) {
+        stage.isHidden = true
+        if shareWindow === stage { shareWindow = nil }
+        host?.window?.makeKey()
     }
 }
 
