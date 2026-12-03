@@ -174,7 +174,7 @@ export function treeParent(pages: PageLookup, page: Page) {
 }
 
 export const MAX_TITLE = 200;
-const TEXT_EDIT_INTERVAL_MS = 5000;
+const THROTTLED_EDIT_INTERVAL_MS = 5000;
 const MODIFIED = "Notebook was modified";
 const REFUSED = "Invalid notebook data";
 
@@ -267,7 +267,7 @@ export class Notebook {
 
       if (!change || transaction.origin === "remote") return;
       if ((change.oldValue ?? "") !== e.doc.getMap("meta").get("text"))
-        this.markEdited(e.id, TEXT_EDIT_INTERVAL_MS, transaction.origin);
+        this.markEdited(e.id, THROTTLED_EDIT_INTERVAL_MS, transaction.origin);
     });
 
     if (e.kind === "row") {
@@ -290,6 +290,8 @@ export class Notebook {
         return;
       }
 
+      if (e.kind === "database")
+        this.markEdited(e.id, THROTTLED_EDIT_INTERVAL_MS, origin);
       this.dirty.add(e.id);
       clearTimeout(this.timer);
       this.timer = setTimeout(() => {
@@ -300,10 +302,23 @@ export class Notebook {
   }
   private markEdited(id: string, interval: number, origin: unknown) {
     const page = this.pages.get(id);
+
+    if (!page) return;
+    this.stampEdit(page, interval, origin);
+    this.markDatabaseEdited(page, origin);
+  }
+  private markDatabaseEdited(row: Page, origin?: unknown) {
+    const database =
+      row.kind === "row" && row.parent ? this.pages.get(row.parent) : undefined;
+
+    if (database?.kind === "database")
+      this.stampEdit(database, THROTTLED_EDIT_INTERVAL_MS, origin);
+  }
+  private stampEdit(page: Page, interval: number, origin: unknown) {
     const now = Date.now();
 
-    if (!page || now - this.editedAt(page) < interval) return;
-    this.pages.touch(id, now, origin);
+    if (now - this.editedAt(page) < interval) return;
+    this.pages.touch(page.id, now, origin);
   }
   async load(id: string) {
     const current = this.entries.get(id);
@@ -368,6 +383,7 @@ export class Notebook {
     const next = { ...page, ...patch, updated: Date.now() };
 
     this.pages.set(id, next);
+    this.markDatabaseEdited(page);
     e.doc.getMap("meta").set("title", next.title);
     this.dirty.add(id);
   }

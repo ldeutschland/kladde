@@ -198,7 +198,7 @@ function RecentCard({
 
 function recentPages(book: Notebook, all: Page[]) {
   return all
-    .filter((p) => !p.archived && p.kind !== "chat" && p.kind !== "row")
+    .filter((p) => !p.archived && p.kind !== "chat")
     .sort((a, b) => book.editedAt(b) - book.editedAt(a))
     .slice(0, RECENT_COUNT);
 }
