@@ -145,6 +145,26 @@ function startsCycle(pages: PageLookup, page: Page) {
   return false;
 }
 
+function ancestorCount(pages: PageLookup, id: string) {
+  const seen = new Set([id]);
+  let parent = pages.get(id)?.parent;
+
+  while (parent && !seen.has(parent) && pages.get(parent)) {
+    seen.add(parent);
+    parent = pages.get(parent)?.parent;
+  }
+
+  return seen.size - 1;
+}
+
+function childrenFirst(ids: string[], pages: PageLookup) {
+  return [...ids]
+    .reverse()
+    .map((id) => ({ id, depth: ancestorCount(pages, id) }))
+    .sort((a, b) => b.depth - a.depth)
+    .map(({ id }) => id);
+}
+
 export function treeParent(pages: PageLookup, page: Page) {
   const parent = page.parent ? pages.get(page.parent) : undefined;
 
@@ -456,7 +476,7 @@ export class Notebook {
     const erased = new Set<string>();
 
     try {
-      for (const id of [...ids].reverse()) {
+      for (const id of childrenFirst(ids, kept)) {
         if (rows.has(id)) continue;
         await remove(id);
         erased.add(id);
