@@ -26,6 +26,7 @@ pub(crate) fn authorized(request: RequestBuilder, key: &str) -> RequestBuilder {
 
 pub(crate) fn body(model: &Model, turn: Turn, max_tokens: u32) -> Value {
     let (system, messages) = conversation(&turn.messages);
+    let max_uses = WEB_SEARCHES_PER_REQUEST.saturating_add(searches_this_turn(&messages));
     let mut body =
         json!({"model": model.id, "max_tokens": max_tokens, "messages": messages, "stream": true});
 
@@ -36,7 +37,7 @@ pub(crate) fn body(model: &Model, turn: Turn, max_tokens: u32) -> Value {
     let mut tools: Vec<Value> = turn.tools.iter().map(tool).collect();
 
     if turn.web_search {
-        tools.push(json!({"type": WEB_SEARCH_TOOL, "name": "web_search", "max_uses": WEB_SEARCHES_PER_REQUEST}));
+        tools.push(json!({"type": WEB_SEARCH_TOOL, "name": "web_search", "max_uses": max_uses}));
     }
 
     if !tools.is_empty() {
@@ -44,6 +45,24 @@ pub(crate) fn body(model: &Model, turn: Turn, max_tokens: u32) -> Value {
     }
 
     body
+}
+
+fn searches_this_turn(messages: &[Value]) -> u32 {
+    let start = messages.iter().rposition(starts_turn).unwrap_or(0);
+    let searches = messages[start..]
+        .iter()
+        .flat_map(|message| message["content"].as_array().into_iter().flatten())
+        .filter(|block| block["type"] == "server_tool_use")
+        .count();
+
+    u32::try_from(searches).unwrap_or(u32::MAX)
+}
+
+fn starts_turn(message: &Value) -> bool {
+    message["role"] == "user"
+        && message["content"]
+            .as_array()
+            .is_some_and(|blocks| blocks.iter().any(|block| block["type"] != "tool_result"))
 }
 
 fn tool(tool: &Value) -> Value {
