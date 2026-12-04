@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import type { T } from "../locale/locale";
 import { insertFileAtCursor } from "./fileBlocks";
-import { activeColor, toggleHighlight } from "./colors";
+import { isHighlighted, toggleHighlight } from "./colors";
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 const HEADING_LEVEL = 2;
@@ -57,7 +57,7 @@ function readCursor(editor: BlockNoteEditor): Cursor {
     type: block.type,
     level: props.level ?? 0,
     bold: !!editor.getActiveStyles().bold,
-    highlighted: activeColor(editor, "backgroundColor") !== null,
+    highlighted: isHighlighted(editor),
   };
 }
 

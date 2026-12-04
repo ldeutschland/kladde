@@ -16,6 +16,9 @@ export const COLORS = [
 export type Color = (typeof COLORS)[number];
 export type ColorTarget = "textColor" | "backgroundColor";
 
+type DocNode = BlockNoteEditor["prosemirrorState"]["doc"];
+type Mark = DocNode["marks"][number];
+
 export const COLOR_WORDS: Record<Color, Word> = {
   gray: "colorGray",
   brown: "colorBrown",
@@ -83,8 +86,38 @@ export function applyColor(
   editor.addStyles(colorStyle(target, color));
 }
 
-export function toggleHighlight(editor: BlockNoteEditor) {
-  const highlighted = activeColor(editor, "backgroundColor") !== null;
+function isHighlightMark(mark: Mark) {
+  return (
+    mark.type.name === "backgroundColor" && isColor(mark.attrs.stringValue)
+  );
+}
 
-  applyColor(editor, "backgroundColor", highlighted ? null : penColor());
+function selectedTexts(editor: BlockNoteEditor) {
+  const { doc, selection } = editor.prosemirrorState;
+  const texts: DocNode[] = [];
+
+  for (const { $from, $to } of selection.ranges) {
+    doc.nodesBetween($from.pos, $to.pos, (node) => {
+      if (node.isText) texts.push(node);
+    });
+  }
+
+  return texts;
+}
+
+export function isHighlighted(editor: BlockNoteEditor) {
+  if (editor.prosemirrorState.selection.empty)
+    return activeColor(editor, "backgroundColor") !== null;
+
+  const texts = selectedTexts(editor);
+
+  return (
+    texts.length > 0 && texts.every((text) => text.marks.some(isHighlightMark))
+  );
+}
+
+export function toggleHighlight(editor: BlockNoteEditor) {
+  const color = isHighlighted(editor) ? null : penColor();
+
+  applyColor(editor, "backgroundColor", color);
 }

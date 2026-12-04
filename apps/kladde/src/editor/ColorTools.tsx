@@ -13,6 +13,7 @@ import {
   applyColor,
   COLOR_WORDS,
   COLORS,
+  isHighlighted,
   penColor,
   toggleHighlight,
   type Color,
@@ -24,6 +25,7 @@ const HIGHLIGHT_SHORTCUT = "⌘⇧H";
 interface Paint {
   text: Color | null;
   highlight: Color | null;
+  highlighted: boolean;
   pen: Color;
 }
 
@@ -43,6 +45,7 @@ function readPaint(editor: BlockNoteEditor): Paint | null {
   return {
     text: activeColor(editor, "textColor"),
     highlight: activeColor(editor, "backgroundColor"),
+    highlighted: isHighlighted(editor),
     pen: penColor(),
   };
 }
@@ -182,7 +185,7 @@ export function HighlightButton({ t }: { t: T }) {
       label={t("toolMarker")}
       mainTooltip={t("toolMarker")}
       secondaryTooltip={HIGHLIGHT_SHORTCUT}
-      isSelected={paint.highlight !== null}
+      isSelected={paint.highlighted}
       icon={<PenIcon color={paint.highlight ?? paint.pen} />}
       onClick={() => {
         editor.focus();
