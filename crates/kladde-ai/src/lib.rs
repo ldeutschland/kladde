@@ -38,6 +38,8 @@ const PROVIDER_MESSAGE_LENGTH: usize = 300;
 const RETRY_DELAY_MS: u64 = 400;
 const MAX_RETRIES: u64 = 2;
 const OVERLOADED: u16 = 529;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn provider_message(value: &Value) -> Option<String> {
     let error = value.get("error")?;
@@ -231,7 +233,8 @@ impl Connection {
         Client::builder()
             .https_only(self.base.starts_with("https://"))
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(120))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
             .build()
             .map_err(|_| Error::Network)
     }
