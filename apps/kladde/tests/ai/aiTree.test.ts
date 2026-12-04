@@ -175,22 +175,26 @@ describe("taking over a legacy AI tree", () => {
     expect(aiExcluded(book, tree.memory)).toBe(false);
   });
 
-  it("carries the legacy learned page over to the fixed one", async () => {
+  it("keeps the legacy learned page and starts the fixed one empty", async () => {
     const book = await notebook();
     const legacy = book.add("Gelernt");
+    const child = book.add("Projekte", "page", legacy.id);
 
     writeMarkdown(legacy, "Mag grünen Tee");
     book.settings.set("aiMemoryPage", legacy.id);
     await book.flush();
-    const tree = await ensureAiTree(book, t);
+    await ensureAiTree(book, t);
     const learned = fixedAiId(book.id, "learned")!;
 
-    expect(book.pages.get(learned)).toMatchObject({
-      parent: tree.memory,
-      title: "Gelernt",
-    });
-    expect(markdown(await book.load(learned))).toContain("Mag grünen Tee");
-    expect(book.pages.get(legacy.id)?.archived).toBeTruthy();
+    expect(book.pages.has(learned)).toBe(false);
+    expect(book.pages.get(legacy.id)?.archived).toBeNull();
+    expect(book.pages.get(child.id)?.archived).toBeNull();
+    expect(markdown(await book.load(legacy.id))).toContain("Mag grünen Tee");
+
+    const entry = await memoryPage(book, t);
+
+    expect(entry.id).toBe(learned);
+    expect(markdown(entry)).not.toContain("Mag grünen Tee");
     expect(book.settings.get("aiMemoryPage")).toBe(learned);
   });
 

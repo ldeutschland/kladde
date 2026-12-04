@@ -1,4 +1,4 @@
-import { markdown, restoreContent, writeMarkdown } from "../notebook/content";
+import { markdown, writeMarkdown } from "../notebook/content";
 import { withLinksHidden } from "../editor/pageLinkSpec";
 import {
   mayMove,
@@ -311,21 +311,7 @@ function legacySlotPages(book: Notebook, slot: Slot, tree: AiTree) {
   });
 }
 
-async function adoptLegacyLearnedPage(book: Notebook, tree: AiTree) {
-  const learned = requireFixedId(book, "learned");
-  const legacy = livePage(book, book.settings.get(MEMORY_PAGE_KEY));
-
-  if (!legacy || legacy.id === learned || book.pages.has(learned)) return;
-  if (aiExcluded(book, legacy.id)) return;
-  const source = await book.load(legacy.id);
-
-  restoreContent(book.add(legacy.title, "page", tree.memory, learned), source);
-  await book.trashBranch(legacy.id, Date.now());
-}
-
 async function adoptLegacyTrees(book: Notebook, tree: AiTree) {
-  await adoptLegacyLearnedPage(book, tree);
-
   for (const role of AI_ROLES)
     for (const legacy of legacySlotPages(book, role, tree))
       await mergeInto(book, legacy.id, tree[role]);
