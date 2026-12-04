@@ -392,8 +392,12 @@ async function rescue(book: Notebook, ids: string[], gone: Set<string>) {
   const device = await deviceOf(book.id);
   const rescued = new Set(ids);
   const titles = await finishCopied(book, ids, rescued, gone, device);
+  const uncopyable = ids.filter((id) =>
+    NOT_COPIED.has(book.pages.get(id)?.kind ?? ""),
+  );
   const copyable: string[] = [];
 
+  if (uncopyable.length) await retire(book, uncopyable, rescued, gone);
   for (const id of ids) if (await relist(book, id, rescued)) copyable.push(id);
   for (const id of copyable)
     if (book.pages.get(id)?.kind === "database") await relistRows(book, id);
