@@ -219,6 +219,10 @@ fn keeps(name: &Name, now: i64, periods: &mut HashSet<(i64, i64)>) -> bool {
         return true;
     }
 
+    if name.kind == Kind::BeforeRestore && age < KEEP_WEEKLY_FOR {
+        return true;
+    }
+
     let period = match age {
         age if age < KEEP_DAILY_FOR => DAY_MS,
         age if age < KEEP_WEEKLY_FOR => WEEK_MS,
