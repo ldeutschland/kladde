@@ -10,6 +10,7 @@ import type { BlockNoteEditor } from "@blocknote/core";
 import {
   Bold,
   Heading2,
+  Highlighter,
   ImagePlus,
   IndentDecrease,
   IndentIncrease,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import type { T } from "../locale/locale";
 import { insertFileAtCursor } from "./fileBlocks";
+import { activeColor, toggleHighlight } from "./colors";
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 const HEADING_LEVEL = 2;
@@ -40,6 +42,7 @@ interface Cursor {
   type: string;
   level: number;
   bold: boolean;
+  highlighted: boolean;
 }
 
 function keepFocus(event: SyntheticEvent) {
@@ -54,16 +57,8 @@ function readCursor(editor: BlockNoteEditor): Cursor {
     type: block.type,
     level: props.level ?? 0,
     bold: !!editor.getActiveStyles().bold,
+    highlighted: activeColor(editor, "backgroundColor") !== null,
   };
-}
-
-function sameCursor(next: Cursor, previous: Cursor | null) {
-  return (
-    !!previous &&
-    next.type === previous.type &&
-    next.level === previous.level &&
-    next.bold === previous.bold
-  );
 }
 
 function isLine(cursor: Cursor, type: LineType) {
@@ -153,6 +148,13 @@ function FormatTools({ editor, cursor, t }: ToolProps) {
       >
         <Bold />
       </Tool>
+      <Tool
+        label={t("toolMarker")}
+        pressed={cursor.highlighted}
+        run={() => toggleHighlight(editor)}
+      >
+        <Highlighter />
+      </Tool>
     </>
   );
 }
@@ -216,7 +218,6 @@ export function KeyboardBar({
   const cursor = useEditorState({
     editor,
     selector: ({ editor: current }) => readCursor(current),
-    equalityFn: sameCursor,
   });
 
   return (

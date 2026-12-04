@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from "react";
 import type { BlockNoteEditor } from "@blocknote/core";
 import { isEmptyParagraph } from "./fileBlocks";
+import { toggleHighlight } from "./colors";
 
 const OPEN_MENU = ".bn-suggestion-menu, [role='dialog'], [role='menu']";
 
@@ -44,6 +45,15 @@ function aiShortcut(event: KeyboardEvent) {
   );
 }
 
+function highlightShortcut(event: KeyboardEvent) {
+  return (
+    event.key.toLowerCase() === "h" &&
+    (event.metaKey || event.ctrlKey) &&
+    event.shiftKey &&
+    !event.altKey
+  );
+}
+
 function aiSpace(event: KeyboardEvent, context: EditorKeyContext) {
   return (
     event.key === " " &&
@@ -62,6 +72,11 @@ function selectsBlocks(event: KeyboardEvent, context: EditorKeyContext) {
   );
 }
 
+function claim(event: KeyboardEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 export function handleEditorKey(
   event: KeyboardEvent<HTMLElement>,
   context: EditorKeyContext,
@@ -70,9 +85,15 @@ export function handleEditorKey(
   if (event.nativeEvent.isComposing) return;
 
   if (selectsBlocks(event, context)) {
-    event.preventDefault();
-    event.stopPropagation();
+    claim(event);
     context.pickBlocks(cursorBlockIds(context.editor));
+
+    return;
+  }
+
+  if (highlightShortcut(event)) {
+    claim(event);
+    toggleHighlight(context.editor);
 
     return;
   }
@@ -81,7 +102,6 @@ export function handleEditorKey(
 
   if (!startInline) return;
   if (!aiShortcut(event) && !aiSpace(event, context)) return;
-  event.preventDefault();
-  event.stopPropagation();
+  claim(event);
   startInline();
 }

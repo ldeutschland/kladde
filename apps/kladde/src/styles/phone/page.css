@@ -105,6 +105,19 @@ body:has(.phone) .bn-toolbar :is(button, [role="button"]) {
   min-width: 40px;
   min-height: 40px;
 }
+body:has(.phone) .paintdots {
+  grid-template-columns: repeat(5, 40px);
+  gap: 8px;
+}
+body:has(.phone) .paintdot {
+  width: 40px;
+  height: 40px;
+}
+body:has(.phone) .paintdot > span {
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+}
 body:has(.phone) .bn-suggestion-menu {
   max-height: 44dvh;
   border-radius: 16px;

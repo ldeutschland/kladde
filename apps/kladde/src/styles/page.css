@@ -520,6 +520,106 @@ html .bn-mantine .bn-toolbar .mantine-ActionIcon-root {
   width: 16px;
   height: 16px;
 }
+.painticon {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.painticon svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.paintletter {
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.paintbar {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.paintbar[data-rainbow] {
+  background: linear-gradient(
+    90deg,
+    var(--bn-colors-highlights-red-text),
+    var(--bn-colors-highlights-orange-text),
+    var(--bn-colors-highlights-yellow-text),
+    var(--bn-colors-highlights-green-text),
+    var(--bn-colors-highlights-blue-text),
+    var(--bn-colors-highlights-purple-text),
+    var(--bn-colors-highlights-pink-text)
+  );
+}
+html .bn-mantine .paintpalette {
+  display: grid;
+  gap: 12px;
+  padding: 10px 12px 12px;
+}
+.paintgroup {
+  display: grid;
+  gap: 6px;
+}
+.paintlabel {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.paintdots {
+  display: grid;
+  grid-template-columns: repeat(10, 28px);
+  gap: 4px;
+}
+.paintdot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+}
+.paintdot > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  transition: transform 120ms ease;
+}
+.paintdot[data-target="backgroundColor"][data-none] > span {
+  background: linear-gradient(
+    135deg,
+    transparent calc(50% - 0.75px),
+    var(--muted) calc(50% - 0.75px),
+    var(--muted) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px)
+  );
+  color: transparent;
+}
+.paintdot[aria-pressed="true"] > span {
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    0 0 0 2px var(--popover),
+    0 0 0 4px var(--accent);
+}
+@media (hover: hover) {
+  .paintdot:hover {
+    background: transparent;
+  }
+  .paintdot:hover > span {
+    transform: scale(1.12);
+  }
+}
+.paintdot:active > span {
+  transform: scale(0.94);
+}
 .blockedasset {
   display: grid;
   gap: 8px;
