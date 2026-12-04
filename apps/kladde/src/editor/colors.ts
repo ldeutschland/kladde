@@ -92,13 +92,23 @@ function isHighlightMark(mark: Mark) {
   );
 }
 
+function canHighlight(node: DocNode, parent: DocNode | null) {
+  const highlight = node.type.schema.marks.backgroundColor;
+
+  if (!highlight || !parent?.type.allowsMarkType(highlight)) return false;
+
+  return !node.marks.some(
+    (mark) => mark.type !== highlight && mark.type.excludes(highlight),
+  );
+}
+
 function selectedTexts(editor: BlockNoteEditor) {
   const { doc, selection } = editor.prosemirrorState;
   const texts: DocNode[] = [];
 
   for (const { $from, $to } of selection.ranges) {
-    doc.nodesBetween($from.pos, $to.pos, (node) => {
-      if (node.isText) texts.push(node);
+    doc.nodesBetween($from.pos, $to.pos, (node, _pos, parent) => {
+      if (node.isText && canHighlight(node, parent)) texts.push(node);
     });
   }
 
