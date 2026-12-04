@@ -206,7 +206,7 @@ fn remove_with_journals(path: &Path) {
 fn is_due(names: &[Name], now: i64) -> bool {
     names
         .iter()
-        .filter(|name| name.kind != Kind::BeforeRestore)
+        .filter(|name| name.kind != Kind::BeforeRestore && name.time <= now)
         .map(|name| name.time)
         .max()
         .is_none_or(|newest| now - newest >= DUE_AFTER)
@@ -255,12 +255,22 @@ fn remove_partials(dir: &Path) {
     }
 }
 
+fn looks_like_clock_jump(newest_first: &[Name], now: i64) -> bool {
+    newest_first
+        .get(1)
+        .is_some_and(|previous| now - previous.time > KEEP_DAILY_FOR)
+}
+
 fn prune(dir: &Path, now: i64) {
     remove_partials(dir);
 
     let Ok(names) = listed(dir) else {
         return;
     };
+
+    if looks_like_clock_jump(&names, now) {
+        return;
+    }
 
     for name in expired(&names, now) {
         let _ = fs::remove_file(dir.join(name.file()));
