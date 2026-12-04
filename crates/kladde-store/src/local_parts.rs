@@ -13,6 +13,7 @@ const PARTS_IN_SPACE: &str = "SELECT id,doc FROM local_parts WHERE space=?1";
 const ALL_PARTS: &str = "SELECT id FROM local_parts";
 const FORGET_PART: &str = "DELETE FROM local_parts WHERE id=?1 AND space=?2";
 const FORGET_ASSET: &str = "DELETE FROM private_state WHERE id=?1";
+const MAY_KEEP: &str = "SELECT exists(SELECT 1 FROM notes WHERE id=?3 AND space=?2) AND NOT exists(SELECT 1 FROM local_parts WHERE id=?1 AND (doc!=?3 OR space!=?2)) AND NOT exists(SELECT 1 FROM file_owners WHERE id=?1 AND (doc!=?3 OR space!=?2))";
 
 pub struct PartKey {
     pub doc: Uuid,
@@ -57,6 +58,12 @@ impl Store {
         tx.commit()?;
 
         Ok(())
+    }
+
+    pub fn may_keep_part(&self, space: Uuid, doc: Uuid, id: Uuid) -> Result<bool, Error> {
+        let ids = params![id.to_string(), space.to_string(), doc.to_string()];
+
+        Ok(self.0.query_row(MAY_KEEP, ids, |r| r.get(0))?)
     }
 
     pub fn part_key(&self, space: Uuid, id: Uuid) -> Result<Option<PartKey>, Error> {

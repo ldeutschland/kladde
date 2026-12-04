@@ -60,11 +60,34 @@ pub fn store_locally(
     space: Uuid,
     item: &Local,
 ) -> Result<(), String> {
-    part_files::write(&part_files::folder(app)?, item.id, &item.file)?;
+    let dir = part_files::folder(app)?;
 
-    vault.access(app, |store| {
-        store.keep_part(space, item.doc, item.id, &item.key)
-    })
+    vault.with(app, |store| keep_on_disk(store, &dir, space, item))
+}
+
+pub(super) fn claim_part(store: &Store, space: Uuid, item: &Local) -> Result<(), String> {
+    if !store
+        .may_keep_part(space, item.doc, item.id)
+        .map_err(text)?
+    {
+        return Err(text(kladde_store::Error::Invalid));
+    }
+
+    Ok(())
+}
+
+pub(super) fn keep_on_disk(
+    store: &mut Store,
+    dir: &Path,
+    space: Uuid,
+    item: &Local,
+) -> Result<(), String> {
+    claim_part(store, space, item)?;
+    part_files::write(dir, item.id, &item.file)?;
+
+    store
+        .keep_part(space, item.doc, item.id, &item.key)
+        .map_err(text)
 }
 
 fn text(error: kladde_store::Error) -> String {

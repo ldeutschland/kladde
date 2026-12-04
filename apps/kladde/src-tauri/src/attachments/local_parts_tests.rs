@@ -1,5 +1,5 @@
 use super::{
-    encrypted_files::{Local, local_in, stored_in},
+    encrypted_files::{Local, keep_on_disk, local_in, stored_in},
     part_files,
     part_migration::move_asset,
     scratch::Scratch,
@@ -170,6 +170,7 @@ fn an_attachment_without_its_page_stays_where_it_is() {
 
     assert!(d.store.has_state(&key).unwrap());
     assert!(!d.store.has_part(d.space, orphan.id).unwrap());
+    assert!(!part_files::exists(&dir, orphan.id));
 }
 
 #[test]
@@ -193,4 +194,41 @@ fn damaged_or_mislabelled_rows_are_left_alone() {
     assert!(d.store.has_state(&damaged).unwrap());
     assert!(d.store.has_state(&mislabelled).unwrap());
     assert!(d.store.all_parts().unwrap().is_empty());
+}
+
+#[test]
+fn a_part_of_another_page_is_never_overwritten() {
+    let mut d = device();
+    let kept = local(d.page);
+    let dir = parts(&d);
+    let other = Uuid::new_v4();
+    let mut intruder = local(other);
+
+    d.store
+        .save(&[note(d.space, other, "page")], false)
+        .unwrap();
+    keep_on_disk(&mut d.store, &dir, d.space, &kept).unwrap();
+    intruder.id = kept.id;
+
+    assert!(keep_on_disk(&mut d.store, &dir, d.space, &intruder).is_err());
+    assert!(keep_on_disk(&mut d.store, &dir, Uuid::new_v4(), &kept).is_err());
+    assert!(same(
+        local_in(&d.store, &dir, d.space, kept.id).unwrap(),
+        &kept
+    ));
+}
+
+#[test]
+fn a_part_moved_twice_by_its_own_page_stays_readable() {
+    let mut d = device();
+    let kept = local(d.page);
+    let dir = parts(&d);
+
+    keep_on_disk(&mut d.store, &dir, d.space, &kept).unwrap();
+    keep_on_disk(&mut d.store, &dir, d.space, &kept).unwrap();
+
+    assert!(same(
+        local_in(&d.store, &dir, d.space, kept.id).unwrap(),
+        &kept
+    ));
 }

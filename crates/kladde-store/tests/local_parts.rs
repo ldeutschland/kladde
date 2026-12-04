@@ -211,3 +211,41 @@ fn a_snapshot_from_before_parts_on_disk_relies_on_none() {
 
     assert!(parts_in_snapshot(&copy).is_empty());
 }
+
+#[test]
+fn a_part_may_be_kept_only_by_its_own_page() {
+    let mut o = opened();
+    let (other, part) = (Uuid::new_v4(), Uuid::new_v4());
+    let elsewhere = Uuid::new_v4();
+
+    o.store
+        .save(&[note(o.space, other, "page")], false)
+        .unwrap();
+    assert!(o.store.may_keep_part(o.space, o.page, part).unwrap());
+    o.store.keep_part(o.space, o.page, part, &PART_KEY).unwrap();
+
+    assert!(o.store.may_keep_part(o.space, o.page, part).unwrap());
+    assert!(!o.store.may_keep_part(o.space, other, part).unwrap());
+    assert!(!o.store.may_keep_part(elsewhere, o.page, part).unwrap());
+    assert!(
+        !o.store
+            .may_keep_part(o.space, Uuid::new_v4(), Uuid::new_v4())
+            .unwrap()
+    );
+}
+
+#[test]
+fn a_part_still_in_the_database_belongs_to_its_page_too() {
+    let mut o = opened();
+    let (other, part) = (Uuid::new_v4(), Uuid::new_v4());
+
+    o.store
+        .save(&[note(o.space, other, "page")], false)
+        .unwrap();
+    o.store
+        .store_asset(o.space, o.page, part, &[9; 64])
+        .unwrap();
+
+    assert!(o.store.may_keep_part(o.space, o.page, part).unwrap());
+    assert!(!o.store.may_keep_part(o.space, other, part).unwrap());
+}

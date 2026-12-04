@@ -1,4 +1,8 @@
-use super::{encrypted_files::Local, part_files};
+use super::{
+    encrypted_files::{Local, claim_part},
+    part_files,
+};
+
 use crate::notebook::vault::Vault;
 use kladde_protocol::decode_attachment;
 use kladde_store::Store;
@@ -56,7 +60,7 @@ pub(super) fn move_asset(store: &mut Store, dir: &Path, key: &str) -> Result<(),
         return Ok(());
     };
 
-    if local.id != id {
+    if local.id != id || claim_part(store, space, &local).is_err() {
         return Ok(());
     }
 
@@ -66,7 +70,7 @@ pub(super) fn move_asset(store: &mut Store, dir: &Path, key: &str) -> Result<(),
         return Err(MOVE_FAILED.into());
     }
 
-    let _ = store.keep_part(space, local.doc, id, &local.key);
-
-    Ok(())
+    store
+        .keep_part(space, local.doc, id, &local.key)
+        .map_err(|e| e.to_string())
 }
