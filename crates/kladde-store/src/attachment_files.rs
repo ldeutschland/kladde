@@ -1,5 +1,5 @@
 use crate::{Error, Store, private_state::SET_STATE, uuid_col};
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 const TEXT_BLOB_FILES: &str = "INSERT OR IGNORE INTO erased_files SELECT ?4,space FROM erased_texts WHERE doc=?1 AND file=?2 AND space=?3";
@@ -20,25 +20,7 @@ impl Store {
 
         let tx = self.0.savepoint()?;
 
-        if !tx.query_row(
-            "SELECT exists(SELECT 1 FROM notes WHERE id=?1 AND space=?2)",
-            params![doc.to_string(), space.to_string()],
-            |r| r.get::<_, bool>(0),
-        )? {
-            return Err(Error::Invalid);
-        }
-
-        if tx.execute(
-            "INSERT INTO file_owners VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET doc=excluded.doc WHERE file_owners.doc=excluded.doc AND file_owners.space=excluded.space",
-            params![id.to_string(), doc.to_string(), space.to_string()],
-        )? != 1 {
-            return Err(Error::Conflict);
-        }
-
-        tx.execute(
-            "UPDATE page_files SET retry_at=0 WHERE doc=?1 AND file=?2 AND status='pending'",
-            params![doc.to_string(), id.to_string()],
-        )?;
+        claim_file(&tx, space, doc, id)?;
         tx.execute(SET_STATE, params![format!("asset:{space}:{id}"), bytes])?;
         tx.commit()?;
 
@@ -128,4 +110,28 @@ impl Store {
 
         Ok(false)
     }
+}
+
+pub(crate) fn claim_file(db: &Connection, space: Uuid, doc: Uuid, id: Uuid) -> Result<(), Error> {
+    if !db.query_row(
+        "SELECT exists(SELECT 1 FROM notes WHERE id=?1 AND space=?2)",
+        params![doc.to_string(), space.to_string()],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Err(Error::Invalid);
+    }
+
+    if db.execute(
+        "INSERT INTO file_owners VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET doc=excluded.doc WHERE file_owners.doc=excluded.doc AND file_owners.space=excluded.space",
+        params![id.to_string(), doc.to_string(), space.to_string()],
+    )? != 1 {
+        return Err(Error::Conflict);
+    }
+
+    db.execute(
+        "UPDATE page_files SET retry_at=0 WHERE doc=?1 AND file=?2 AND status='pending'",
+        params![doc.to_string(), id.to_string()],
+    )?;
+
+    Ok(())
 }

@@ -5,6 +5,7 @@ mod database_rows;
 mod deletions;
 mod history;
 mod listing;
+mod local_parts;
 mod merge;
 mod notes;
 mod opening;
@@ -16,6 +17,7 @@ mod private_state;
 mod readable;
 mod restored_notes;
 mod revert;
+mod roots;
 mod search;
 mod shared_versions;
 mod snapshot_check;
@@ -25,13 +27,15 @@ pub use archive::Archive;
 pub use backup::{Bundle, Record};
 pub use database_rows::{ROW_PAGE, RowChange, RowRecord};
 pub use history::Version;
+pub use local_parts::{PART_KEY_BYTES, PartKey};
 pub use merge::{Incoming, wire_form};
 pub use part_hashes::{Hash, Listing};
 pub use parts::MAX_FILE_PARTS;
 pub use passages::{EmbeddedPassage, PassageProgress, PassageSource, PassageVector};
+pub use roots::{DRIVE, NOTEBOOK, belongs_to_drive};
 pub use search::{Attachment, AttachmentJob, ExtractedText, Passage, SearchHit};
 pub use shared_versions::{SharedVersion, Shares};
-pub use snapshot_check::{SnapshotContents, snapshot_contents, verify_snapshot};
+pub use snapshot_check::{SnapshotContents, snapshot_contents, snapshot_parts, verify_snapshot};
 
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing {

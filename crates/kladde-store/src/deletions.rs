@@ -1,5 +1,5 @@
 use crate::{
-    Error, Store, listing, parts,
+    Error, Store, listing, parts, roots,
     shared_versions::{self, LISTED_MAP},
     uuid_col,
 };
@@ -45,7 +45,7 @@ impl Store {
             return Ok(None);
         };
 
-        if kind == "workspace" {
+        if roots::is_root(&kind) {
             return Ok(None);
         }
 
@@ -310,7 +310,7 @@ impl Store {
             [&id],
         )?;
         let removed = tx.execute(
-            "DELETE FROM notes WHERE id=?1 AND kind!='workspace' AND space=?2",
+            "DELETE FROM notes WHERE id=?1 AND kind NOT IN ('workspace','drive') AND space=?2",
             params![id, space.to_string()],
         )?;
 

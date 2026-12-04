@@ -33,6 +33,13 @@ pub struct Choice {
     remote: bool,
     excluded: bool,
     primary: bool,
+    drive: bool,
+}
+
+#[derive(Clone)]
+struct SpaceRoot {
+    title: String,
+    drive: bool,
 }
 
 struct Known {
@@ -67,10 +74,11 @@ impl Known {
             .collect()
     }
 
-    fn choice(&self, id: Uuid, title: Option<String>, local: bool) -> Choice {
+    fn choice(&self, id: Uuid, root: Option<SpaceRoot>, local: bool) -> Choice {
         Choice {
             id,
-            title,
+            drive: root.as_ref().is_some_and(|root| root.drive),
+            title: root.map(|root| root.title),
             local,
             remote: self.remote.contains(&id),
             excluded: self.excluded.contains(&id),
@@ -78,56 +86,66 @@ impl Known {
         }
     }
 
-    fn choices(&self, titles: &BTreeMap<Uuid, String>) -> Vec<Choice> {
+    fn choices(&self, roots: &BTreeMap<Uuid, SpaceRoot>) -> Vec<Choice> {
         let mut choices: Vec<Choice> = self
             .local
             .iter()
-            .map(|(id, title)| self.choice(*id, Some(title.clone()), true))
+            .map(|(id, title)| {
+                let root = SpaceRoot {
+                    title: title.clone(),
+                    drive: false,
+                };
+
+                self.choice(*id, Some(root), true)
+            })
             .collect();
 
         for id in self.remote_only() {
-            choices.push(self.choice(id, titles.get(&id).cloned(), false));
+            choices.push(self.choice(id, roots.get(&id).cloned(), false));
         }
 
         choices
     }
 }
 
-async fn title_of(
+async fn root_of(
     socket: &mut Socket,
     vault: &Vault,
     app: &AppHandle,
     space: Uuid,
-) -> Result<Option<String>, kladde_sync::Error> {
+) -> Result<Option<SpaceRoot>, kladde_sync::Error> {
     let Ok(reader) = space_access(vault, app, space) else {
         return Ok(None);
     };
 
-    let title = engine::space_title(socket, &reader).await?;
+    let root = engine::space_root(socket, &reader).await?;
 
-    Ok(title.map(|title| title.chars().take(MAX_TITLE_CHARS).collect()))
+    Ok(root.map(|(kind, title)| SpaceRoot {
+        title: title.chars().take(MAX_TITLE_CHARS).collect(),
+        drive: kind == kladde_store::DRIVE,
+    }))
 }
 
-async fn remote_titles(
+async fn remote_roots(
     vault: &Vault,
     app: &AppHandle,
     access: &Access,
     spaces: &[Uuid],
-) -> BTreeMap<Uuid, String> {
-    let mut titles = BTreeMap::new();
+) -> BTreeMap<Uuid, SpaceRoot> {
+    let mut roots = BTreeMap::new();
 
     if spaces.is_empty() {
-        return titles;
+        return roots;
     }
 
     let Ok(mut socket) = Socket::connect(access).await else {
-        return titles;
+        return roots;
     };
 
     for space in spaces {
-        match title_of(&mut socket, vault, app, *space).await {
-            Ok(Some(title)) => {
-                titles.insert(*space, title);
+        match root_of(&mut socket, vault, app, *space).await {
+            Ok(Some(root)) => {
+                roots.insert(*space, root);
             }
             Ok(None) => {}
             Err(_) => match Socket::connect(access).await {
@@ -137,7 +155,7 @@ async fn remote_titles(
         }
     }
 
-    titles
+    roots
 }
 
 #[tauri::command]
@@ -158,9 +176,9 @@ pub async fn sync_choices(
     let (access, spaces) = refreshed_spaces(&vault, &app, &sync, &client).await?;
     let remote = spaces.iter().map(|(space, _)| *space).collect();
     let known = Known::read(&vault, &app, &access, remote)?;
-    let titles = remote_titles(&vault, &app, &access, &known.remote_only()).await;
+    let roots = remote_roots(&vault, &app, &access, &known.remote_only()).await;
 
-    Ok(known.choices(&titles))
+    Ok(known.choices(&roots))
 }
 
 #[tauri::command]

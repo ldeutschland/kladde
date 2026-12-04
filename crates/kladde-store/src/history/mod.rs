@@ -113,7 +113,7 @@ fn insert(
 }
 
 pub(crate) fn keep_before_restore(db: &Connection, note: &Note) -> Result<(), Error> {
-    if note.kind == automatic_versions::UNVERSIONED_KIND {
+    if automatic_versions::is_unversioned(&note.kind) {
         return Ok(());
     }
 

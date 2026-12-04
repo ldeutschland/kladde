@@ -1,5 +1,6 @@
 use super::{
     encrypted_files::{Blob, Local, content_hash, decrypt_local, store_locally, unwrap_file_key},
+    transfers::{Direction, Watched},
     uploads::upload_marker,
 };
 
@@ -40,14 +41,12 @@ pub fn keep_fetched(
     })
 }
 
-pub async fn fetch_bytes(
+async fn request(
     client: &reqwest::Client,
     access: &Access,
     id: Uuid,
-) -> Result<Vec<u8>, String> {
-    use futures_util::StreamExt;
-
-    let response = client
+) -> Result<reqwest::Response, String> {
+    client
         .get(endpoint(access, id)?)
         .bearer_auth(&access.token)
         .timeout(transfer_time(MAX_ENCODED_ATTACHMENT))
@@ -55,7 +54,12 @@ pub async fn fetch_bytes(
         .await
         .map_err(|_| "Download failed")?
         .error_for_status()
-        .map_err(|_| "Download denied")?;
+        .map_err(|_| "Download denied".into())
+}
+
+async fn receive(response: reqwest::Response, received: impl Fn(usize)) -> Result<Vec<u8>, String> {
+    use futures_util::StreamExt;
+
     let mut stream = response.bytes_stream();
     let mut bytes = vec![];
 
@@ -69,8 +73,37 @@ pub async fn fetch_bytes(
             return Err("Blob too large".into());
         }
 
+        received(c.len());
+
         bytes.extend(c)
     }
+
+    Ok(bytes)
+}
+
+pub async fn fetch_bytes(
+    client: &reqwest::Client,
+    access: &Access,
+    id: Uuid,
+) -> Result<Vec<u8>, String> {
+    receive(request(client, access, id).await?, |_| {}).await
+}
+
+async fn fetch_part_bytes(
+    client: &reqwest::Client,
+    access: &Access,
+    id: Uuid,
+    doc: Uuid,
+) -> Result<Vec<u8>, String> {
+    let response = request(client, access, id).await?;
+    let size = response
+        .content_length()
+        .unwrap_or_default()
+        .min(MAX_ENCODED_ATTACHMENT as u64);
+    let watched = Watched::new(Direction::Down, access.space, doc, id, size);
+    let bytes = receive(response, |received| watched.advance(received)).await?;
+
+    watched.finish();
 
     Ok(bytes)
 }
@@ -81,7 +114,7 @@ pub async fn fetch_blob(
     id: Uuid,
     doc: Uuid,
 ) -> Result<Local, String> {
-    let bytes = fetch_bytes(client, access, id).await?;
+    let bytes = fetch_part_bytes(client, access, id, doc).await?;
     let blob: Blob = decode_attachment(&bytes).map_err(|_| "Invalid blob")?;
 
     if blob.id != id || blob.doc != doc || blob.version != 1 {

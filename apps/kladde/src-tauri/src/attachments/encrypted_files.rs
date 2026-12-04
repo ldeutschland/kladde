@@ -1,11 +1,12 @@
-use super::{file_reading::FileReadError, ipc_file_data::FileInput};
+use super::{file_reading::FileReadError, ipc_file_data::FileInput, part_files};
 use crate::notebook::vault::Vault;
 use kladde_crypto::{self as c, Purpose, Wrapped, files::File};
 use kladde_protocol::{MAX_ATTACHMENT_BYTES, decode_attachment, encode};
-use kladde_store::Hash;
+use kladde_store::{Hash, Store};
 use kladde_sync::account::Access;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -18,6 +19,12 @@ pub struct Local {
     pub(super) key: [u8; 32],
     pub(super) file: File,
     pub(super) uploaded: bool,
+}
+
+impl Local {
+    pub fn belongs_to(&self, doc: Uuid, id: Uuid) -> bool {
+        self.doc == doc && self.id == id
+    }
 }
 
 impl Drop for Local {
@@ -53,11 +60,83 @@ pub fn store_locally(
     space: Uuid,
     item: &Local,
 ) -> Result<(), String> {
-    let value = Zeroizing::new(encode(item).map_err(|e| e.to_string())?);
+    part_files::write(&part_files::folder(app)?, item.id, &item.file)?;
 
     vault.access(app, |store| {
-        store.store_asset(space, item.doc, item.id, &value)
+        store.keep_part(space, item.doc, item.id, &item.key)
     })
+}
+
+fn text(error: kladde_store::Error) -> String {
+    error.to_string()
+}
+
+fn stored_part(store: &Store, dir: &Path, space: Uuid, id: Uuid) -> Result<Option<Local>, String> {
+    let Some(part) = store.part_key(space, id).map_err(text)? else {
+        return Ok(None);
+    };
+
+    let Some(file) = part_files::read(dir, id)? else {
+        store.forget_part(space, id).map_err(text)?;
+
+        return Ok(None);
+    };
+
+    Ok(Some(Local {
+        version: 1,
+        id,
+        doc: part.doc,
+        key: *part.key,
+        file,
+        uploaded: false,
+    }))
+}
+
+fn legacy_asset(store: &Store, space: Uuid, id: Uuid) -> Result<Option<Local>, String> {
+    let Some(bytes) = store.state(&asset_key(space, id)).map_err(text)? else {
+        return Ok(None);
+    };
+
+    decode_attachment(&Zeroizing::new(bytes))
+        .map(Some)
+        .map_err(|_| "Invalid local file".into())
+}
+
+pub(super) fn local_in(
+    store: &Store,
+    dir: &Path,
+    space: Uuid,
+    id: Uuid,
+) -> Result<Option<Local>, String> {
+    match stored_part(store, dir, space, id)? {
+        Some(local) => Ok(Some(local)),
+        None => legacy_asset(store, space, id),
+    }
+}
+
+pub fn read_local(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    id: Uuid,
+) -> Result<Option<Local>, String> {
+    let dir = part_files::folder(app)?;
+
+    vault.with(app, |store| local_in(store, &dir, space, id))
+}
+
+pub(super) fn stored_in(store: &Store, dir: &Path, space: Uuid, id: Uuid) -> Result<bool, String> {
+    if store.has_part(space, id).map_err(text)? && part_files::exists(dir, id) {
+        return Ok(true);
+    }
+
+    store.has_state(&asset_key(space, id)).map_err(text)
+}
+
+pub fn is_stored(app: &AppHandle, vault: &Vault, space: Uuid, id: Uuid) -> Result<bool, String> {
+    let dir = part_files::folder(app)?;
+
+    vault.with(app, |store| stored_in(store, &dir, space, id))
 }
 
 fn doc_key(access: &Access, doc: Uuid, epoch: u32) -> Result<c::Key, String> {

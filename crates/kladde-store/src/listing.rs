@@ -1,4 +1,4 @@
-use crate::{Error, Note, Store, parts, search, uuid_col};
+use crate::{Error, Note, Store, parts, roots, search, uuid_col};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -16,7 +16,7 @@ struct Entry {
 }
 
 pub(crate) fn lists(kind: &str) -> bool {
-    matches!(kind, "workspace" | "index")
+    roots::is_root(kind) || kind == roots::LISTING
 }
 
 pub(crate) fn refresh(db: &Connection, note: &Note) -> Result<(), Error> {
@@ -82,7 +82,7 @@ fn mark(db: &Connection, id: Uuid, parent: Uuid, gone: bool) -> Result<(), Error
 
 pub(crate) fn rebuild(db: &Connection) -> Result<(), Error> {
     let shards = db
-        .prepare("SELECT id FROM notes WHERE kind IN ('workspace','index')")?
+        .prepare("SELECT id FROM notes WHERE kind IN ('workspace','drive','index')")?
         .query_map([], |r| uuid_col(r, 0))?
         .collect::<Result<Vec<_>, _>>()?;
     for id in shards {
@@ -110,8 +110,9 @@ pub(crate) fn is_listed(db: &Connection, space: Uuid, id: Uuid) -> Result<bool, 
 }
 
 fn is_registered(db: &Connection, space: Uuid, id: Uuid) -> Result<bool, Error> {
-    let mut registries =
-        db.prepare("SELECT data FROM notes WHERE space=?1 AND kind IN ('workspace','index')")?;
+    let mut registries = db.prepare(
+        "SELECT data FROM notes WHERE space=?1 AND kind IN ('workspace','drive','index')",
+    )?;
     let datas = registries.query_map([space.to_string()], |r| r.get::<_, Vec<u8>>(0))?;
 
     for data in datas {
@@ -238,7 +239,7 @@ fn settle(db: &Connection, space: Uuid, id: Uuid) -> Result<(), Error> {
 
     let current = db
         .query_row(
-            "SELECT parent,archived,kind FROM notes WHERE id=?1 AND space=?2 AND kind NOT IN ('workspace','index')",
+            "SELECT parent,archived,kind FROM notes WHERE id=?1 AND space=?2 AND kind NOT IN ('workspace','drive','index')",
             params![id.to_string(), space.to_string()],
             |r| {
                 Ok((
@@ -295,7 +296,7 @@ impl Store {
 
     pub fn listing_waits(&self, space: Uuid) -> Result<bool, Error> {
         Ok(self.0.query_row(
-            "SELECT exists(SELECT 1 FROM outbox JOIN notes ON notes.id=outbox.id WHERE space=?1 AND kind IN ('workspace','index'))",
+            "SELECT exists(SELECT 1 FROM outbox JOIN notes ON notes.id=outbox.id WHERE space=?1 AND kind IN ('workspace','drive','index'))",
             [space.to_string()],
             |r| r.get(0),
         )?)

@@ -1,0 +1,291 @@
+use serde::Serialize;
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use tauri::{AppHandle, Emitter};
+use uuid::Uuid;
+
+const EVENT: &str = "transfer-progress";
+const EMIT_EVERY: Duration = Duration::from_millis(250);
+const MAX_LISTED: usize = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Up,
+    Down,
+}
+
+#[derive(Clone, Copy)]
+struct Part {
+    space: Uuid,
+    doc: Uuid,
+    size: u64,
+    sent: u64,
+}
+
+impl Part {
+    fn finished(&self) -> bool {
+        self.sent >= self.size
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FileTransfer {
+    pub space: Uuid,
+    pub doc: Uuid,
+    pub direction: Direction,
+    pub done: u64,
+    pub total: u64,
+}
+
+impl FileTransfer {
+    fn moving(&self) -> bool {
+        self.done > 0 && self.done < self.total
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Overview {
+    pub files: Vec<FileTransfer>,
+    pub more: usize,
+    pub done: u64,
+    pub total: u64,
+    pub paused: bool,
+}
+
+type Key = (Direction, Uuid);
+type File = (Direction, Uuid, Uuid);
+
+#[derive(Default)]
+pub(super) struct Ledger {
+    parts: BTreeMap<Key, Part>,
+}
+
+impl Ledger {
+    pub(super) fn expect(&mut self, key: Key, space: Uuid, doc: Uuid, size: u64) {
+        let part = Part {
+            space,
+            doc,
+            size,
+            sent: 0,
+        };
+
+        self.parts.insert(key, part);
+    }
+
+    pub(super) fn advance(&mut self, key: Key, bytes: u64) {
+        if let Some(part) = self.parts.get_mut(&key) {
+            part.sent = part.sent.saturating_add(bytes).min(part.size);
+        }
+    }
+
+    pub(super) fn restart(&mut self, key: Key) {
+        if let Some(part) = self.parts.get_mut(&key) {
+            part.sent = 0;
+        }
+    }
+
+    pub(super) fn finish(&mut self, key: Key) {
+        let Some(part) = self.parts.get_mut(&key) else {
+            return;
+        };
+
+        part.sent = part.size;
+        let file = (key.0, part.space, part.doc);
+
+        if self.files_parts(file).all(|part| part.finished()) {
+            self.parts.retain(|key, part| file_of(key, part) != file);
+        }
+    }
+
+    pub(super) fn abandon(&mut self, key: Key) {
+        self.parts.remove(&key);
+    }
+
+    pub(super) fn abandon_all(&mut self, direction: Direction) {
+        self.parts.retain(|(moving, _), _| *moving != direction);
+    }
+
+    fn files_parts(&self, file: File) -> impl Iterator<Item = &Part> {
+        self.parts
+            .iter()
+            .filter(move |(key, part)| file_of(key, part) == file)
+            .map(|(_, part)| part)
+    }
+
+    pub(super) fn overview(&self, paused: bool) -> Overview {
+        let mut files: BTreeMap<File, FileTransfer> = BTreeMap::new();
+
+        for (key, part) in &self.parts {
+            let entry = files.entry(file_of(key, part)).or_insert(FileTransfer {
+                space: part.space,
+                doc: part.doc,
+                direction: key.0,
+                done: 0,
+                total: 0,
+            });
+
+            entry.done += part.sent;
+            entry.total += part.size;
+        }
+
+        listed(files.into_values().collect(), paused)
+    }
+}
+
+fn file_of(key: &Key, part: &Part) -> File {
+    (key.0, part.space, part.doc)
+}
+
+fn listed(mut files: Vec<FileTransfer>, paused: bool) -> Overview {
+    let done = files.iter().map(|file| file.done).sum();
+    let total = files.iter().map(|file| file.total).sum();
+
+    files.sort_by_key(|file| !file.moving());
+    let more = files.len().saturating_sub(MAX_LISTED);
+
+    files.truncate(MAX_LISTED);
+
+    Overview {
+        files,
+        more,
+        done,
+        total,
+        paused,
+    }
+}
+
+static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
+    parts: BTreeMap::new(),
+});
+static EMITTED: Mutex<Option<Instant>> = Mutex::new(None);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+pub fn attach(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
+
+pub fn paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
+}
+
+pub(super) fn set_paused(paused: bool) {
+    PAUSED.store(paused, Ordering::SeqCst);
+    changed(true);
+}
+
+fn record(force: bool, work: impl FnOnce(&mut Ledger)) {
+    if let Ok(mut ledger) = LEDGER.lock() {
+        work(&mut ledger);
+    }
+
+    changed(force);
+}
+
+pub fn overview() -> Overview {
+    LEDGER
+        .lock()
+        .map(|ledger| ledger.overview(paused()))
+        .unwrap_or_default()
+}
+
+fn due(force: bool) -> bool {
+    let Ok(mut emitted) = EMITTED.lock() else {
+        return false;
+    };
+
+    if !force && emitted.is_some_and(|at| at.elapsed() < EMIT_EVERY) {
+        return false;
+    }
+
+    *emitted = Some(Instant::now());
+
+    true
+}
+
+fn changed(force: bool) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+
+    if due(force) {
+        let _ = app.emit(EVENT, overview());
+    }
+}
+
+pub fn expect(direction: Direction, space: Uuid, doc: Uuid, part: Uuid, size: u64) {
+    record(false, |ledger| {
+        ledger.expect((direction, part), space, doc, size)
+    });
+}
+
+pub fn advance(direction: Direction, part: Uuid, bytes: usize) {
+    record(false, |ledger| {
+        ledger.advance((direction, part), bytes as u64)
+    });
+}
+
+pub fn abandon_all(direction: Direction) {
+    record(true, |ledger| ledger.abandon_all(direction));
+}
+
+pub struct Watched {
+    key: Key,
+    finished: bool,
+}
+
+impl Watched {
+    pub fn new(direction: Direction, space: Uuid, doc: Uuid, part: Uuid, size: u64) -> Self {
+        expect(direction, space, doc, part, size);
+
+        Self::existing(direction, part)
+    }
+
+    pub fn existing(direction: Direction, part: Uuid) -> Self {
+        Self {
+            key: (direction, part),
+            finished: false,
+        }
+    }
+
+    pub fn part(&self) -> Uuid {
+        self.key.1
+    }
+
+    pub fn advance(&self, bytes: usize) {
+        advance(self.key.0, self.key.1, bytes);
+    }
+
+    pub fn restart(&self) {
+        record(false, |ledger| ledger.restart(self.key));
+    }
+
+    pub fn finish(mut self) {
+        self.finished = true;
+        record(true, |ledger| ledger.finish(self.key));
+    }
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        if !self.finished {
+            record(true, |ledger| ledger.abandon(self.key));
+        }
+    }
+}
+
+#[tauri::command]
+pub fn transfers() -> Overview {
+    overview()
+}
+
+#[cfg(test)]
+mod tests;

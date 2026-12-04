@@ -1,4 +1,4 @@
-use crate::{Error, Store};
+use crate::{Error, Store, roots};
 use rusqlite::params;
 use uuid::Uuid;
 
@@ -37,11 +37,11 @@ impl Store {
     }
 
     pub fn delete_space(&mut self, space: Uuid) -> Result<(), Error> {
-        let is_workspace = self
+        let is_root = self
             .revision(space)?
-            .is_some_and(|(owner, kind, _)| owner == space && kind == "workspace");
+            .is_some_and(|(owner, kind, _)| owner == space && roots::is_root(&kind));
 
-        if !is_workspace {
+        if !is_root {
             return Err(Error::Invalid);
         }
 

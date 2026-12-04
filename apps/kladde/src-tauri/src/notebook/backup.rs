@@ -1,5 +1,8 @@
 use crate::{
-    attachments::{downloads_folder, encrypted_files, ipc_file_data::FileInput, relay_blobs},
+    attachments::{
+        downloads_folder, encrypted_files, ipc_file_data::FileInput, part_migration, relay_blobs,
+        search_index,
+    },
     notebook::vault::Vault,
 };
 
@@ -204,10 +207,33 @@ async fn complete_bundle(
     }
 
     for (doc, file) in bundle.missing {
-        records.push(relay_blobs::fetch_for_backup(app, vault, space, doc, file).await?);
+        records.push(missing_file(app, vault, space, doc, file).await?);
     }
 
     Ok(records)
+}
+
+async fn missing_file(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    id: Uuid,
+) -> Result<Record, String> {
+    let stored = encrypted_files::read_local(app, vault, space, id)?;
+
+    let Some(local) = stored.filter(|local| local.belongs_to(doc, id)) else {
+        return relay_blobs::fetch_for_backup(app, vault, space, doc, id).await;
+    };
+
+    let bytes = kladde_protocol::encode(&local).map_err(|_| "Invalid attachment")?;
+
+    intact(app, vault, space, Record::File { id, doc, bytes }).await
+}
+
+fn restored() {
+    search_index::wake();
+    part_migration::wake();
 }
 
 async fn intact(
@@ -304,7 +330,7 @@ fn apply_part(
 
     store_part(app, vault, space, &opener.last(sealed).map_err(text)?)?;
     vault.access(app, |store| store.finish_restore(space))?;
-    crate::attachments::search_index::wake();
+    restored();
 
     Ok(None)
 }
@@ -363,7 +389,7 @@ pub fn import_backup(
     }
 
     vault.access(&app, |store| store.restore_archive(b.space, archive))?;
-    crate::attachments::search_index::wake();
+    restored();
 
     Ok(b.space)
 }

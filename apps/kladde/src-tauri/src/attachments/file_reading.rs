@@ -1,11 +1,10 @@
 use super::{
-    encrypted_files::{Local, asset_key, decrypt_local},
+    encrypted_files::{Local, decrypt_local, is_stored, read_local},
     ipc_file_data::file_response,
     relay_blobs::{download_blob, keep_fetched},
 };
 
 use crate::{notebook::vault::Vault, sync::stored_account::for_space};
-use kladde_protocol::decode_attachment;
 use kladde_store::Listing;
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
@@ -58,10 +57,6 @@ pub async fn file_bytes(
         [only] => part_bytes(app, vault, space, doc, *only).await,
         parts => joined(app, vault, space, doc, parts).await,
     }
-}
-
-fn is_stored(app: &AppHandle, vault: &Vault, space: Uuid, id: Uuid) -> Result<bool, String> {
-    vault.access(app, |store| store.has_state(&asset_key(space, id)))
 }
 
 pub fn parts_of(
@@ -155,10 +150,8 @@ pub async fn part_bytes(
     doc: Uuid,
     id: Uuid,
 ) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
-    let local = match vault.access(app, |store| store.state(&asset_key(space, id)))? {
-        Some(bytes) => {
-            decode_attachment(&Zeroizing::new(bytes)).map_err(|_| FileReadError::Invalid)?
-        }
+    let local = match read_local(app, vault, space, id)? {
+        Some(local) => local,
         None => fetch_part(app, vault, space, doc, id).await?,
     };
 

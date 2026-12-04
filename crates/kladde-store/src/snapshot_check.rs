@@ -5,9 +5,13 @@ use crate::{
 
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
+use uuid::Uuid;
 
 const INTACT: &str = "ok";
+const HAS_PARTS: &str =
+    "SELECT exists(SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_parts')";
+const PART_IDS: &str = "SELECT id FROM local_parts";
 const CONTENTS: &str = "SELECT count(*) FILTER (WHERE kind='workspace'),count(*) FILTER (WHERE kind IN ('page','database')) FROM notes";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -29,6 +33,19 @@ pub fn verify_snapshot(path: &Path, key: &[u8; 32]) -> Result<SnapshotContents, 
     }
 
     contents(&db)
+}
+
+pub fn snapshot_parts(path: &Path, key: &[u8; 32]) -> Result<BTreeSet<Uuid>, Error> {
+    let db = read_only(path, key)?;
+
+    if !db.query_row(HAS_PARTS, [], |r| r.get::<_, bool>(0))? {
+        return Ok(BTreeSet::new());
+    }
+
+    Ok(db
+        .prepare(PART_IDS)?
+        .query_map([], |r| crate::uuid_col(r, 0))?
+        .collect::<Result<_, _>>()?)
 }
 
 fn read_only(path: &Path, key: &[u8; 32]) -> Result<Connection, Error> {

@@ -124,6 +124,7 @@ fn erase(db: &Connection, note: &Note, file: Uuid) -> Result<(), Error> {
         "DELETE FROM private_state WHERE id=?1",
         [format!("asset:{}:{file}", note.space)],
     )?;
+    db.execute("DELETE FROM local_parts WHERE id=?1", [&id])?;
     db.execute(
         "INSERT OR IGNORE INTO erased_files VALUES(?1,?2)",
         params![id, note.space.to_string()],

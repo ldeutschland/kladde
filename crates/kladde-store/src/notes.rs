@@ -1,6 +1,6 @@
 use crate::{
-    Error, Note, Store, deletions::IS_ERASED, history, listing, private_state::SET_STATE, search,
-    uuid_col,
+    Error, Note, Store, deletions::IS_ERASED, history, listing, private_state::SET_STATE, roots,
+    search, uuid_col,
 };
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -104,6 +104,7 @@ pub(crate) const MAX_LINKS: usize = 4096;
 fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(), Error> {
     refuse_deleted(tx, note.id)?;
     check_note(note)?;
+    roots::check_fit(tx, note)?;
     let id = note.id.to_string();
     let old = Store::read_note(tx, note.id)?;
 
@@ -153,11 +154,8 @@ pub(crate) fn check_note(note: &Note) -> Result<(), Error> {
         || note.props.len() > MAX_PROPS_BYTES
         || note.links.len() > MAX_LINKS
         || note.parent == Some(note.id)
-        || !matches!(
-            note.kind.as_str(),
-            "workspace" | "page" | "row" | "database" | "chat" | "index"
-        )
-        || (note.kind == "workspace") != (note.id == note.space)
+        || !roots::is_known(&note.kind)
+        || roots::is_root(&note.kind) != (note.id == note.space)
     {
         return Err(Error::Invalid);
     }

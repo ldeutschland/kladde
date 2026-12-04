@@ -2,7 +2,7 @@ use super::Local;
 use super::doc_state_keys::DocKeys;
 use crate::{Cursor, Error, Writing, account::Access};
 use kladde_crypto as c;
-use kladde_protocol::{self as p, Client, Envelope, Server};
+use kladde_protocol::{self as p, Client, Envelope, Server, compat};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -113,6 +113,10 @@ fn queue_outgoing_push(
     let Some((note, rev)) = queued.filter(|(note, _)| note.space == access.space) else {
         return Ok(None);
     };
+
+    if kladde_store::belongs_to_drive(&note.kind) && writing.format < compat::DRIVE_FORMAT {
+        return Err(Error::Protocol(p::Invalid));
+    }
 
     let bytes = Zeroizing::new(p::encode(&kladde_store::wire_form(note))?);
     let pending = Pending {

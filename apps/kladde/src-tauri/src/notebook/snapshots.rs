@@ -1,14 +1,15 @@
 use crate::{
+    attachments::part_files,
     notebook::vault::{self, Vault},
     platform::storage::{available_space, exclude_from_backup},
     sync::SyncState,
 };
 
-use kladde_store::{SnapshotContents, Store, snapshot_contents, verify_snapshot};
+use kladde_store::{SnapshotContents, Store, snapshot_contents, snapshot_parts, verify_snapshot};
 use serde::Serialize;
 use std::{
     cmp::Reverse,
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     fs::{self, File},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -16,6 +17,7 @@ use std::{
 };
 
 use tauri::{AppHandle, Manager, State};
+use uuid::Uuid;
 
 const FOLDER: &str = "snapshots";
 const SUFFIX: &str = ".snapshot";
@@ -332,6 +334,31 @@ fn capture(app: &AppHandle, kind: Kind) -> Result<(), String> {
     Ok(())
 }
 
+fn kept_parts(app: &AppHandle, dir: &Path) -> Result<BTreeSet<Uuid>, String> {
+    let key = vault::stored_key(app)?;
+    let mut kept = app
+        .state::<Vault>()
+        .access(app, |store| store.all_parts())?;
+
+    for name in listed(dir)? {
+        let parts = snapshot_parts(&dir.join(name.file()), &key).map_err(|_| SNAPSHOT_DAMAGED)?;
+
+        kept.extend(parts);
+    }
+
+    Ok(kept)
+}
+
+fn collect_parts(app: &AppHandle, dir: &Path) {
+    let Ok(parts) = part_files::folder(app) else {
+        return;
+    };
+
+    if let Ok(kept) = kept_parts(app, dir) {
+        part_files::collect(&parts, &kept, SystemTime::now());
+    }
+}
+
 fn take(app: &AppHandle, kind: Kind) -> Result<(), String> {
     let state = app.state::<Snapshots>();
     let _busy = state.busy.lock().map_err(|_| UNAVAILABLE)?;
@@ -339,6 +366,7 @@ fn take(app: &AppHandle, kind: Kind) -> Result<(), String> {
 
     if let Ok(dir) = snapshot_folder(app) {
         prune(&dir, now_ms());
+        collect_parts(app, &dir);
     }
 
     state.remember(&outcome);
@@ -487,4 +515,5 @@ pub async fn restore_snapshot(app: AppHandle, id: String) -> Result<(), String> 
 pub fn resume_storage(vault: State<Vault>) {
     vault.resume();
     crate::attachments::search_index::wake();
+    crate::attachments::part_migration::wake();
 }

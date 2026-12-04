@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 pub const PROTOCOL: Range = Range { min: 1, max: 1 };
 pub const LEGACY_PROTOCOL: Range = Range { min: 1, max: 1 };
-pub const FORMAT: u8 = 1;
+pub const FORMAT: u8 = 2;
 pub const LEGACY_FORMAT: u8 = 1;
+pub const NOTEBOOK_FORMAT: u8 = 1;
+pub const DRIVE_FORMAT: u8 = 2;
 pub const PROTOCOL_HEADER: &str = "kladde-protocol";
 pub const FEATURES_HEADER: &str = "kladde-features";
 pub const FORMAT_HEADER: &str = "kladde-format";
@@ -26,9 +28,10 @@ pub enum Feature {
     Outdated,
     Formats,
     Proofs,
+    Drive,
 }
 
-pub const ALL_FEATURES: [Feature; 9] = [
+pub const ALL_FEATURES: [Feature; 10] = [
     Feature::State,
     Feature::BlobList,
     Feature::Checkpoints,
@@ -38,6 +41,7 @@ pub const ALL_FEATURES: [Feature; 9] = [
     Feature::Outdated,
     Feature::Formats,
     Feature::Proofs,
+    Feature::Drive,
 ];
 pub const CLIENT_FEATURES: [Feature; 4] = [
     Feature::Checkpoints,
@@ -69,6 +73,7 @@ impl Feature {
             Feature::Outdated => "outdated",
             Feature::Formats => "formats",
             Feature::Proofs => "proofs",
+            Feature::Drive => "drive",
         }
     }
 

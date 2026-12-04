@@ -117,8 +117,8 @@ Secrets are kept in zeroizing buffers and wiped from memory after use.
 
 ### On the device
 
-- **Notebook database:** everything (pages, databases, versions, search index, sync state, the account keys) lives in a SQLCipher database. Its 256-bit key is generated randomly on first launch and stored in the Keychain. On the iPhone and in signed Mac builds it is marked "accessible when unlocked, this device only", so it never ends up in iCloud or device backups.
-- **Attachments:** every file gets its own random 256-bit key and is encrypted in 64 KiB chunks (XChaCha20-Poly1305 STREAM). Truncating, reordering or swapping chunks makes decryption fail.
+- **Notebook database:** everything except the encrypted attachment contents (pages, databases, versions, search index, sync state, the account keys, the attachment keys) lives in a SQLCipher database. Its 256-bit key is generated randomly on first launch and stored in the Keychain. On the iPhone and in signed Mac builds it is marked "accessible when unlocked, this device only", so it never ends up in iCloud or device backups.
+- **Attachments:** every file is split into parts of up to 8 MiB. Each part gets its own random 256-bit key and is encrypted in 64 KiB chunks (XChaCha20-Poly1305 STREAM). Truncating, reordering or swapping chunks makes decryption fail. The encrypted parts are stored as separate files (`0600`, excluded from backups) next to the database, while their keys stay in the database. Deleting an attachment deletes its key right away, so the leftover file can no longer be decrypted; the file itself is removed once no kept snapshot refers to it.
 - **Quick capture inbox:** web clips and shared items that arrive while the app is closed are encrypted with a separate Keychain key and written with `0600` permissions until the app imports them.
 - **Encrypted backups:** exported backups are encrypted with a key derived from a backup password (at least 12 characters) via Argon2id and a random salt. The file header is authenticated, so a backup cannot be relabelled for a different notebook.
 

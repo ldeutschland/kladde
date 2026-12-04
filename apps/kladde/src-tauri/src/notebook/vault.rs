@@ -107,6 +107,16 @@ impl Vault {
         work(guard.as_mut().ok_or(UNAVAILABLE)?).map_err(|e| e.to_string())
     }
 
+    pub fn with<T>(
+        &self,
+        app: &AppHandle,
+        work: impl FnOnce(&mut Store) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut guard = self.lock(app)?;
+
+        work(guard.as_mut().ok_or(UNAVAILABLE)?)
+    }
+
     pub fn closed(&self) -> Result<MutexGuard<'_, Option<Store>>, String> {
         let mut guard = self.store.lock().map_err(|_| UNAVAILABLE)?;
 

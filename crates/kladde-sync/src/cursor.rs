@@ -185,7 +185,7 @@ impl Cursor {
     ) -> Result<Request, Error> {
         let writing = Writing {
             checkpoints,
-            format: compat::FORMAT,
+            format: compat::NOTEBOOK_FORMAT,
         };
 
         self.push_as(access, doc, data, writing)

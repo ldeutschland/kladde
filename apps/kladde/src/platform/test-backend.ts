@@ -609,6 +609,12 @@ export async function mock<T>(
     case "read_file":
       result = simulatedFiles.get(String(args.id))?.buffer;
       break;
+    case "transfers":
+      result = { files: [], more: 0, done: 0, total: 0, paused: false };
+      break;
+    case "pause_transfers":
+    case "resume_transfers":
+      break;
     case "preview_attachment":
     case "attachment_thumbnail":
       result = simulatedPreview(String(args.file), Number(args.index ?? 0));

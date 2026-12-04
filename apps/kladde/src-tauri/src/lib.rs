@@ -72,6 +72,13 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 
     #[cfg(all(target_os = "macos", feature = "browser-extension"))]
     capture::browser_extension_setup::refresh();
+    attachments::transfers::attach(app.handle());
+    let handle = app.handle().clone();
+
+    tauri::async_runtime::spawn(async move { attachments::uploads::load_pause(&handle) });
+    tauri::async_runtime::spawn(attachments::part_migration::move_to_disk(
+        app.handle().clone(),
+    ));
     tauri::async_runtime::spawn(attachments::search_index::index_files(app.handle().clone()));
     tauri::async_runtime::spawn(local_ai::semantic::index(app.handle().clone()));
     platform::app_lifecycle::start(app.handle().clone());
@@ -165,6 +172,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::backup::export_backup,
         attachments::encrypted_files::add_file,
         attachments::file_reading::read_file,
+        attachments::transfers::transfers,
+        attachments::uploads::pause_transfers,
+        attachments::uploads::resume_transfers,
         attachments::downloads_folder::save_download,
         attachments::downloads_folder::export_file,
         capture::audio_notes::audio_start,

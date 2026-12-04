@@ -12,11 +12,16 @@ const ANCHOR_AGE: i64 = 30 * DAY;
 pub(super) const MAX_ANCHORS: i64 = 100;
 const ROUTINE_TIERS: [(i64, i64); 2] = [(HOUR, 10 * 60), (DAY, DAY)];
 pub(super) const UNVERSIONED_KIND: &str = "index";
+const UNVERSIONED_KINDS: [&str; 4] = [UNVERSIONED_KIND, "drive", "folder", "file"];
 const CAPTURE: &str = "INSERT INTO versions(id,rev,time,record,cause,origin) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id,rev) DO UPDATE SET origin=CASE WHEN versions.cause IS NULL THEN excluded.origin ELSE versions.origin END,cause=COALESCE(versions.cause,excluded.cause)";
 const EXPIRE: &str = "DELETE FROM versions WHERE id=?1 AND label IS NULL AND time<?2";
 const DEMOTE: &str = "UPDATE versions SET cause=NULL WHERE id=?1 AND label IS NULL AND cause IS NOT NULL AND rev NOT IN (SELECT rev FROM versions WHERE id=?1 AND label IS NULL AND cause IS NOT NULL ORDER BY rev DESC LIMIT ?2)";
 const THIN_ROUTINE: &str = "DELETE FROM versions WHERE id=?1 AND label IS NULL AND cause IS NULL AND time<?2 AND rev NOT IN (SELECT max(rev) FROM versions WHERE id=?1 AND label IS NULL AND cause IS NULL AND time<?2 GROUP BY time/?3)";
 const THIN_UNNAMED: &str = "DELETE FROM versions WHERE id=?1 AND label IS NULL AND time<?2 AND rev NOT IN (SELECT max(rev) FROM versions WHERE id=?1 AND label IS NULL AND time<?2 GROUP BY time/?3)";
+
+pub(super) fn is_unversioned(kind: &str) -> bool {
+    UNVERSIONED_KINDS.contains(&kind)
+}
 
 fn saved_at(db: &Connection, id: &str) -> Result<Option<i64>, Error> {
     let time = db.query_row("SELECT time FROM save_times WHERE id=?1", [id], |r| {
@@ -52,7 +57,7 @@ pub(crate) fn capture(
 ) -> Result<(), Error> {
     let id = previous.id.to_string();
 
-    if previous.kind == UNVERSIONED_KIND {
+    if is_unversioned(&previous.kind) {
         db.execute("DELETE FROM versions WHERE id=?1", [&id])?;
 
         return Ok(());
