@@ -42,6 +42,7 @@ const ROLE_PAGE_LIMIT = 10;
 const ROOT_KEY = "aiRoot";
 const FOLDER_PREFIX = "aiFolder:";
 const TREE_PREFIX = "aiTree:";
+const MIGRATED_PREFIX = "aiMigrated:";
 const ROOT_SLOT = "root";
 const MEMORY_PAGE_KEY = "aiMemoryPage";
 const MEMORY_AUTO_KEY = "aiMemoryAuto";
@@ -256,8 +257,23 @@ async function mergeInto(book: Notebook, from: string, into: string) {
   const patch = keptOut ? { parent: into, aiExcluded: true } : { parent: into };
 
   for (const child of movable) await book.change(child.id, patch);
-  if (movable.length === children.length && !book.pages.get(from)?.archived)
+  if (movable.length < children.length || !awaitsMigration(book, from)) return;
+  book.settings.set(MIGRATED_PREFIX + from, true);
+  if (!(await hasOwnText(book, from)))
     await book.change(from, { archived: Date.now() });
+}
+
+function awaitsMigration(book: Notebook, id: string) {
+  return (
+    !book.pages.get(id)?.archived &&
+    book.settings.get(MIGRATED_PREFIX + id) === undefined
+  );
+}
+
+async function hasOwnText(book: Notebook, id: string) {
+  const entry = await book.load(id).catch(() => null);
+
+  return !entry || markdown(entry).trim() !== "";
 }
 
 function requireFixedId(book: Notebook, slot: FixedSlot) {
