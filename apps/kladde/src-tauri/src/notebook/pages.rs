@@ -3,6 +3,9 @@ use kladde_store::Note;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
+const MAX_ERASED_LOOKUP: usize = 16;
+const TOO_MANY_NOTES: &str = "Too many notes to check";
+
 #[tauri::command]
 pub fn spaces(app: AppHandle, vault: State<Vault>) -> Result<Vec<(Uuid, String)>, String> {
     vault.access(&app, |store| store.spaces())
@@ -121,4 +124,17 @@ pub fn backlinks(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Vec<Uu
 #[tauri::command]
 pub fn forget(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
     vault.access(&app, |store| store.forget(id))
+}
+
+#[tauri::command]
+pub fn erased_notes(
+    app: AppHandle,
+    vault: State<Vault>,
+    ids: Vec<Uuid>,
+) -> Result<Vec<Uuid>, String> {
+    if ids.len() > MAX_ERASED_LOOKUP {
+        return Err(TOO_MANY_NOTES.into());
+    }
+
+    vault.access(&app, |store| store.erased(&ids))
 }

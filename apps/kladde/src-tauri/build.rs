@@ -226,6 +226,7 @@ fn build_tauri() {
         "shared_version",
         "drop_shared_version",
         "forget",
+        "erased_notes",
         "ai_policy",
         "ai_settings",
         "ai_key",

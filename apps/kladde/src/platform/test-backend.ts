@@ -711,6 +711,9 @@ export async function mock<T>(
       dropShared(history, data[String(args.doc)], String(args.file));
       localStorage.setItem(VERSIONS, JSON.stringify(history));
       break;
+    case "erased_notes":
+      result = [];
+      break;
     case "forget":
     case "discard_rescued":
       markRows(Object.values(data).filter((n) => n.id === args.id));

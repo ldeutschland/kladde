@@ -1,5 +1,6 @@
 import { markdown, writeMarkdown } from "../notebook/content";
 import { withLinksHidden } from "../editor/pageLinkSpec";
+import { command } from "../platform/native";
 import {
   mayMove,
   type Entry,
@@ -286,16 +287,47 @@ async function placeFixedPage(
     await book.change(id, { parent });
 }
 
-async function settleRoot(book: Notebook, t: T, root: string) {
+async function erasedFixedIds(book: Notebook, tree: AiTree) {
+  const ids = [...Object.values(tree), requireFixedId(book, "learned")];
+  const erased = await command<unknown>("erased_notes", { ids });
+
+  return new Set(
+    Array.isArray(erased)
+      ? erased.filter((id): id is string => typeof id === "string")
+      : [],
+  );
+}
+
+function forgetErased(book: Notebook, erased: Set<string>) {
+  for (const id of erased) {
+    if (book.pages.has(id)) book.pages.delete(id);
+    book.release(id);
+  }
+}
+
+async function settleRoot(
+  book: Notebook,
+  t: T,
+  root: string,
+  erased: Set<string>,
+) {
   if (book.pages.has(root)) return placeFixedPage(book, root, null);
+  if (erased.has(root)) return;
   book.add(t("aiTree"), "page", null, root);
   await book.change(root, { icon: ROOT_ICON });
 }
 
-async function settleFolder(book: Notebook, t: T, tree: AiTree, role: AiRole) {
+async function settleFolder(
+  book: Notebook,
+  t: T,
+  tree: AiTree,
+  role: AiRole,
+  erased: Set<string>,
+) {
   const id = tree[role];
 
   if (book.pages.has(id)) return placeFixedPage(book, id, tree.root);
+  if (erased.has(id)) return;
   book.add(t(ROLE_LABELS[role]), "page", tree.root, id);
 }
 
@@ -319,10 +351,15 @@ async function adoptLegacyTrees(book: Notebook, tree: AiTree) {
     await mergeInto(book, legacy.id, tree.root);
 }
 
-function keepOlderVersionsInStep(book: Notebook, tree: AiTree) {
+function keepOlderVersionsInStep(
+  book: Notebook,
+  tree: AiTree,
+  erased: Set<string>,
+) {
   const learned = requireFixedId(book, "learned");
 
-  for (const slot of TREE_SLOTS) claim(book, tree[slot], slot);
+  for (const slot of TREE_SLOTS)
+    if (!erased.has(tree[slot])) claim(book, tree[slot], slot);
   if (book.pages.has(learned) && book.settings.get(MEMORY_PAGE_KEY) !== learned)
     book.settings.set(MEMORY_PAGE_KEY, learned);
 }
@@ -330,12 +367,14 @@ function keepOlderVersionsInStep(book: Notebook, tree: AiTree) {
 export async function ensureAiTree(book: Notebook, t: T) {
   await book.pages.whole();
   const tree = fixedTree(book);
+  const erased = await erasedFixedIds(book, tree);
 
-  await settleRoot(book, t, tree.root);
-  for (const role of AI_ROLES) await settleFolder(book, t, tree, role);
+  forgetErased(book, erased);
+  await settleRoot(book, t, tree.root, erased);
+  for (const role of AI_ROLES) await settleFolder(book, t, tree, role, erased);
   await adoptLegacyTrees(book, tree);
   await placeFixedPage(book, requireFixedId(book, "learned"), tree.memory);
-  keepOlderVersionsInStep(book, tree);
+  keepOlderVersionsInStep(book, tree, erased);
 
   return tree;
 }
@@ -446,8 +485,11 @@ export async function memoryPage(book: Notebook, t: T) {
     throw Error("The memory folder is excluded from AI");
 
   if (!book.pages.has(learned)) {
+    const erased = await erasedFixedIds(book, tree);
+
+    if (erased.has(learned)) throw Error("The memory page was deleted");
     book.add(t("aiMemoryLearned"), "page", tree.memory, learned);
-    keepOlderVersionsInStep(book, tree);
+    keepOlderVersionsInStep(book, tree, erased);
   }
 
   if (aiExcluded(book, learned))

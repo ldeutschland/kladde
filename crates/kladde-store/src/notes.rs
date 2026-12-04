@@ -1,4 +1,8 @@
-use crate::{Error, Note, Store, history, listing, private_state::SET_STATE, search, uuid_col};
+use crate::{
+    Error, Note, Store, deletions::IS_ERASED, history, listing, private_state::SET_STATE, search,
+    uuid_col,
+};
+
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
@@ -130,11 +134,7 @@ fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(),
 }
 
 fn refuse_deleted(tx: &Connection, id: Uuid) -> Result<(), Error> {
-    if tx.query_row(
-        "SELECT exists(SELECT 1 FROM deletions WHERE id=?1)",
-        [id.to_string()],
-        |row| row.get::<_, bool>(0),
-    )? {
+    if tx.query_row(IS_ERASED, [id.to_string()], |row| row.get::<_, bool>(0))? {
         return Err(Error::Conflict);
     }
 

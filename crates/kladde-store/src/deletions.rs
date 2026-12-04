@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 const DISCARD_BATCH: i64 = 2000;
+pub(crate) const IS_ERASED: &str = "SELECT exists(SELECT 1 FROM deletions WHERE id=?1)";
 const FORGOTTEN_NOTES: &str =
     "SELECT id,data FROM notes WHERE space=?2 AND (id=?1 OR (parent=?1 AND kind='row'))";
 const ERASE_TEXT: &str = "INSERT OR IGNORE INTO erased_texts VALUES(?1,?2,?3,?4)";
@@ -332,6 +333,19 @@ impl Store {
             .prepare("SELECT id FROM deletions WHERE space=?1 AND confirmed=0")?
             .query_map([space.to_string()], |r| uuid_col(r, 0))?
             .collect::<Result<_, _>>()?)
+    }
+
+    pub fn erased(&self, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+        let mut is_erased = self.0.prepare(IS_ERASED)?;
+        let mut erased = Vec::new();
+
+        for id in ids {
+            if is_erased.query_row([id.to_string()], |row| row.get::<_, bool>(0))? {
+                erased.push(*id);
+            }
+        }
+
+        Ok(erased)
     }
 
     pub fn deleted(&self, id: Uuid) -> Result<(), Error> {
