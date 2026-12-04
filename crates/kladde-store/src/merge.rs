@@ -1,7 +1,6 @@
 use crate::{
     Error, Note, Store, history,
     notes::{MAX_LINKS, check_note},
-    revert::revert,
 };
 
 use uuid::Uuid;
@@ -193,7 +192,7 @@ impl Store {
         known: &Note,
         checkpoint: (&str, &[u8]),
     ) -> Result<bool, Error> {
-        if !revert(doc, &restored(&known.data)?) {
+        if !self.undo_restored(doc, known.id)? {
             self.save_with(&[merged], true, Some(checkpoint))?;
 
             return Ok(true);
@@ -211,6 +210,18 @@ impl Store {
         self.0.execute_batch("RELEASE reassert")?;
 
         result.map(|()| true)
+    }
+
+    fn undo_restored(&self, doc: &Doc, id: Uuid) -> Result<bool, Error> {
+        let Some(undo) = self.restored_undo(id)? else {
+            return Ok(false);
+        };
+
+        let before = doc.transact().snapshot();
+
+        apply(doc, &undo)?;
+
+        Ok(doc.transact().snapshot() != before)
     }
 
     fn keep_reverted(
@@ -246,7 +257,7 @@ fn apply(doc: &Doc, data: &[u8]) -> Result<(), Error> {
         .map_err(|_| Error::Invalid)
 }
 
-fn restored(state: &[u8]) -> Result<Doc, Error> {
+pub(crate) fn restored(state: &[u8]) -> Result<Doc, Error> {
     let doc = Doc::new();
 
     if !state.is_empty() {

@@ -364,7 +364,21 @@ fn stage(app: &AppHandle, source: &Path, staged: &Path) -> Result<(), String> {
     let key = vault::stored_key(app)?;
     let mut store = Store::open(staged, &key).map_err(|_| SNAPSHOT_DAMAGED)?;
 
-    store.mark_restored().map_err(|e| e.to_string())
+    store.mark_restored().map_err(|e| e.to_string())?;
+
+    remember_undo(app, &mut store)
+}
+
+fn remember_undo(app: &AppHandle, staged: &mut Store) -> Result<(), String> {
+    let vault = app.state::<Vault>();
+    let Ok(live) = vault.lock(app) else {
+        return Ok(());
+    };
+
+    match live.as_ref() {
+        Some(live) => staged.remember_undo(live).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
 }
 
 fn swap(app: &AppHandle, dir: &Path, staged: &Path) -> Result<(), String> {

@@ -30,6 +30,12 @@ pub async fn sync_space(
     };
 
     finish_round(local, client, access, synced, report).await;
+
+    if report.stopped.is_none()
+        && let Err(error) = local.with(|store| store.settle_restored_space(access.space))
+    {
+        report.stopped = Some(error_code(&error));
+    }
 }
 
 pub async fn sync_latest(
