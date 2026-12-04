@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 const DETAIL_TYPE: &str = "anthropic.web_search";
 const KEPT_BYTES: usize = 150_000;
@@ -48,37 +49,116 @@ impl Searches {
 
     pub(super) fn finish(&mut self, result: &Value) -> Option<Value> {
         self.count += 1;
-        let position = self
+        let Some(position) = self
             .pending
             .iter()
-            .position(|call| result["tool_use_id"] == call.id.as_str())?;
-        let call = self.pending.remove(position);
-        let input: Value = serde_json::from_str(&call.input).ok()?;
+            .position(|call| result["tool_use_id"] == call.id.as_str())
+        else {
+            return Some(json!({"type": DETAIL_TYPE, "result": result}));
+        };
 
-        Some(
-            json!({"type": DETAIL_TYPE, "call": {"id": call.id, "input": input}, "result": result}),
-        )
+        let call = recorded(self.pending.remove(position))?;
+
+        Some(json!({"type": DETAIL_TYPE, "call": call, "result": result}))
+    }
+
+    pub(super) fn open_calls(&mut self) -> Vec<Value> {
+        self.pending
+            .drain(..)
+            .filter_map(recorded)
+            .map(|call| json!({"type": DETAIL_TYPE, "call": call}))
+            .collect()
     }
 }
 
-pub(super) fn blocks(detail: &Value) -> Option<[Value; 2]> {
-    let id = identifier(&detail["call"]["id"])?;
-    let query = bounded(&detail["call"]["input"]["query"], MAX_QUERY_LENGTH)?;
-    let result = &detail["result"];
-    let matches = detail["type"] == DETAIL_TYPE
-        && result["type"] == "web_search_tool_result"
-        && result["tool_use_id"] == id;
+fn recorded(call: Call) -> Option<Value> {
+    let input: Value = serde_json::from_str(&call.input).ok()?;
 
-    if !matches {
+    Some(json!({"id": call.id, "input": input}))
+}
+
+pub(super) struct Replay {
+    called: HashSet<String>,
+    answered: HashSet<String>,
+}
+
+impl Replay {
+    pub(super) fn of(messages: &[Value]) -> Self {
+        let mut replay = Self {
+            called: HashSet::new(),
+            answered: HashSet::new(),
+        };
+
+        let replayed = messages
+            .iter()
+            .flat_map(|message| {
+                message["reasoning_details"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+            })
+            .filter_map(blocks)
+            .flatten();
+
+        for block in replayed {
+            replay.called.extend(block["id"].as_str().map(String::from));
+            replay
+                .answered
+                .extend(block["tool_use_id"].as_str().map(String::from));
+        }
+
+        replay
+    }
+
+    pub(super) fn keeps(&self, block: &Value, open_calls_allowed: bool) -> bool {
+        let known = |field: &str, ids: &HashSet<String>| {
+            block[field].as_str().is_some_and(|id| ids.contains(id))
+        };
+
+        match block["type"].as_str() {
+            Some("server_tool_use") => open_calls_allowed || known("id", &self.answered),
+            Some("web_search_tool_result") => known("tool_use_id", &self.called),
+            _ => true,
+        }
+    }
+}
+
+pub(super) fn blocks(detail: &Value) -> Option<Vec<Value>> {
+    if detail["type"] != DETAIL_TYPE {
         return None;
     }
 
+    let call = &detail["call"];
+    let result = &detail["result"];
+
+    match (call.is_null(), result.is_null()) {
+        (false, false) => {
+            let call = call_block(call)?;
+            let result = result_block(result)?;
+
+            (call["id"] == result["tool_use_id"]).then(|| vec![call, result])
+        }
+        (false, true) => Some(vec![call_block(call)?]),
+        (true, false) => Some(vec![result_block(result)?]),
+        (true, true) => None,
+    }
+}
+
+fn call_block(call: &Value) -> Option<Value> {
+    let id = identifier(&call["id"])?;
+    let query = bounded(&call["input"]["query"], MAX_QUERY_LENGTH)?;
+
+    Some(
+        json!({"type": "server_tool_use", "id": id, "name": "web_search", "input": {"query": query}}),
+    )
+}
+
+fn result_block(result: &Value) -> Option<Value> {
+    let id = identifier(&result["tool_use_id"])?;
     let content = content(&result["content"])?;
 
-    Some([
-        json!({"type": "server_tool_use", "id": id, "name": "web_search", "input": {"query": query}}),
-        json!({"type": "web_search_tool_result", "tool_use_id": id, "content": content}),
-    ])
+    (result["type"] == "web_search_tool_result")
+        .then(|| json!({"type": "web_search_tool_result", "tool_use_id": id, "content": content}))
 }
 
 fn bounded(value: &Value, max_length: usize) -> Option<&str> {

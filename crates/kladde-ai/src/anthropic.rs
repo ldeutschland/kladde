@@ -25,7 +25,7 @@ pub(crate) fn authorized(request: RequestBuilder, key: &str) -> RequestBuilder {
 }
 
 pub(crate) fn body(model: &Model, turn: Turn, max_tokens: u32) -> Value {
-    let (system, messages) = conversation(&turn.messages);
+    let (system, messages) = conversation(&turn.messages, turn.web_search);
     let max_uses = WEB_SEARCHES_PER_REQUEST.saturating_add(searches_this_turn(&messages));
     let mut body =
         json!({"model": model.id, "max_tokens": max_tokens, "messages": messages, "stream": true});
@@ -76,14 +76,23 @@ fn tool(tool: &Value) -> Value {
     out
 }
 
-fn conversation(messages: &[Value]) -> (String, Vec<Value>) {
+fn conversation(messages: &[Value], web_search: bool) -> (String, Vec<Value>) {
     let mut system = vec![];
     let mut turns = vec![];
+    let replay = search::Replay::of(messages);
+    let last_answer = messages
+        .iter()
+        .rposition(|message| message["role"] == "assistant");
 
-    for message in messages {
+    for (index, message) in messages.iter().enumerate() {
         match message["role"].as_str() {
             Some("system") => system.extend(message["content"].as_str()),
-            Some("assistant") => append(&mut turns, "assistant", assistant_blocks(message)),
+            Some("assistant") => {
+                let open_calls_allowed = web_search && Some(index) == last_answer;
+                let blocks = assistant_blocks(message, &replay, open_calls_allowed);
+
+                append(&mut turns, "assistant", blocks);
+            }
             Some("tool") => append(&mut turns, "user", vec![tool_result(message)]),
             _ => append(&mut turns, "user", text_blocks(message)),
         }
@@ -120,12 +129,19 @@ fn text_blocks(message: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn assistant_blocks(message: &Value) -> Vec<Value> {
+fn assistant_blocks(
+    message: &Value,
+    replay: &search::Replay,
+    open_calls_allowed: bool,
+) -> Vec<Value> {
     let details = message["reasoning_details"]
         .as_array()
         .into_iter()
         .flatten();
-    let searches = details.filter_map(search::blocks).flatten();
+    let searches = details
+        .filter_map(search::blocks)
+        .flatten()
+        .filter(|block| replay.keeps(block, open_calls_allowed));
     let calls = message["tool_calls"].as_array().into_iter().flatten();
 
     searches
@@ -164,6 +180,10 @@ pub(crate) async fn stream(
         let event: Value = serde_json::from_str(data).map_err(|_| Error::Response)?;
 
         if event["type"] == "message_stop" {
+            for call in reply.searches.open_calls() {
+                send(chunk::reasoning(call))?;
+            }
+
             let tokens = reply.tokens();
 
             send(chunk::usage(tokens, reply.searches.count))?;
