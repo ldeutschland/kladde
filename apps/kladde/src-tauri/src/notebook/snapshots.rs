@@ -318,7 +318,6 @@ fn capture(app: &AppHandle, kind: Kind) -> Result<(), String> {
 
     fs::rename(&partial, dir.join(name.file())).map_err(|_| COPY_FAILED)?;
     sync_path(&dir);
-    prune(&dir, name.time);
 
     Ok(())
 }
@@ -327,6 +326,10 @@ fn take(app: &AppHandle, kind: Kind) -> Result<(), String> {
     let state = app.state::<Snapshots>();
     let _busy = state.busy.lock().map_err(|_| UNAVAILABLE)?;
     let outcome = capture(app, kind);
+
+    if let Ok(dir) = snapshot_folder(app) {
+        prune(&dir, now_ms());
+    }
 
     state.remember(&outcome);
 
