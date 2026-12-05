@@ -96,7 +96,7 @@ async fn link_space(
 ) -> Result<(), String> {
     if vault
         .access(app, |store| store.get(space))?
-        .is_none_or(|n| n.kind != "workspace")
+        .is_none_or(|n| n.space != space || !kladde_store::is_root(&n.kind))
     {
         return Err("Unknown workspace".into());
     }

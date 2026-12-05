@@ -514,7 +514,8 @@ export async function mock<T>(
     case "load_manifest": {
       const n = data[String(args.id)];
 
-      if (!n || n.kind !== "workspace") throw Error("Unknown notebook");
+      if (!n || n.kind !== (args.kind ?? "workspace"))
+        throw Error("Unknown notebook");
       const bytes = new Uint8Array(n.data.length + 8);
 
       new DataView(bytes.buffer).setBigInt64(0, BigInt(n.rev), true);
@@ -606,6 +607,26 @@ export async function mock<T>(
       result = id;
       break;
     }
+    case "drive_add_part": {
+      const id = crypto.randomUUID();
+
+      simulatedFiles.set(id, Uint8Array.from(args.body as Uint8Array));
+      result = id;
+      break;
+    }
+    case "drive_status":
+      result = {
+        local:
+          Object.values(data)
+            .filter((n) => n.kind === "drive")
+            .map((n) => n.id)
+            .sort()[0] ?? null,
+        stray: [],
+      };
+      break;
+    case "adopt_drives":
+      result = null;
+      break;
     case "read_file":
       result = simulatedFiles.get(String(args.id))?.buffer;
       break;

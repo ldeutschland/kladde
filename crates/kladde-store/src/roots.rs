@@ -5,16 +5,18 @@ use uuid::Uuid;
 pub const NOTEBOOK: &str = "workspace";
 pub const DRIVE: &str = "drive";
 pub(crate) const LISTING: &str = "index";
+pub const FOLDER: &str = "folder";
+pub const FILE: &str = "file";
 
 const NOTEBOOK_ITEMS: [&str; 4] = ["page", "row", "database", "chat"];
-const DRIVE_ITEMS: [&str; 2] = ["folder", "file"];
+const DRIVE_ITEMS: [&str; 2] = [FOLDER, FILE];
 const ROOT_KIND: &str =
     "SELECT kind FROM notes WHERE id=?1 AND space=?1 AND kind IN ('workspace','drive')";
 const KINDS_IN_SPACE: &str = "SELECT DISTINCT kind FROM notes WHERE space=?1 AND id!=?1";
 const ROOTS: &str =
     "SELECT id,title,kind FROM notes WHERE kind IN ('workspace','drive') ORDER BY rowid";
 
-pub(crate) fn is_root(kind: &str) -> bool {
+pub fn is_root(kind: &str) -> bool {
     matches!(kind, NOTEBOOK | DRIVE)
 }
 

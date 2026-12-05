@@ -3,6 +3,8 @@ mod attachment_files;
 mod backup;
 mod database_rows;
 mod deletions;
+mod drive_adoption;
+mod drive_files;
 mod history;
 mod listing;
 mod local_parts;
@@ -26,13 +28,18 @@ mod space_deletion;
 pub use archive::Archive;
 pub use backup::{Bundle, Record};
 pub use database_rows::{ROW_PAGE, RowChange, RowRecord};
+pub use drive_files::{
+    FileState, MAX_LISTED_PARTS, MAX_NAME_CHARS, MAX_REVISION_PARTS, MAX_REVISIONS, PART_BYTES,
+    Revision, file_state, heads_of,
+};
+
 pub use history::Version;
 pub use local_parts::{PART_KEY_BYTES, PartKey};
 pub use merge::{Incoming, wire_form};
 pub use part_hashes::{Hash, Listing};
 pub use parts::MAX_FILE_PARTS;
 pub use passages::{EmbeddedPassage, PassageProgress, PassageSource, PassageVector};
-pub use roots::{DRIVE, NOTEBOOK, belongs_to_drive};
+pub use roots::{DRIVE, FILE, FOLDER, NOTEBOOK, belongs_to_drive, is_root};
 pub use search::{Attachment, AttachmentJob, ExtractedText, Passage, SearchHit};
 pub use shared_versions::{SharedVersion, Shares};
 pub use snapshot_check::{SnapshotContents, snapshot_contents, snapshot_parts, verify_snapshot};

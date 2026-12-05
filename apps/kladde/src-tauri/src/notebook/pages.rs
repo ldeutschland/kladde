@@ -21,8 +21,10 @@ pub fn load_manifest(
     app: AppHandle,
     vault: State<Vault>,
     id: Uuid,
+    kind: Option<String>,
 ) -> Result<tauri::ipc::Response, String> {
-    let note = workspace_note(&app, &vault, id)?;
+    let kind = kind.as_deref().unwrap_or(kladde_store::NOTEBOOK);
+    let note = root_note(&app, &vault, id, kind)?;
 
     search_index::wake();
     crate::local_ai::semantic::wake();
@@ -30,12 +32,12 @@ pub fn load_manifest(
     Ok(with_revision_prefix(note.rev, &note.data))
 }
 
-fn workspace_note(app: &AppHandle, vault: &Vault, id: Uuid) -> Result<Note, String> {
+fn root_note(app: &AppHandle, vault: &Vault, id: Uuid, kind: &str) -> Result<Note, String> {
     let note = vault
         .access(app, |store| store.get(id))?
         .ok_or("Unknown notebook")?;
 
-    if note.kind != "workspace" || note.space != id {
+    if !kladde_store::is_root(kind) || note.kind != kind || note.space != id {
         return Err("Invalid notebook".into());
     }
 
@@ -53,7 +55,7 @@ pub fn opened_space(app: AppHandle, vault: State<Vault>) -> Result<Option<Uuid>,
 
 #[tauri::command]
 pub fn remember_space(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
-    workspace_note(&app, &vault, id)?;
+    root_note(&app, &vault, id, kladde_store::NOTEBOOK)?;
 
     vault.access(&app, |store| store.set_state(OPENED_SPACE, id.as_bytes()))
 }

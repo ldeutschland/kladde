@@ -1,0 +1,157 @@
+use crate::{
+    attachments::{
+        encrypted_files::{FILE_PART_BYTES, store_new},
+        search_index,
+    },
+    notebook::vault::Vault,
+    sync::{
+        live_watch,
+        stored_account::{confirmed_access, known_remote_spaces},
+    },
+};
+
+use kladde_store::{DRIVE, FILE, Store};
+use serde::Serialize;
+use std::collections::BTreeSet;
+use tauri::{
+    AppHandle, Manager, State,
+    ipc::{InvokeBody, Request},
+};
+
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const SPACE_HEADER: &str = "kladde-space";
+const DOC_HEADER: &str = "kladde-doc";
+const NOT_A_FILE: &str = "Not a Drive file";
+const INVALID_PART: &str = "Invalid file part";
+const UNAVAILABLE: &str = "Drive unavailable";
+
+#[derive(Serialize)]
+pub struct DriveStatus {
+    local: Option<Uuid>,
+    stray: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct Adoption {
+    drive: Uuid,
+    moved: Vec<Uuid>,
+}
+
+fn remote_spaces(app: &AppHandle, vault: &Vault) -> BTreeSet<Uuid> {
+    let Ok(Some(access)) = confirmed_access(vault, app) else {
+        return BTreeSet::new();
+    };
+
+    known_remote_spaces(vault, app, &access).unwrap_or_default()
+}
+
+pub(super) fn choose(drives: &BTreeSet<Uuid>, remote: &BTreeSet<Uuid>) -> DriveStatus {
+    let local = drives
+        .iter()
+        .find(|id| remote.contains(id))
+        .or_else(|| drives.first())
+        .copied();
+    let stray = drives
+        .iter()
+        .filter(|id| Some(**id) != local && !remote.contains(id))
+        .copied()
+        .collect();
+
+    DriveStatus { local, stray }
+}
+
+fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
+    let roots = vault.access(app, |store| store.roots())?;
+    let drives = roots
+        .into_iter()
+        .filter(|(_, _, kind)| kind == DRIVE)
+        .map(|(id, _, _)| id)
+        .collect();
+
+    Ok(choose(&drives, &remote_spaces(app, vault)))
+}
+
+#[tauri::command]
+pub fn drive_status(app: AppHandle, vault: State<Vault>) -> Result<DriveStatus, String> {
+    status(&app, &vault)
+}
+
+#[tauri::command]
+pub fn adopt_drives(app: AppHandle, vault: State<Vault>) -> Result<Option<Adoption>, String> {
+    let DriveStatus { local, stray } = status(&app, &vault)?;
+    let Some(drive) = local else {
+        return Ok(None);
+    };
+
+    let mut moved = Vec::new();
+
+    for from in stray {
+        moved.extend(vault.access(&app, |store| store.adopt_drive(from, drive))?);
+    }
+
+    search_index::wake();
+    live_watch::wake(&app);
+
+    Ok(Some(Adoption { drive, moved }))
+}
+
+fn header_id(request: &Request<'_>, name: &str) -> Result<Uuid, String> {
+    let id: Uuid = request
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .ok_or(INVALID_PART)?;
+
+    if id.get_version_num() != 4 {
+        return Err(INVALID_PART.into());
+    }
+
+    Ok(id)
+}
+
+fn part_body(request: &Request<'_>) -> Result<Zeroizing<Vec<u8>>, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(INVALID_PART.into());
+    };
+
+    if bytes.len() > FILE_PART_BYTES {
+        return Err(INVALID_PART.into());
+    }
+
+    Ok(Zeroizing::new(bytes.clone()))
+}
+
+fn is_drive_file(store: &Store, space: Uuid, doc: Uuid) -> Result<bool, kladde_store::Error> {
+    let file = store
+        .revision(doc)?
+        .is_some_and(|(owner, kind, _)| owner == space && kind == FILE);
+
+    Ok(file && store.root_kind(space)?.as_deref() == Some(DRIVE))
+}
+
+fn add_part(app: &AppHandle, space: Uuid, doc: Uuid, bytes: &[u8]) -> Result<Uuid, String> {
+    let vault = app.state::<Vault>();
+
+    if !vault.access(app, |store| is_drive_file(store, space, doc))? {
+        return Err(NOT_A_FILE.into());
+    }
+
+    store_new(app, &vault, space, doc, bytes)
+}
+
+#[tauri::command]
+pub async fn drive_add_part(app: AppHandle, request: Request<'_>) -> Result<Uuid, String> {
+    let space = header_id(&request, SPACE_HEADER)?;
+    let doc = header_id(&request, DOC_HEADER)?;
+    let bytes = part_body(&request)?;
+
+    tauri::async_runtime::spawn_blocking(move || add_part(&app, space, doc, &bytes))
+        .await
+        .map_err(|_| UNAVAILABLE)?
+}
+
+#[cfg(test)]
+mod tests;

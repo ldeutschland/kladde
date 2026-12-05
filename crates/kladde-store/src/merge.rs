@@ -270,7 +270,7 @@ pub(crate) fn restored(state: &[u8]) -> Result<Doc, Error> {
     Ok(doc)
 }
 
-fn full_state(doc: &Doc) -> Vec<u8> {
+pub(crate) fn full_state(doc: &Doc) -> Vec<u8> {
     doc.transact()
         .encode_state_as_update_v1(&StateVector::default())
 }

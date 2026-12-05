@@ -1,6 +1,6 @@
 use crate::{
-    Error, Note, Store, deletions::IS_ERASED, history, listing, private_state::SET_STATE, roots,
-    search, uuid_col,
+    Error, Note, Store, deletions::IS_ERASED, drive_files, history, listing,
+    private_state::SET_STATE, roots, search, uuid_col,
 };
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -101,10 +101,15 @@ const MAX_DATA_BYTES: usize = 4_194_304;
 const MAX_PROPS_BYTES: usize = 262144;
 pub(crate) const MAX_LINKS: usize = 4096;
 
-fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(), Error> {
+pub(crate) fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(), Error> {
     refuse_deleted(tx, note.id)?;
     check_note(note)?;
     roots::check_fit(tx, note)?;
+
+    if note.kind == roots::FILE {
+        drive_files::check_file(&note.data)?;
+    }
+
     let id = note.id.to_string();
     let old = Store::read_note(tx, note.id)?;
 

@@ -12,6 +12,7 @@ export interface SyncChoice {
   remote: boolean;
   excluded: boolean;
   primary: boolean;
+  drive?: boolean;
 }
 
 export type ChoiceState =

@@ -4,7 +4,9 @@ import { pagesLinkedIn } from "./links";
 import { command } from "../platform/native";
 import { Pages } from "./pageIndex";
 
-export type Kind = "workspace" | "page" | "database" | "row" | "chat" | "index";
+export type RootKind = "workspace" | "drive";
+export type Kind =
+  RootKind | "page" | "database" | "row" | "chat" | "index" | "folder" | "file";
 export interface Page {
   id: string;
   title: string;
@@ -21,6 +23,10 @@ export interface Page {
   ai?: string;
   aiExcluded?: boolean;
   rescued?: string;
+  size?: number;
+  type?: string;
+  modified?: number;
+  revision?: string;
 }
 export interface Stored {
   id: string;
@@ -199,8 +205,8 @@ export class Notebook {
     this.watch(manifest);
     this.pages = new Pages(this, (shard) => loadState(shard, id, "index", 0));
   }
-  static async openManifest(id: string) {
-    const buffer = await command<ArrayBuffer>("load_manifest", { id });
+  static async openManifest(id: string, kind: RootKind = "workspace") {
+    const buffer = await command<ArrayBuffer>("load_manifest", { id, kind });
     const state = readState(buffer);
 
     if (!state?.data) throw Error("Invalid notebook");
@@ -208,10 +214,10 @@ export class Notebook {
 
     Y.applyUpdate(doc, state.data);
 
-    return new Notebook(id, { id, kind: "workspace", doc, rev: state.rev });
+    return new Notebook(id, { id, kind, doc, rev: state.rev });
   }
-  static async open(id: string) {
-    const book = await Notebook.openManifest(id);
+  static async open(id: string, kind: RootKind = "workspace") {
+    const book = await Notebook.openManifest(id, kind);
 
     await book.pages.open();
     const account = await command("account_info", { space: id }).catch(() => 1);
@@ -220,10 +226,10 @@ export class Notebook {
 
     return book;
   }
-  static async create(title: string) {
+  static async create(title: string, kind: RootKind = "workspace") {
     const id = crypto.randomUUID();
     const doc = new Y.Doc();
-    const book = new Notebook(id, { id, doc, kind: "workspace", rev: 0 });
+    const book = new Notebook(id, { id, doc, kind, rev: 0 });
 
     book.pages.settled = true;
     book.rename(title);
@@ -450,7 +456,8 @@ export class Notebook {
   record(e: Entry): Stored {
     const meta = e.doc.getMap("meta"),
       p = this.pages.get(e.id),
-      listed = e.kind === "workspace" || e.kind === "index",
+      listed =
+        e.kind === "workspace" || e.kind === "drive" || e.kind === "index",
       body = String(meta.get("text") ?? "");
     const links = pagesLinkedIn(body);
 

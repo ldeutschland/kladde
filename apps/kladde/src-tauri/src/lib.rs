@@ -7,6 +7,7 @@ compile_error!("Acceptance builds cannot be distributed");
 mod ai;
 mod attachments;
 mod capture;
+mod drive;
 mod local_ai;
 mod notebook;
 mod platform;
@@ -175,6 +176,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::transfers::transfers,
         attachments::uploads::pause_transfers,
         attachments::uploads::resume_transfers,
+        drive::drive_status,
+        drive::drive_add_part,
+        drive::adopt_drives,
         attachments::downloads_folder::save_download,
         attachments::downloads_folder::export_file,
         capture::audio_notes::audio_start,
