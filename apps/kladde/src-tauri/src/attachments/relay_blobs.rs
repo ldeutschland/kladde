@@ -18,6 +18,10 @@ use uuid::Uuid;
 const TRANSFER_START: Duration = Duration::from_secs(30);
 const SLOWEST_BYTES_PER_SECOND: usize = 32 * 1024;
 const STALL_LIMIT: Duration = Duration::from_secs(30);
+const DOWNLOAD_FAILED: &str = "Download failed";
+const DOWNLOAD_DENIED: &str = "Download denied";
+const INVALID_BLOB: &str = "Invalid blob";
+const BLOB_TOO_LARGE: &str = "Blob too large";
 
 pub fn transfer_time(bytes: usize) -> Duration {
     TRANSFER_START + Duration::from_secs((bytes / SLOWEST_BYTES_PER_SECOND) as u64)
@@ -29,6 +33,25 @@ pub fn endpoint(access: &Access, id: Uuid) -> Result<url::Url, String> {
         .0
         .join(&format!("v1/spaces/{}/blobs/{id}", access.space))
         .map_err(|_| "Invalid sync address".into())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Unreachable,
+    Missing,
+    Busy,
+    Denied,
+    Invalid,
+}
+
+impl Refusal {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Unreachable | Self::Busy => DOWNLOAD_FAILED,
+            Self::Missing | Self::Denied => DOWNLOAD_DENIED,
+            Self::Invalid => INVALID_BLOB,
+        }
+    }
 }
 
 pub enum SmallFetch {
@@ -90,20 +113,46 @@ fn wake_complete_file(app: &AppHandle, vault: &Vault, space: Uuid, doc: Uuid) {
     }
 }
 
+fn refusal_of(status: reqwest::StatusCode) -> Refusal {
+    use reqwest::StatusCode;
+
+    match status {
+        StatusCode::NOT_FOUND => Refusal::Missing,
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => Refusal::Busy,
+        _ => Refusal::Denied,
+    }
+}
+
+async fn send_get(
+    client: &reqwest::Client,
+    access: &Access,
+    url: url::Url,
+) -> Result<reqwest::Response, Refusal> {
+    let response = client
+        .get(url)
+        .bearer_auth(&access.token)
+        .timeout(transfer_time(MAX_ENCODED_ATTACHMENT))
+        .send()
+        .await
+        .map_err(|_| Refusal::Unreachable)?;
+
+    if response.status().is_success() {
+        return Ok(response);
+    }
+
+    Err(refusal_of(response.status()))
+}
+
 async fn request(
     client: &reqwest::Client,
     access: &Access,
     id: Uuid,
 ) -> Result<reqwest::Response, String> {
-    client
-        .get(endpoint(access, id)?)
-        .bearer_auth(&access.token)
-        .timeout(transfer_time(MAX_ENCODED_ATTACHMENT))
-        .send()
+    let url = endpoint(access, id)?;
+
+    send_get(client, access, url)
         .await
-        .map_err(|_| "Download failed")?
-        .error_for_status()
-        .map_err(|_| "Download denied".into())
+        .map_err(|refusal| refusal.reason().into())
 }
 
 async fn receive(response: reqwest::Response, received: impl Fn(usize)) -> Result<Vec<u8>, String> {
@@ -122,12 +171,12 @@ async fn receive_up_to(
 
     while let Some(c) = tokio::time::timeout(STALL_LIMIT, stream.next())
         .await
-        .map_err(|_| "Download failed")?
+        .map_err(|_| DOWNLOAD_FAILED)?
     {
-        let c = c.map_err(|_| "Download failed")?;
+        let c = c.map_err(|_| DOWNLOAD_FAILED)?;
 
         if c.len() > limit - bytes.len() {
-            return Err("Blob too large".into());
+            return Err(BLOB_TOO_LARGE.into());
         }
 
         received(c.len());
@@ -146,6 +195,24 @@ pub async fn fetch_bytes(
     receive(request(client, access, id).await?, |_| {}).await
 }
 
+async fn receive_watched(
+    response: reqwest::Response,
+    space: Uuid,
+    doc: Uuid,
+    id: Uuid,
+) -> Result<Vec<u8>, String> {
+    let size = response
+        .content_length()
+        .unwrap_or_default()
+        .min(MAX_ENCODED_ATTACHMENT as u64);
+    let watched = Watched::new(Direction::Down, space, doc, id, size);
+    let bytes = receive(response, |received| watched.advance(received)).await?;
+
+    watched.finish();
+
+    Ok(bytes)
+}
+
 async fn fetch_part_bytes(
     client: &reqwest::Client,
     access: &Access,
@@ -153,16 +220,8 @@ async fn fetch_part_bytes(
     doc: Uuid,
 ) -> Result<Vec<u8>, String> {
     let response = request(client, access, id).await?;
-    let size = response
-        .content_length()
-        .unwrap_or_default()
-        .min(MAX_ENCODED_ATTACHMENT as u64);
-    let watched = Watched::new(Direction::Down, access.space, doc, id, size);
-    let bytes = receive(response, |received| watched.advance(received)).await?;
 
-    watched.finish();
-
-    Ok(bytes)
+    receive_watched(response, access.space, doc, id).await
 }
 
 pub async fn fetch_blob(
@@ -207,7 +266,7 @@ pub async fn fetch_small_blob(
 }
 
 fn opened_blob(access: &Access, id: Uuid, doc: Uuid, bytes: &[u8]) -> Result<Local, String> {
-    let blob: Blob = decode_attachment(bytes).map_err(|_| "Invalid blob")?;
+    let blob: Blob = decode_attachment(bytes).map_err(|_| INVALID_BLOB)?;
 
     if blob.id != id || blob.doc != doc || blob.version != 1 {
         return Err("Invalid blob context".into());
@@ -233,6 +292,16 @@ fn matches(listing: Listing, plain: &[u8]) -> bool {
     }
 }
 
+fn verified(local: Local, doc: Uuid, id: Uuid, listing: Listing) -> Result<Local, String> {
+    let plain = decrypt_local(&local, doc, id).map_err(|_| INVALID_BLOB)?;
+
+    if !matches(listing, &plain) {
+        return Err(INVALID_BLOB.into());
+    }
+
+    Ok(local)
+}
+
 pub async fn download_blob(
     client: &reqwest::Client,
     access: &Access,
@@ -241,13 +310,28 @@ pub async fn download_blob(
     listing: Listing,
 ) -> Result<Local, String> {
     let local = fetch_blob(client, access, id, doc).await?;
-    let plain = decrypt_local(&local, doc, id).map_err(|_| "Invalid blob")?;
 
-    if !matches(listing, &plain) {
-        return Err("Invalid blob".into());
-    }
+    verified(local, doc, id, listing)
+}
 
-    Ok(local)
+pub async fn download_checked(
+    client: &reqwest::Client,
+    access: &Access,
+    id: Uuid,
+    doc: Uuid,
+    listing: Listing,
+) -> Result<Local, Refusal> {
+    let url = endpoint(access, id).map_err(|_| Refusal::Invalid)?;
+    let response = send_get(client, access, url).await?;
+    let bytes = receive_watched(response, access.space, doc, id)
+        .await
+        .map_err(|reason| match reason.as_str() {
+            BLOB_TOO_LARGE => Refusal::Invalid,
+            _ => Refusal::Unreachable,
+        })?;
+    let local = opened_blob(access, id, doc, &bytes).map_err(|_| Refusal::Invalid)?;
+
+    verified(local, doc, id, listing).map_err(|_| Refusal::Invalid)
 }
 
 pub async fn fetch_for_backup(

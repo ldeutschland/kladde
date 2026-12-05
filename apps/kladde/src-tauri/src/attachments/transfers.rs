@@ -169,7 +169,9 @@ static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
 });
 static EMITTED: Mutex<Option<Instant>> = Mutex::new(None);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static HELD_BACK: AtomicBool = AtomicBool::new(false);
 static PROBLEM: Mutex<Option<(Uuid, &'static str)>> = Mutex::new(None);
+static DOWNLOAD_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 pub fn attach(app: &AppHandle) {
@@ -193,6 +195,14 @@ fn record(force: bool, work: impl FnOnce(&mut Ledger)) {
     changed(force);
 }
 
+pub fn hold_back(on: bool) {
+    HELD_BACK.store(on, Ordering::SeqCst);
+}
+
+pub fn halted() -> bool {
+    paused() || HELD_BACK.load(Ordering::SeqCst)
+}
+
 pub fn problem() -> Option<(Uuid, &'static str)> {
     PROBLEM.lock().ok().and_then(|problem| *problem)
 }
@@ -205,6 +215,24 @@ pub fn set_problem(space: Uuid, problem: Option<&'static str>) {
     changed(true);
 }
 
+pub fn set_download_problem(problem: Option<&'static str>) {
+    let Ok(mut shown) = DOWNLOAD_PROBLEM.lock() else {
+        return;
+    };
+
+    if *shown == problem {
+        return;
+    }
+
+    *shown = problem;
+    drop(shown);
+    changed(true);
+}
+
+fn download_problem() -> Option<&'static str> {
+    DOWNLOAD_PROBLEM.lock().ok().and_then(|problem| *problem)
+}
+
 pub fn overview() -> Overview {
     let overview = LEDGER
         .lock()
@@ -212,7 +240,7 @@ pub fn overview() -> Overview {
         .unwrap_or_default();
 
     Overview {
-        problem: problem().map(|(_, kind)| kind),
+        problem: problem().map(|(_, kind)| kind).or_else(download_problem),
         ..overview
     }
 }

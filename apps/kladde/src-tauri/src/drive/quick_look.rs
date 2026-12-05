@@ -309,7 +309,45 @@ mod native {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "ios")]
+mod native {
+    use std::{
+        ffi::{CString, c_char},
+        path::Path,
+    };
+
+    pub const AVAILABLE: bool = false;
+
+    unsafe extern "C" {
+        fn kladde_quicklook_show(
+            path: *const c_char,
+            folder: *const c_char,
+            title: *const c_char,
+        ) -> bool;
+    }
+
+    fn c_text(text: &str) -> Option<CString> {
+        CString::new(text).ok()
+    }
+
+    pub fn thumbnail(_: &Path, _: usize) -> Option<String> {
+        None
+    }
+
+    pub fn show(path: &Path, folder: &Path, title: &str) -> bool {
+        let (Some(path), Some(folder), Some(title)) = (
+            path.to_str().and_then(c_text),
+            folder.to_str().and_then(c_text),
+            c_text(title),
+        ) else {
+            return false;
+        };
+
+        unsafe { kladde_quicklook_show(path.as_ptr(), folder.as_ptr(), title.as_ptr()) }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod native {
     use std::path::Path;
 

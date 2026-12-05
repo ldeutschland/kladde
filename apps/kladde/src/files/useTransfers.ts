@@ -6,54 +6,86 @@ import {
   NO_TRANSFERS,
   checkedOverview,
   paced,
+  type Direction,
   type Overview,
   type Paces,
 } from "./transferPace";
+import { NO_JOBS, checkedJobs, type JobList } from "./transferJobs";
 
 export interface Transfers {
   overview: Overview;
   paces: Paces;
+  jobs: JobList;
 }
 
 const EVENT = "transfer-progress";
+const JOBS_EVENT = "transfer-jobs";
 const BROWSER_EVENT = "kladde-transfers";
 const listeners = new Set<() => void>();
-let current: Transfers = { overview: NO_TRANSFERS, paces: new Map() };
+let current: Transfers = {
+  overview: NO_TRANSFERS,
+  paces: new Map(),
+  jobs: NO_JOBS,
+};
 let detach: (() => void) | null = null;
+
+function notify() {
+  listeners.forEach((listener) => listener());
+}
 
 function receive(value: unknown) {
   const overview = checkedOverview(value);
 
   current = {
+    ...current,
     overview,
     paces: paced(current.paces, overview.files, Date.now()),
   };
-  listeners.forEach((listener) => listener());
+  notify();
+}
+
+function receiveJobs(value: unknown) {
+  current = { ...current, jobs: checkedJobs(value) };
+  notify();
 }
 
 function refresh() {
   return command<unknown>("transfers").then(receive, () => undefined);
 }
 
+function refreshJobs() {
+  return command<unknown>("transfer_jobs").then(receiveJobs, () => undefined);
+}
+
+function attachBrowser() {
+  const browser = (event: Event) => {
+    receive((event as CustomEvent).detail);
+    void refreshJobs();
+  };
+
+  window.addEventListener(BROWSER_EVENT, browser);
+
+  return () => window.removeEventListener(BROWSER_EVENT, browser);
+}
+
 function attach() {
   void refresh();
+  void refreshJobs();
 
-  if (!isTauri()) {
-    const browser = (event: Event) => receive((event as CustomEvent).detail);
-
-    window.addEventListener(BROWSER_EVENT, browser);
-
-    return () => window.removeEventListener(BROWSER_EVENT, browser);
-  }
-
+  if (!isTauri()) return attachBrowser();
   let live = true;
-  const attached = listen<unknown>(EVENT, (event) => {
-    if (live) receive(event.payload);
-  });
+  const attached = [
+    listen<unknown>(EVENT, (event) => {
+      if (live) receive(event.payload);
+    }),
+    listen<unknown>(JOBS_EVENT, () => {
+      if (live) void refreshJobs();
+    }),
+  ];
 
   return () => {
     live = false;
-    void attached.then((stop) => stop());
+    attached.forEach((listening) => void listening.then((stop) => stop()));
   };
 }
 
@@ -81,4 +113,26 @@ export async function retryTransfers() {
 export async function pauseTransfers(paused: boolean) {
   await command(paused ? "pause_transfers" : "resume_transfers");
   await refresh();
+}
+
+export type FileAction = "pause" | "resume" | "retry";
+
+const FILE_COMMANDS: Record<FileAction, string> = {
+  pause: "pause_file_transfer",
+  resume: "resume_file_transfer",
+  retry: "retry_file_transfer",
+};
+
+export async function changeFileTransfer(
+  action: FileAction,
+  doc: string,
+  direction: Direction,
+) {
+  await command(FILE_COMMANDS[action], { doc, direction });
+  await Promise.all([refresh(), refreshJobs()]);
+}
+
+export async function cancelFileTransfer(doc: string) {
+  await command("cancel_file_transfer", { doc });
+  await Promise.all([refresh(), refreshJobs()]);
 }

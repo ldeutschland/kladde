@@ -20,6 +20,10 @@ interface SimulatedBooks {
 
 const SYNC_BOOKS = "kladde-test-sync-books";
 const TRANSFERS = "kladde-test-transfers";
+const TRANSFER_JOBS = "kladde-test-transfer-jobs";
+const PINS = "kladde-test-pins";
+const OFFLINE = "kladde-test-offline";
+const OFFLINE_USAGE = "kladde-test-offline-usage";
 const STORAGE = "kladde-test-storage";
 const DRIVE_OFF = "kladde-test-drive-off";
 const DRIVE_TEXTS = "kladde-test-drive-texts";
@@ -161,6 +165,70 @@ function simulatedTransfers() {
   const stored = JSON.parse(localStorage.getItem(TRANSFERS) ?? "{}");
 
   return { files: [], more: 0, done: 0, total: 0, paused: false, ...stored };
+}
+
+function simulatedPins(): string[] {
+  return JSON.parse(localStorage.getItem(PINS) ?? "[]");
+}
+
+function keepPins(docs: string[], on: boolean) {
+  const pins = new Set(simulatedPins());
+
+  for (const doc of docs) {
+    if (on) pins.add(doc);
+    else pins.delete(doc);
+  }
+
+  localStorage.setItem(PINS, JSON.stringify([...pins]));
+}
+
+function simulatedOffline() {
+  const stored = JSON.parse(localStorage.getItem(OFFLINE) ?? "{}");
+  const phone = new URLSearchParams(location.search).has("iphone");
+
+  return {
+    mode: phone ? "marked" : "all",
+    cache: null,
+    cellular: true,
+    low_data: true,
+    ...stored,
+  };
+}
+
+function simulatedOfflineUsage() {
+  const stored = JSON.parse(localStorage.getItem(OFFLINE_USAGE) ?? "{}");
+
+  return { offline: 0, cached: 0, budget: null, ...stored };
+}
+
+function simulatedJobs() {
+  const stored = JSON.parse(localStorage.getItem(TRANSFER_JOBS) ?? "{}");
+
+  return { jobs: [], more: 0, ...stored };
+}
+
+function keepJobs(jobs: { doc: string; state: string }[]) {
+  localStorage.setItem(
+    TRANSFER_JOBS,
+    JSON.stringify({ ...simulatedJobs(), jobs }),
+  );
+}
+
+function changeSimulatedJob(name: string, doc: string) {
+  const states: Record<string, string> = {
+    pause_file_transfer: "paused",
+    resume_file_transfer: "queued",
+    retry_file_transfer: "queued",
+  };
+  const jobs = simulatedJobs().jobs as { doc: string; state: string }[];
+
+  keepJobs(
+    jobs.map((job) =>
+      job.doc === doc ? { ...job, state: states[name], error: null } : job,
+    ),
+  );
+
+  return jobs.some((job) => job.doc === doc);
 }
 
 function simulatedBooks(): SimulatedBooks {
@@ -817,6 +885,47 @@ export async function mock<T>(
     case "transfers":
       result = simulatedTransfers();
       break;
+    case "transfer_jobs":
+      result = simulatedJobs();
+      break;
+    case "drive_pins":
+      result = simulatedPins();
+      break;
+    case "drive_pin":
+      keepPins(args.docs as string[], args.on === true);
+      break;
+    case "drive_evict":
+      keepPins(args.docs as string[], false);
+      result = 0;
+      break;
+    case "drive_offline_settings":
+      result = simulatedOffline();
+      break;
+    case "drive_set_offline":
+      localStorage.setItem(OFFLINE, JSON.stringify(args.settings));
+      break;
+    case "drive_offline_usage":
+      result = simulatedOfflineUsage();
+      break;
+    case "drive_clear_cache":
+      localStorage.setItem(
+        OFFLINE_USAGE,
+        JSON.stringify({ ...simulatedOfflineUsage(), cached: 0 }),
+      );
+      result = 0;
+      break;
+    case "pause_file_transfer":
+    case "resume_file_transfer":
+    case "retry_file_transfer":
+      result = changeSimulatedJob(name, String(args.doc));
+      break;
+    case "cancel_file_transfer":
+      keepJobs(
+        simulatedJobs().jobs.filter(
+          (job: { doc: string }) => job.doc !== String(args.doc),
+        ),
+      );
+      break;
     case "retry_transfers":
       localStorage.setItem(
         TRANSFERS,
@@ -1049,14 +1158,67 @@ export async function mock<T>(
     case "take_snapshot":
       simulatedSnapshots.unshift({ time: Date.now(), kind: "manual" });
       break;
+    case "drive_pick_files":
+    case "drive_pick_photos":
+    case "drive_scan_document":
+      result = [];
+      break;
+    case "drive_can_scan":
+      result = false;
+      break;
+    case "shared_drive_items":
+      result = simulatedSharedDrive().map(({ text, ...item }) => ({
+        ...item,
+        size: new TextEncoder().encode(text).length,
+      }));
+      break;
+    case "drive_import_shared": {
+      const item = simulatedSharedDrive().find(({ id }) => id === args.id);
+
+      if (!item) throw Error("Shared file unreadable");
+      const bytes = new TextEncoder().encode(item.text);
+      const part = crypto.randomUUID();
+
+      simulatedFiles.set(part, bytes);
+      result = {
+        parts: [part],
+        sha256: [await contentHash(new Blob([bytes]))],
+        size: bytes.length,
+      };
+      break;
+    }
+    case "finish_shared_drive_item":
+      localStorage.setItem(
+        SHARED_DRIVE,
+        JSON.stringify(
+          simulatedSharedDrive().filter(({ id }) => id !== args.id),
+        ),
+      );
+      break;
     case "restore_snapshot":
     case "resume_storage":
+    case "drive_discard_picked":
+    case "drive_keep_transferring":
       break;
     default:
       throw new Error("Requires native application");
   }
 
   return result as T;
+}
+
+const SHARED_DRIVE = "kladde-test-shared-drive";
+
+interface SimulatedShare {
+  id: string;
+  name: string;
+  type: string;
+  modified: number;
+  text: string;
+}
+
+function simulatedSharedDrive(): SimulatedShare[] {
+  return JSON.parse(localStorage.getItem(SHARED_DRIVE) ?? "[]");
 }
 
 const SIMULATED_DAY_MS = 24 * 60 * 60 * 1000;

@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod files;
 pub mod opaque;
+pub mod share_chunks;
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305,
     aead::{Aead, Payload},

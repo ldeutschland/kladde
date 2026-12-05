@@ -13,6 +13,7 @@ import { WorkArea } from "./WorkArea";
 import { createWorkspaceActions } from "./workspaceActions";
 import { WorkspaceModals } from "./WorkspaceModals";
 import { WorkspacePopups } from "./WorkspacePopups";
+import { useDriveMenus } from "../drive/phoneMenus";
 
 export function Workspace(props: WorkspaceProps) {
   const model = useWorkspaceModel(props);
@@ -97,6 +98,11 @@ function PhoneNavigation({
   expand: () => void;
 }) {
   const { navigation, overlays } = workspace;
+  const menus = useDriveMenus();
+  const drive =
+    navigation.driveStep || (navigation.tab === "drive" && !navigation.page)
+      ? menus
+      : null;
 
   return (
     <BottomNav
@@ -108,7 +114,11 @@ function PhoneNavigation({
       search={workspace.showSearch}
       ai={() => workspace.openAi()}
       aiShown={workspace.ai.policy.enabled}
-      add={(e) => overlays.showPopup("add", workspace.book.id, e)}
+      add={(e) =>
+        drive
+          ? drive.showAdd()
+          : overlays.showPopup("add", workspace.book.id, e)
+      }
     />
   );
 }

@@ -3,6 +3,7 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
+  Pin,
   type LucideIcon,
 } from "lucide-react";
 import type { T, Word } from "../locale/locale";
@@ -31,6 +32,21 @@ export function SyncMark({ state, t }: { state?: FileSync; t: T }) {
       title={t(word)}
     >
       <Icon />
+    </span>
+  );
+}
+
+export function PinMark({ pinned, t }: { pinned: boolean; t: T }) {
+  if (!pinned) return null;
+
+  return (
+    <span
+      className="drivestate drivepin"
+      role="img"
+      aria-label={t("driveOffline")}
+      title={t("driveOffline")}
+    >
+      <Pin />
     </span>
   );
 }

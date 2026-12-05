@@ -6,6 +6,7 @@ import { FileViewer } from "../viewer/FileViewer";
 import { Panel } from "../ui/dialog";
 import type { PreviewKind } from "./previewKinds";
 import type { Revision } from "./revisions";
+import { useSwipeStep } from "./useSwipeStep";
 
 const TEXT_TYPE = "text/plain";
 
@@ -19,6 +20,8 @@ export interface DriveShown {
 interface PreviewProps {
   drive: Notebook;
   shown: DriveShown;
+  mobile?: boolean;
+  step?: ((direction: 1 | -1) => void) | null;
   t: T;
   notify: (text: string) => void;
   close: () => void;
@@ -83,6 +86,8 @@ function TextPreview({ drive, shown, t }: PreviewProps) {
 export function DrivePreview(props: PreviewProps) {
   const { drive, shown, t, close } = props;
 
+  useSwipeStep(props.step ?? null);
+
   if (shown.kind === "image" || shown.kind === "pdf")
     return (
       <FileViewer
@@ -96,7 +101,7 @@ export function DrivePreview(props: PreviewProps) {
           readOnly: true,
         }}
         t={t}
-        mobile={false}
+        mobile={!!props.mobile}
         notify={props.notify}
         place={() => false}
         close={close}

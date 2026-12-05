@@ -8,7 +8,14 @@ export interface FileTransfer {
   total: number;
 }
 
-export type TransferProblem = "full" | "files";
+export type TransferProblem = "full" | "files" | "network" | "device";
+
+const PROBLEMS: readonly TransferProblem[] = [
+  "full",
+  "files",
+  "network",
+  "device",
+];
 
 export interface Overview {
   files: FileTransfer[];
@@ -79,8 +86,7 @@ export function checkedOverview(value: unknown): Overview {
     done: count(raw.done) ?? 0,
     total: count(raw.total) ?? 0,
     paused: raw.paused === true,
-    problem:
-      raw.problem === "full" || raw.problem === "files" ? raw.problem : null,
+    problem: PROBLEMS.find((problem) => problem === raw.problem) ?? null,
   };
 }
 

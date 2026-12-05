@@ -9,6 +9,8 @@ private let maxText = 100_000
 private let maxImages = 20
 private let maxEncodedImage = (10 * 1024 * 1024 + 2) / 3 * 4
 private let maxPreview = 140
+private let maxFiles = 20
+private let staleCopyAge: TimeInterval = 60 * 60
 private let closeDelay: Duration = .milliseconds(1800)
 private let destinationKey = "share.destination"
 private let modeKey = "share.mode"
@@ -43,6 +45,19 @@ private func webAddress(_ text: String) -> URL? {
 
 enum ShareFailure: Error {
     case unsupported
+    case fileTooLarge
+    case tooLargeForNotes
+}
+
+struct SharedFile {
+    let name: String
+    let type: String
+    let copy: URL
+    let size: Int
+
+    var isImage: Bool { type.hasPrefix("image/") }
+    var isMovie: Bool { type.hasPrefix("video/") }
+    var fitsNotes: Bool { size <= ShareQueue.limit && (type == "application/pdf" || isImage) }
 }
 
 struct Picture: Encodable {
@@ -60,7 +75,7 @@ struct WebPage {
 
 enum Shared {
     case page(WebPage)
-    case file(name: String, type: String, copy: URL)
+    case files([SharedFile])
     case text(String)
 }
 
@@ -110,12 +125,13 @@ enum ClipMode: String {
 }
 
 enum Destination: String, CaseIterable {
-    case webClips, quickNotes
+    case webClips, quickNotes, drive
 
     var title: String {
         switch self {
         case .webClips: words("Web-Clips", "Web clips")
         case .quickNotes: words("Schnellnotizen", "Quick notes")
+        case .drive: words("Drive › Eingang", "Drive › Inbox")
         }
     }
 
@@ -123,6 +139,7 @@ enum Destination: String, CaseIterable {
         switch self {
         case .webClips: "globe"
         case .quickNotes: "note.text"
+        case .drive: "folder"
         }
     }
 
@@ -132,6 +149,8 @@ enum Destination: String, CaseIterable {
                               "Kladde files the clip in “Web clips” the next time you open it.")
         case .quickNotes: words("Der Eintrag wartet in Kladde an der Schnellnotiz, bis du ihn übernimmst.",
                                 "The item waits at Kladde’s quick note until you add it.")
+        case .drive: words("Kladde legt die Dateien beim nächsten Öffnen in der Drive unter „Eingang“ ab.",
+                           "Kladde files them in the Drive under “Inbox” the next time you open it.")
         }
     }
 
@@ -139,14 +158,18 @@ enum Destination: String, CaseIterable {
         switch (self, shared) {
         case (.webClips, _): words("Eigene Seite mit Text, Bildern und Quelle", "A page of its own with text, images and source")
         case (.quickNotes, .page): words("Titel und Link als kurze Notiz", "Title and link as a short note")
-        case (.quickNotes, .file): words("Die Datei als neue Schnellnotiz", "The file as a new quick note")
+        case (.quickNotes, .files): words("Die Datei als neue Schnellnotiz", "The file as a new quick note")
         case (.quickNotes, .text): words("Der Text als neue Schnellnotiz", "The text as a new quick note")
+        case (.drive, _): words("Unverändert und verschlüsselt in deiner Drive", "Unchanged and encrypted in your Drive")
         }
     }
 
     static func available(for shared: Shared) -> [Destination] {
-        if case .page = shared { return allCases }
-        return [.quickNotes]
+        switch shared {
+        case .page: [.webClips, .quickNotes]
+        case .text: [.quickNotes]
+        case .files(let files): files.count == 1 && files[0].fitsNotes ? [.quickNotes, .drive] : [.drive]
+        }
     }
 }
 
@@ -193,11 +216,16 @@ struct Preview {
             title = page.title.isEmpty ? host : clipped(page.title, maxPreview)
             detail = host
             symbol = "safari"
-        case .file(let name, let type, _):
-            let image = type.hasPrefix("image/")
-            title = clipped(name, maxPreview)
-            detail = image ? words("Bild", "Image") : words("Datei", "File")
-            symbol = image ? "photo" : "doc"
+        case .files(let files) where files.count == 1:
+            let file = files[0]
+            title = clipped(file.name, maxPreview)
+            detail = file.isImage ? words("Bild", "Image") : file.isMovie ? words("Video", "Video") : words("Datei", "File")
+            symbol = file.isImage ? "photo" : file.isMovie ? "film" : "doc"
+        case .files(let files):
+            let total = Int64(files.reduce(0) { $0 + $1.size })
+            title = words("\(files.count) Dateien", "\(files.count) files")
+            detail = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+            symbol = "doc.on.doc"
         case .text(let text):
             title = clipped(text.trimmingCharacters(in: .whitespacesAndNewlines), maxPreview)
             detail = words("Text", "Text")
@@ -237,8 +265,10 @@ enum SharedLoader {
         for provider in providers {
             if let address = try? await sharedAddress(from: provider) { return link(address) }
         }
+        let files = try await files(from: providers)
+        if !files.isEmpty { return .files(files) }
         for provider in providers {
-            if let shared = try await other(from: provider) { return shared }
+            if let shared = try await text(from: provider) { return shared }
         }
         throw ShareFailure.unsupported
     }
@@ -279,33 +309,64 @@ enum SharedLoader {
         .page(WebPage(url: url, title: "", html: "", selection: ""))
     }
 
-    private static func other(from provider: NSItemProvider) async throws -> Shared? {
-        for type in [UTType.pdf, .image] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
-            return try await file(from: provider, type: type)
+    private static func fileType(of provider: NSItemProvider) -> UTType? {
+        provider.registeredContentTypes.first { type in
+            type.conforms(to: .data) && !type.conforms(to: .plainText) && !type.conforms(to: .url)
+                && !type.conforms(to: .propertyList)
         }
+    }
+
+    private static func files(from providers: [NSItemProvider]) async throws -> [SharedFile] {
+        var found: [SharedFile] = []
+        for provider in providers.prefix(maxFiles) {
+            guard let type = fileType(of: provider) else { continue }
+            found.append(try await file(from: provider, type: type))
+        }
+        return found
+    }
+
+    private static func text(from provider: NSItemProvider) async throws -> Shared? {
         guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
               let text = try await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String else { return nil }
         guard text.utf8.count <= maxText else { throw CocoaError(.fileReadTooLarge) }
         return .text(text)
     }
 
-    private static func file(from provider: NSItemProvider, type: UTType) async throws -> Shared {
-        try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
-                continuation.resume(with: Result { try keep(url, error: error, type: type) })
+    private static func file(from provider: NSItemProvider, type: UTType) async throws -> SharedFile {
+        let suggested = provider.suggestedName
+        return try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
+                continuation.resume(with: Result { try keep(url, error: error, type: type, suggested: suggested) })
             }
         }
     }
 
-    private static func keep(_ url: URL?, error: Error?, type: UTType) throws -> Shared {
+    private static func keep(_ url: URL?, error: Error?, type: UTType, suggested: String?) throws -> SharedFile {
         if let error { throw error }
-        guard let url, let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size <= ShareQueue.limit else { throw CocoaError(.fileReadTooLarge) }
+        guard let url, let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+            throw ShareFailure.unsupported
+        }
+        guard Int64(size) <= ShareQueue.largestDriveFile else { throw ShareFailure.fileTooLarge }
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.copyItem(at: url, to: copy)
-        let format = UTType(filenameExtension: url.pathExtension)
-        let mime = type == .pdf ? "application/pdf" : format?.preferredMIMEType ?? "application/octet-stream"
-        return .file(name: url.lastPathComponent, type: mime, copy: copy)
+        let format = UTType(filenameExtension: url.pathExtension) ?? type
+        let mime = format.conforms(to: .pdf) ? "application/pdf" : format.preferredMIMEType ?? "application/octet-stream"
+        let base = suggested.map { url.pathExtension.isEmpty ? $0 : $0 + "." + url.pathExtension }
+        return SharedFile(name: base ?? url.lastPathComponent, type: mime, copy: copy, size: size)
+    }
+}
+
+enum LeftCopies {
+    static func sweep() {
+        let manager = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+        let found = (try? manager.contentsOfDirectory(at: manager.temporaryDirectory, includingPropertiesForKeys: keys)) ?? []
+        for file in found where UUID(uuidString: file.lastPathComponent) != nil {
+            guard let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                  let changed = values.contentModificationDate,
+                  Date().timeIntervalSince(changed) >= staleCopyAge else { continue }
+            try? manager.removeItem(at: file)
+        }
     }
 }
 
@@ -316,12 +377,21 @@ enum ShareStore {
             try saveText(quickNote(page, note: choice.note))
         case .page(let page):
             try ShareQueue.saveClip(JSONEncoder().encode(ClipMessage(page: page, mode: choice.mode, note: choice.note)))
-        case .file(let name, let type, let copy):
-            defer { try? FileManager.default.removeItem(at: copy) }
-            try ShareQueue.save(name: name, type: type, bytes: Data(contentsOf: copy, options: .mappedIfSafe))
+        case .files(let files):
+            defer { files.forEach { try? FileManager.default.removeItem(at: $0.copy) } }
+            try saveFiles(files, to: choice.destination)
         case .text(let text):
             try saveText(text)
         }
+    }
+
+    private static func saveFiles(_ files: [SharedFile], to destination: Destination) throws {
+        guard destination != .drive else {
+            for file in files { try ShareQueue.saveStreamed(source: file.copy, name: file.name, type: file.type) }
+            return
+        }
+        guard files.count == 1, let file = files.first, file.fitsNotes else { throw ShareFailure.tooLargeForNotes }
+        try ShareQueue.save(name: file.name, type: file.type, bytes: Data(contentsOf: file.copy, options: .mappedIfSafe))
     }
 
     private static func saveText(_ text: String) throws {
@@ -339,6 +409,13 @@ enum ShareStore {
         switch error {
         case ShareFailure.unsupported:
             words("Dieser Inhalt lässt sich nicht in Kladde speichern.", "This content can’t be saved to Kladde.")
+        case ShareFailure.fileTooLarge:
+            words("Die Datei ist größer als 2 GB.", "The file is larger than 2 GB.")
+        case ShareFailure.tooLargeForNotes:
+            words("Für eine Schnellnotiz ist das zu groß. Sichere es in der Drive.",
+                  "This is too large for a quick note. Save it to the Drive instead.")
+        case ShareQueueError.deviceFull:
+            words("Auf diesem iPhone ist nicht genug Speicher frei.", "There isn’t enough free storage on this iPhone.")
         case CocoaError.fileWriteOutOfSpace:
             words("In Kladde warten schon viele Einträge. Öffne Kladde einmal, dann ist wieder Platz.",
                   "Many items are already waiting for Kladde. Open Kladde once to make room.")
@@ -389,6 +466,7 @@ final class ShareController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        LeftCopies.sweep()
         view.backgroundColor = .systemGroupedBackground
         view.tintColor = accentTint
         prepareNavigation()
@@ -602,7 +680,7 @@ final class ShareController: UIViewController {
     }
 
     private func cancel() {
-        if case .file(_, _, let copy) = shared { try? FileManager.default.removeItem(at: copy) }
+        if case .files(let files) = shared { files.forEach { try? FileManager.default.removeItem(at: $0.copy) } }
         extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
     }
 
@@ -622,7 +700,8 @@ final class ShareController: UIViewController {
     }
 
     private var footer: String {
-        choice.destination.arrival + " "
+        guard choice.destination != .drive else { return choice.destination.arrival }
+        return choice.destination.arrival + " "
             + words("Die Zieldatenbank wählst du in Kladde unter Einstellungen › Ablage.",
                     "Pick the target database in Kladde under Settings › Destinations.")
     }

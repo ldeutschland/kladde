@@ -8,6 +8,7 @@ use super::{
 use crate::{
     drive::derive::{self, Found},
     notebook::vault::Vault,
+    platform::app_lifecycle::may_derive,
     sync::stored_account::for_space,
 };
 
@@ -23,6 +24,7 @@ static WORK: Notify = Notify::const_new();
 const BACKFILL_ROUND: u32 = 200;
 const OFFLINE_RETRY_SECONDS: u32 = 60;
 const MISSING_RETRY_SECONDS: u32 = 900;
+const DERIVE_LATER_SECONDS: u32 = 300;
 
 pub fn wake() {
     WORK.notify_one();
@@ -110,6 +112,7 @@ async fn index_drive_file(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -
 
     match plan {
         DrivePlan::Remote => DriveIndexed::Done(Found::empty("remote")),
+        DrivePlan::Derive(_) if !may_derive() => DriveIndexed::Later(DERIVE_LATER_SECONDS),
         DrivePlan::Derive(parts) => {
             DriveIndexed::Done(derive::derive_locally(app, vault, job, &parts).await)
         }

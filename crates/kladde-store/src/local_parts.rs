@@ -5,19 +5,29 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub const PART_KEY_BYTES: usize = 32;
+const TOUCH_AFTER_SECONDS: i64 = 60;
 
-const KEEP_PART: &str = "INSERT INTO local_parts(id,space,doc,key) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET key=excluded.key WHERE local_parts.doc=excluded.doc AND local_parts.space=excluded.space";
+const KEEP_PART: &str = "INSERT INTO local_parts(id,space,doc,key,used_at) VALUES(?1,?2,?3,?4,unixepoch()) ON CONFLICT(id) DO UPDATE SET key=excluded.key,used_at=excluded.used_at WHERE local_parts.doc=excluded.doc AND local_parts.space=excluded.space";
 const PART_KEY: &str = "SELECT doc,key FROM local_parts WHERE id=?1 AND space=?2";
 const HAS_PART: &str = "SELECT exists(SELECT 1 FROM local_parts WHERE id=?1 AND space=?2)";
 const PARTS_IN_SPACE: &str = "SELECT id,doc FROM local_parts WHERE space=?1";
 const ALL_PARTS: &str = "SELECT id FROM local_parts";
 const FORGET_PART: &str = "DELETE FROM local_parts WHERE id=?1 AND space=?2";
 const FORGET_ASSET: &str = "DELETE FROM private_state WHERE id=?1";
+const TOUCH_PART: &str = "UPDATE local_parts SET used_at=?2 WHERE id=?1 AND used_at<?2-?3";
+const CACHED_PARTS: &str = "SELECT p.id,p.doc,p.used_at FROM local_parts p JOIN notes r ON r.id=p.space AND r.kind='drive' WHERE p.space=?1 AND p.derived=0 ORDER BY p.used_at,p.rowid";
 const MAY_KEEP: &str = "SELECT exists(SELECT 1 FROM notes WHERE id=?3 AND space=?2) AND NOT exists(SELECT 1 FROM local_parts WHERE id=?1 AND (doc!=?3 OR space!=?2)) AND NOT exists(SELECT 1 FROM file_owners WHERE id=?1 AND (doc!=?3 OR space!=?2))";
 
 pub struct PartKey {
     pub doc: Uuid,
     pub key: Zeroizing<[u8; PART_KEY_BYTES]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CachedPart {
+    pub id: Uuid,
+    pub doc: Uuid,
+    pub used_at: i64,
 }
 
 fn asset_key(space: Uuid, id: Uuid) -> String {
@@ -108,5 +118,30 @@ impl Store {
             .execute(FORGET_PART, params![id.to_string(), space.to_string()])?;
 
         Ok(())
+    }
+
+    pub fn touch_parts(&self, ids: &[Uuid], now: i64) -> Result<(), Error> {
+        for id in ids {
+            self.0.execute(
+                TOUCH_PART,
+                params![id.to_string(), now, TOUCH_AFTER_SECONDS],
+            )?;
+        }
+
+        Ok(())
+    }
+
+    pub fn cached_parts(&self, space: Uuid) -> Result<Vec<CachedPart>, Error> {
+        Ok(self
+            .0
+            .prepare(CACHED_PARTS)?
+            .query_map([space.to_string()], |r| {
+                Ok(CachedPart {
+                    id: uuid_col(r, 0)?,
+                    doc: uuid_col(r, 1)?,
+                    used_at: r.get(2)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
     }
 }

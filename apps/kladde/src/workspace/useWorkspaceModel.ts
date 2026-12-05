@@ -17,6 +17,7 @@ import { useAppearance } from "./useAppearance";
 import { useBookEvents } from "./useBookEvents";
 import { useQuickCapture, useSharedItems } from "./useCaptureSources";
 import { useClipInbox } from "./useClipInbox";
+import { useSharedDriveItems } from "../drive/useSharedDriveItems";
 import { useOverlays } from "./useOverlays";
 import { usePageLinks } from "./usePageLinks";
 import { usePageNavigation } from "./usePageNavigation";
@@ -57,7 +58,11 @@ export function useWorkspaceModel(props: WorkspaceProps) {
   const editor = useActiveEditor();
   const [rail, setRail] = useRail(book);
   const shared = useSharedItems(book, mobile, overlays.modal);
-  const pageData = usePageData(book, navigation.id, navigation.page?.parent);
+  const pageData = usePageData(
+    book,
+    navigation.page?.id ?? null,
+    navigation.page?.parent,
+  );
   const sync = useSyncStatus(
     book,
     t,
@@ -89,6 +94,7 @@ export function useWorkspaceModel(props: WorkspaceProps) {
     toasts.setToast,
     (rowId) => void openRow(context, rowId),
   );
+  useSharedDriveItems(mobile, t, toasts.notify);
 
   return {
     ...props,

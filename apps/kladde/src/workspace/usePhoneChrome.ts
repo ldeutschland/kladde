@@ -15,12 +15,14 @@ import {
   type RootTab,
 } from "../platform/chrome";
 import { loadCapture } from "./lazyParts";
+import { DRIVE_ROOT, folderOf } from "../drive/driveSteps";
 
 interface PhoneChrome {
   mobile: boolean;
   t: T;
   tab: RootTab;
   page: Page | null | undefined;
+  driveStep: string | null;
   theme: string;
   dark: boolean;
   behind: string;
@@ -32,7 +34,7 @@ interface PhoneChrome {
   back: () => void;
 }
 
-function chromeLabels(t: T) {
+function chromeLabels(t: T, folder: boolean) {
   return {
     home: t("home"),
     pages: t("pages"),
@@ -41,8 +43,9 @@ function chromeLabels(t: T) {
     add: t("createNew"),
     back: t("back"),
     favorite: t("favorite"),
-    more: t("more"),
+    more: t(folder ? "driveFolderActions" : "more"),
     settings: t("settings"),
+    drive: t("drive"),
   };
 }
 
@@ -65,7 +68,9 @@ function followPhone(gestures: Gestures) {
   const stopScroll = followScrollDirection(gestures.compact);
   const stopSwipe = followEdgeSwipe({
     surface: () =>
-      document.querySelector<HTMLElement>(".phone .work > .document"),
+      document.querySelector<HTMLElement>(
+        ".phone .work > .document, .phone .work > .driveview",
+      ),
     underlay: gestures.under,
     enabled: gestures.canSwipe,
     wide: gestures.wideSwipe,
@@ -87,11 +92,16 @@ function useNativeBars(
   covered: boolean,
   compact: boolean,
 ) {
-  const { mobile, t, tab, page, theme, dark, behind, ai, setNativeChrome } =
-    chrome;
-  const opened = !!page,
+  const { mobile, t, page, theme, dark, behind, ai, setNativeChrome } = chrome;
+  const folder = inFolder(chrome.driveStep);
+  const driveRoot =
+    !page &&
+    (chrome.driveStep === DRIVE_ROOT ||
+      (chrome.driveStep === null && chrome.tab === "drive"));
+  const opened = !!page || folder,
+    tab = chrome.driveStep ? "drive" : chrome.tab,
     favorite = !!page?.favorite,
-    shownView = viewKey(page?.id ?? null, tab),
+    shownView = shownViewOf(chrome),
     menus = JSON.stringify(chrome.menus);
 
   useEffect(() => {
@@ -101,7 +111,13 @@ function useNativeBars(
     void showChrome({
       bar: !covered,
       tab,
-      top: covered ? "none" : opened ? "page" : "root",
+      top: covered
+        ? "none"
+        : page
+          ? "page"
+          : folder || driveRoot
+            ? "folder"
+            : "root",
       favorite,
       dark: theme === "system" ? null : dark,
       view: shownView,
@@ -110,7 +126,7 @@ function useNativeBars(
       compact,
       wide: swipesAnywhere(page),
       menus: JSON.parse(menus) as NativeMenus,
-      labels: chromeLabels(t),
+      labels: chromeLabels(t, folder),
     }).then((shown) => {
       if (current) setNativeChrome(shown);
     });
@@ -135,6 +151,14 @@ function useNativeBars(
   ]);
 }
 
+function inFolder(step: string | null) {
+  return step !== null && folderOf(step) !== null;
+}
+
+function shownViewOf(chrome: PhoneChrome) {
+  return chrome.driveStep ?? viewKey(chrome.page?.id ?? null, chrome.tab);
+}
+
 function swipesAnywhere(page: Page | null | undefined) {
   return !!page && page.kind !== "database";
 }
@@ -153,9 +177,7 @@ function useCompactBar(view: string) {
 
 export function usePhoneChrome(chrome: PhoneChrome) {
   const [covered, setCovered] = useState(false);
-  const [compact, setCompact] = useCompactBar(
-    viewKey(chrome.page?.id ?? null, chrome.tab),
-  );
+  const [compact, setCompact] = useCompactBar(shownViewOf(chrome));
   const act = useRef(chrome.act),
     wide = useRef(false),
     swipeBack = useRef<(() => void) | null>(null),
@@ -166,7 +188,11 @@ export function usePhoneChrome(chrome: PhoneChrome) {
   act.current = chrome.act;
   wide.current = swipesAnywhere(chrome.page);
   swipeBack.current =
-    chrome.page && !covered && !chrome.nativeChrome ? chrome.back : null;
+    (chrome.page || inFolder(chrome.driveStep)) &&
+    !covered &&
+    !chrome.nativeChrome
+      ? chrome.back
+      : null;
   swipeUnder.current = (surface) => showPicture(chrome.behind, surface);
   useEffect(() => {
     if (!chrome.mobile) return;

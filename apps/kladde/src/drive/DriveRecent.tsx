@@ -9,12 +9,14 @@ import { iconOf } from "./driveIcons";
 import { DrivePreview } from "./DrivePreview";
 import { DRIVE_ROOT, driveStep } from "./driveSteps";
 import { useGuard } from "./guard";
+import { PhoneDriveHead } from "./PhoneDriveHead";
 
 const RECENT_LIMIT = 100;
 
 interface RecentProps {
   drive: Notebook;
   step: string;
+  mobile?: boolean;
   open: (step: string) => void;
   t: T;
   lang: string;
@@ -100,7 +102,19 @@ export function DriveRecent(props: RecentProps) {
 
   return (
     <article className="driveview" ref={viewRef} data-view={step}>
-      <RecentBar props={props} />
+      {props.mobile ? (
+        <PhoneDriveHead
+          drive={drive}
+          title={t("driveRecent")}
+          step={step}
+          open={props.open}
+          guard={guard}
+          t={t}
+          lang={props.lang}
+        />
+      ) : (
+        <RecentBar props={props} />
+      )}
       {problem && (
         <p className="driveproblem" role="alert">
           {problem}

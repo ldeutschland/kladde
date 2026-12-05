@@ -1,3 +1,4 @@
+import QuickLook
 import UIKit
 import WebKit
 
@@ -47,6 +48,7 @@ private enum Measure {
     static let swipeSeconds = 0.36
     static let revealDelay = 0.2
     static let revealLimit = 1.5
+    static let driveTitle = "Drive"
 }
 
 private enum Palette {
@@ -66,6 +68,7 @@ private struct ChromeState: Decodable, Equatable {
         let favorite: String
         let more: String
         let settings: String
+        let drive: String
     }
 
     struct MenuItem: Decodable, Equatable {
@@ -82,6 +85,7 @@ private struct ChromeState: Decodable, Equatable {
     struct Menus: Decodable, Equatable {
         let add: [MenuItem]
         let page: [MenuItem]
+        let tool: [MenuItem]
     }
 
     let bar: Bool
@@ -143,6 +147,7 @@ private struct TabItem {
 private let tabItems = [
     TabItem(action: "home", symbol: "house", selectable: true),
     TabItem(action: "pages", symbol: "doc.text", selectable: true),
+    TabItem(action: "drive", symbol: "folder", selectable: true),
     TabItem(action: "search", symbol: "magnifyingglass", selectable: false),
     TabItem(action: "ai", symbol: "sparkles", selectable: false),
 ]
@@ -171,6 +176,7 @@ private final class Chrome: NSObject {
     private var screenOrder: [String] = []
     private var swipe: Swipe?
     private var shareWindow: UIWindow?
+    private var looking: LookedFile?
     private let cluster = PassthroughGlass()
     private let bar = UIVisualEffectView()
     private let barGlass = Chrome.glass()
@@ -192,6 +198,10 @@ private final class Chrome: NSObject {
     private let moreButton = UIButton(type: .system)
     private let settingsButton = UIButton(type: .system)
     private let trailing = UIStackView()
+    private let toolBar = UIVisualEffectView()
+    private let toolGlass = Chrome.glass()
+    private let toolStack = UIStackView()
+    private var shownTools: [ChromeState.MenuItem] = []
     private let selectionFeedback = UISelectionFeedbackGenerator()
     private let tapFeedback = UIImpactFeedbackGenerator(style: .light)
 
@@ -223,6 +233,7 @@ private final class Chrome: NSObject {
         window?.tintColor = Palette.tint
         calm(view)
         buildBar(in: view)
+        buildTools(in: view)
         buildTop(in: view)
         buildSwipe(in: view)
         let center = NotificationCenter.default
@@ -326,6 +337,49 @@ private final class Chrome: NSObject {
         ])
     }
 
+    private func buildTools(in view: UIView) {
+        toolBar.isHidden = true
+        toolBar.cornerConfiguration = .capsule()
+        toolBar.translatesAutoresizingMaskIntoConstraints = false
+        toolStack.axis = .horizontal
+        toolStack.distribution = .fillEqually
+        toolStack.translatesAutoresizingMaskIntoConstraints = false
+        toolBar.contentView.addSubview(toolStack)
+        view.addSubview(toolBar)
+        NSLayoutConstraint.activate([
+            toolBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Measure.side),
+            toolBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Measure.side),
+            toolBar.heightAnchor.constraint(equalToConstant: Measure.barHeight),
+            toolBar.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            toolStack.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor, constant: Measure.barInset),
+            toolStack.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -Measure.barInset),
+            toolStack.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor, constant: Measure.barInset),
+            toolStack.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor, constant: -Measure.barInset),
+        ])
+    }
+
+    private func fillTools(_ items: [ChromeState.MenuItem]) {
+        guard items != shownTools else { return }
+        shownTools = items
+        toolStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for item in items {
+            let button = UIButton(type: .system)
+            var configuration = UIButton.Configuration.plain()
+            let weight = UIImage.SymbolConfiguration(pointSize: Measure.tabSymbol, weight: .medium)
+            configuration.image = UIImage(systemName: item.symbol, withConfiguration: weight)
+            configuration.baseForegroundColor = item.destructive == true ? .systemRed : .label
+            button.configuration = configuration
+            button.isEnabled = item.disabled != true
+            button.accessibilityLabel = item.title
+            button.addAction(UIAction { [weak self] _ in self?.send("tool:" + item.id) }, for: .touchUpInside)
+            toolStack.addArrangedSubview(button)
+        }
+    }
+
+    private var selecting: Bool {
+        state?.menus.tool.isEmpty == false
+    }
+
     private func buildLens(in view: UIView) {
         lens.isUserInteractionEnabled = false
         lens.cornerConfiguration = .capsule()
@@ -405,7 +459,8 @@ private final class Chrome: NSObject {
     }
 
     private func canSwipe(_ gesture: UIPanGestureRecognizer) -> Bool {
-        guard let host, swipe == nil, web != nil, state?.top == "page", state?.bar == true else { return false }
+        let stacked = state?.top == "page" || (state?.top == "folder" && state?.behind != nil)
+        guard let host, swipe == nil, web != nil, stacked, state?.bar == true else { return false }
         let start = gesture.location(in: host).x - gesture.translation(in: host).x
         let velocity = gesture.velocity(in: host)
         let reachable = start <= Measure.swipeEdge || (state?.wide == true && !typing)
@@ -542,6 +597,7 @@ private final class Chrome: NSObject {
         case "home": return labels.home
         case "pages": return labels.pages
         case "search": return labels.search
+        case "drive": return labels.drive.isEmpty ? Measure.driveTitle : labels.drive
         default: return labels.ai
         }
     }
@@ -573,11 +629,14 @@ private final class Chrome: NSObject {
         favoriteButton.configuration?.baseForegroundColor = state.favorite ? .systemYellow : .label
         attach(menu(state.menus.add, named: "add"), to: addButton)
         attach(menu(state.menus.page, named: "page"), to: moreButton)
+        fillTools(state.menus.tool)
         foldTabs(state.compact)
         let page = state.top == "page"
+        let folder = state.top == "folder"
         let root = state.top == "root"
-        show(backButton, page)
-        reveal(pageGroup, pageGlass, page)
+        favoriteButton.isHidden = folder
+        show(backButton, page || (folder && state.behind != nil))
+        reveal(pageGroup, pageGlass, page || folder)
         show(settingsButton, root)
         showBar()
     }
@@ -805,8 +864,9 @@ private final class Chrome: NSObject {
 
     private func showBar() {
         let visible = state?.bar == true && !typing
-        reveal(bar, barGlass, visible)
-        show(addButton, visible)
+        reveal(bar, barGlass, visible && !selecting)
+        show(addButton, visible && !selecting)
+        reveal(toolBar, toolGlass, visible && selecting)
     }
 
     private func reveal(_ view: UIVisualEffectView, _ glass: UIGlassEffect, _ visible: Bool) {
@@ -876,6 +936,23 @@ private final class Chrome: NSObject {
         stage.rootViewController?.present(sheet, animated: true)
     }
 
+    func look(_ url: URL, folder: URL, title: String) {
+        guard looking == nil, let scene = window?.windowScene else {
+            try? FileManager.default.removeItem(at: folder)
+            return
+        }
+        let stage = openShareWindow(in: scene)
+        let file = LookedFile(url: url, folder: folder, title: title) { [weak self] in
+            self?.closeShareWindow(stage)
+            self?.looking = nil
+        }
+        looking = file
+        let preview = QLPreviewController()
+        preview.dataSource = file
+        preview.delegate = file
+        stage.rootViewController?.present(preview, animated: true)
+    }
+
     private func openShareWindow(in scene: UIWindowScene) -> UIWindow {
         let stage = UIWindow(windowScene: scene)
         stage.rootViewController = UIViewController()
@@ -890,6 +967,43 @@ private final class Chrome: NSObject {
         stage.isHidden = true
         if shareWindow === stage { shareWindow = nil }
         host?.window?.makeKey()
+    }
+}
+
+private final class LookedFile: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    private let url: URL
+    private let folder: URL
+    private let title: String
+    private let done: () -> Void
+
+    init(url: URL, folder: URL, title: String, done: @escaping () -> Void) {
+        self.url = url
+        self.folder = folder
+        self.title = title
+        self.done = done
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+        1
+    }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        LookedItem(url: url, title: title)
+    }
+
+    func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        try? FileManager.default.removeItem(at: folder)
+        done()
+    }
+}
+
+private final class LookedItem: NSObject, QLPreviewItem {
+    let previewItemURL: URL?
+    let previewItemTitle: String?
+
+    init(url: URL, title: String) {
+        previewItemURL = url
+        previewItemTitle = title
     }
 }
 
@@ -925,6 +1039,22 @@ public func chromeUpdate(_ state: UnsafePointer<CChar>, _ notice: ChromeNotice) 
         guard let decoded = try? JSONDecoder().decode(ChromeState.self, from: Data(text.utf8)) else { return }
         Chrome.shared.apply(decoded, notice)
     }
+}
+
+@_cdecl("kladde_quicklook_show")
+public func quickLookShow(
+    _ path: UnsafePointer<CChar>,
+    _ folder: UnsafePointer<CChar>,
+    _ title: UnsafePointer<CChar>
+) -> Bool {
+    let url = URL(fileURLWithPath: String(cString: path))
+    let place = URL(fileURLWithPath: String(cString: folder), isDirectory: true)
+    let name = String(cString: title)
+    guard url.path.hasPrefix(place.path + "/") else { return false }
+    DispatchQueue.main.async {
+        Chrome.shared.look(url, folder: place, title: name)
+    }
+    return true
 }
 
 @_cdecl("kladde_share_file")

@@ -2,8 +2,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { command } from "./native";
 
-export type RootTab = "home" | "pages";
-export type MenuName = "add" | "page";
+export type RootTab = "home" | "pages" | "drive";
+export type MenuName = "add" | "page" | "tool";
 export type MenuPick = `${MenuName}:${string}`;
 export type ChromeAction =
   | RootTab
@@ -33,7 +33,7 @@ export type NativeMenus = Record<MenuName, NativeMenuItem[]>;
 export interface ChromeState {
   bar: boolean;
   tab: RootTab;
-  top: "none" | "root" | "page";
+  top: "none" | "root" | "page" | "folder";
   favorite: boolean;
   dark: boolean | null;
   view: string;
@@ -48,10 +48,11 @@ export interface ChromeState {
 type ChromeLabel = Exclude<ChromeAction, MenuPick | "expand">;
 
 const OVERLAYS = ".panel, .popover, .aipanel, .inlineai, .viewer";
-const MENU_PICK = /^(add|page):[A-Za-z]{1,32}$/;
+const MENU_PICK = /^(add|page|tool):[A-Za-z]{1,32}$/;
 const ACTIONS: ReadonlySet<string> = new Set<ChromeLabel>([
   "home",
   "pages",
+  "drive",
   "search",
   "ai",
   "add",
@@ -67,7 +68,8 @@ const TEXT_FIELD =
 const KEEPS_KEYBOARD =
   "input, textarea, select, button, a, label, summary, .composer, [contenteditable='true'], [role=button], [role=option], [role=menuitem]";
 const DRAG_DISMISS = 12;
-const SCROLLERS = ".phone .document, .phone .home, .pagesview";
+const SCROLLERS =
+  ".phone .document, .phone .home, .pagesview, .phone .driveview";
 const COMPACT_AFTER = 80;
 const SCROLL_SLOP = 8;
 

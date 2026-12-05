@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type DragEvent,
@@ -13,17 +14,22 @@ import { allowDrop, carriesFiles } from "../ui/dragDrop";
 import type { DriveItem } from "./drive";
 import type { DriveActions } from "./driveActions";
 import { carriesDrive, draggedIds, startDriveDrag } from "./driveDrag";
-import { formatBytes, formatDate } from "./driveFormat";
+import { formatBytes, formatDate, relativeDay } from "./driveFormat";
 import { iconOf } from "./driveIcons";
 import type { Layout } from "./driveLayout";
 import { commandKey, plainKey, type Typed } from "./driveListKeys";
 import { NOTHING, clickMode, clicked, type Selection } from "./driveSelection";
 import { DriveThumb } from "./DriveThumb";
 import type { FileSync } from "./fileStates";
-import { SyncMark } from "./SyncMark";
+import { PinMark, SyncMark } from "./SyncMark";
 import { useMarquee } from "./useMarquee";
+import { useRowGestures, type OpenRow } from "./useRowGestures";
+import { ACTION_WIDTH } from "./swiping";
 import { useWindowing, type Windowing } from "./useWindowing";
 import { bulkMenu, itemMenu } from "./driveMenus";
+
+const PINCH_GROW = 1.15;
+const PINCH_SHRINK = 0.87;
 
 export interface Dropping {
   dropped: (transfer: DataTransfer, target: string | null) => void;
@@ -40,8 +46,16 @@ export interface ListProps {
   actions: DriveActions;
   receive: Dropping["dropped"];
   resize: (large: boolean) => void;
+  mobile?: boolean;
+  selecting?: boolean;
+  hold?: (item: DriveItem) => void;
   t: T;
   lang: string;
+}
+
+interface Swiping {
+  open: OpenRow | null;
+  setOpen: (open: OpenRow | null) => void;
 }
 
 export function useDropTarget(
@@ -79,6 +93,10 @@ interface Cells {
   props: ListProps;
 }
 
+function pinned(item: DriveItem, props: ListProps) {
+  return !props.actions.keepsAll && props.actions.pinState(item.id) !== null;
+}
+
 function RowCells({ item, state, props }: Cells) {
   const Icon = iconOf(item);
   const { lang, t } = props;
@@ -89,6 +107,7 @@ function RowCells({ item, state, props }: Cells) {
         <Icon />
         <span>{item.name}</span>
         <SyncMark state={state} t={t} />
+        <PinMark pinned={pinned(item, props)} t={t} />
       </span>
       <span className="drivemeta">{formatDate(item.modified, lang)}</span>
       <span className="drivemeta">
@@ -98,6 +117,39 @@ function RowCells({ item, state, props }: Cells) {
   );
 }
 
+function phoneDetail(item: DriveItem, lang: string) {
+  const day = relativeDay(item.modified, Date.now(), lang);
+
+  if (item.kind !== "file") return day;
+
+  return [formatBytes(item.size, lang), day].filter(Boolean).join(" · ");
+}
+
+function PhoneRowCells({ item, state, props }: Cells) {
+  return (
+    <>
+      <DriveThumb space={props.space} item={item} className="drivephonethumb" />
+      <span className="drivephonetext">
+        <span className="drivephonename">{item.name}</span>
+        <small>{phoneDetail(item, props.lang)}</small>
+      </span>
+      <SyncMark state={state} t={props.t} />
+      <PinMark pinned={pinned(item, props)} t={props.t} />
+    </>
+  );
+}
+
+function EntryCells({ item, props }: { item: DriveItem; props: ListProps }) {
+  const state = props.states.get(item.id);
+
+  if (props.layout === "grid")
+    return <TileCells item={item} state={state} props={props} />;
+  if (props.mobile)
+    return <PhoneRowCells item={item} state={state} props={props} />;
+
+  return <RowCells item={item} state={state} props={props} />;
+}
+
 function TileCells({ item, state, props }: Cells) {
   return (
     <>
@@ -105,6 +157,7 @@ function TileCells({ item, state, props }: Cells) {
       <span className="drivetilename">
         {item.name}
         <SyncMark state={state} t={props.t} />
+        <PinMark pinned={pinned(item, props)} t={props.t} />
       </span>
     </>
   );
@@ -121,17 +174,120 @@ function entryKeys(item: DriveItem, actions: DriveActions) {
   };
 }
 
+function phoneTap(item: DriveItem, props: ListProps) {
+  const { selection, select, actions } = props;
+
+  if (!props.selecting) return actions.open(item);
+  select(clicked(selection, [], item.id, "toggle"));
+}
+
+function SelectMark({ chosen }: { chosen: boolean }) {
+  return <span className="drivecheck" data-checked={chosen || undefined} />;
+}
+
+function PhoneEntry({
+  item,
+  props,
+  swiping,
+}: {
+  item: DriveItem;
+  props: ListProps;
+  swiping: Swiping;
+}) {
+  const { actions, t, selecting } = props;
+  const chosen = props.selection.ids.includes(item.id);
+  const pin = actions.pinState(item.id);
+  const leading = !selecting && !actions.keepsAll && pin !== "inherited";
+  const fixed = actions.fixed(item.id);
+  const trailing = fixed ? ACTION_WIDTH : ACTION_WIDTH * 2;
+  const reach = {
+    leading: leading ? ACTION_WIDTH : 0,
+    trailing: selecting ? 0 : trailing,
+  };
+  const gestures = useRowGestures({
+    id: item.id,
+    reach,
+    ...swiping,
+    hold: () => props.hold?.(item),
+  });
+  const act = (run: () => void) => () => {
+    gestures.close();
+    run();
+  };
+
+  return (
+    <div
+      className="driveswipe"
+      role="presentation"
+      data-open={gestures.offset ? true : undefined}
+    >
+      {leading && (
+        <span className="driveswipeleading">
+          <button onClick={act(() => actions.keepOffline([item.id], !pin))}>
+            {t(pin ? "driveStopOfflineShort" : "offline")}
+          </button>
+        </span>
+      )}
+      <span className="driveswipetrailing">
+        <button onClick={act(() => props.hold?.(item))}>
+          {t("driveMoreShort")}
+        </button>
+        {!fixed && (
+          <button
+            className="danger"
+            onClick={act(() => actions.trash([item.id]))}
+          >
+            {t("delete")}
+          </button>
+        )}
+      </span>
+      <button
+        className="driverow"
+        role="option"
+        aria-selected={chosen}
+        data-id={item.id}
+        style={{ transform: `translateX(${gestures.offset}px)` }}
+        {...gestures.handlers}
+        onClick={() => {
+          if (gestures.consumed()) return;
+          if (gestures.offset) return gestures.close();
+          phoneTap(item, props);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          props.hold?.(item);
+        }}
+      >
+        {selecting && <SelectMark chosen={chosen} />}
+        <PhoneRowCells
+          item={item}
+          state={props.states.get(item.id)}
+          props={props}
+        />
+      </button>
+    </div>
+  );
+}
+
 function DriveEntry({
   item,
   order,
   props,
+  swiping,
 }: {
   item: DriveItem;
   order: string[];
   props: ListProps;
+  swiping: Swiping;
 }) {
   const { selection, select, actions, t } = props;
   const chosen = selection.ids.includes(item.id);
+  const gestures = useRowGestures({
+    id: item.id,
+    reach: { leading: 0, trailing: 0 },
+    ...swiping,
+    hold: () => props.hold?.(item),
+  });
   const group = chosen && selection.ids.length > 1 ? selection.ids : [item.id];
   const drop = useDropTarget(item.id, actions, props.receive);
   const menu = (e: MouseEvent<HTMLElement>) => {
@@ -152,26 +308,26 @@ function DriveEntry({
       aria-label={props.layout === "grid" ? item.name : undefined}
       data-id={item.id}
       data-drop={(item.kind === "folder" && drop.over) || undefined}
-      draggable
+      draggable={!props.mobile}
       onDragStart={(e) => startDriveDrag(e, group)}
+      {...(props.mobile ? gestures.handlers : {})}
       onClick={(e) => {
+        if (props.mobile && gestures.consumed()) return;
+        if (props.mobile) return phoneTap(item, props);
         e.currentTarget.focus();
         select(clicked(selection, order, item.id, clickMode(e)));
       }}
       onDoubleClick={() => actions.open(item)}
       onKeyDown={entryKeys(item, actions)}
-      onContextMenu={menu}
+      onContextMenu={(e) => {
+        if (!props.mobile) return menu(e);
+        e.preventDefault();
+        props.hold?.(item);
+      }}
       {...(item.kind === "folder" ? drop.handlers : {})}
     >
-      {props.layout === "grid" ? (
-        <TileCells
-          item={item}
-          state={props.states.get(item.id)}
-          props={props}
-        />
-      ) : (
-        <RowCells item={item} state={props.states.get(item.id)} props={props} />
-      )}
+      {props.selecting && <SelectMark chosen={chosen} />}
+      <EntryCells item={item} props={props} />
     </button>
   );
 }
@@ -234,7 +390,8 @@ function Entries({
   windowing,
   marquee,
   entriesRef,
-}: EntriesProps) {
+  swiping,
+}: EntriesProps & { swiping: Swiping }) {
   const grid = props.layout === "grid";
   const { before, after } = spacers(windowing, props.items.length);
   const { box } = marquee;
@@ -252,9 +409,24 @@ function Entries({
           aria-hidden="true"
         />
       )}
-      {shownItems(props.items, windowing).map((item) => (
-        <DriveEntry key={item.id} item={item} order={order} props={props} />
-      ))}
+      {shownItems(props.items, windowing).map((item) =>
+        props.mobile && !grid ? (
+          <PhoneEntry
+            key={item.id}
+            item={item}
+            props={props}
+            swiping={swiping}
+          />
+        ) : (
+          <DriveEntry
+            key={item.id}
+            item={item}
+            order={order}
+            props={props}
+            swiping={swiping}
+          />
+        ),
+      )}
       {after > 0 && (
         <div
           className="drivespacer"
@@ -280,6 +452,27 @@ export function DriveList(props: ListProps) {
     props.large,
   );
   const marquee = useMarquee(entriesRef, props.selection, props.select);
+  const [open, setOpen] = useState<OpenRow | null>(null);
+  const resize = props.resize;
+  const pinching = !!props.mobile && props.layout === "grid";
+
+  useEffect(() => {
+    const list = listRef.current;
+
+    if (!pinching || !list) return;
+
+    const ended = (e: Event) => {
+      const scale = (e as Event & { scale?: number }).scale ?? 1;
+
+      if (scale > PINCH_GROW) resize(true);
+      else if (scale < PINCH_SHRINK) resize(false);
+    };
+
+    list.addEventListener("gestureend", ended);
+
+    return () => list.removeEventListener("gestureend", ended);
+  }, [pinching, resize]);
+
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     const list = listRef.current;
     const entries = entriesRef.current;
@@ -297,7 +490,7 @@ export function DriveList(props: ListProps) {
 
   return (
     <>
-      <BulkBar props={props} />
+      {!props.mobile && <BulkBar props={props} />}
       <div
         ref={listRef}
         className={grid ? "drivegridbox" : "drivelist"}
@@ -306,7 +499,7 @@ export function DriveList(props: ListProps) {
         aria-multiselectable
         aria-label={t("drive")}
         onKeyDown={keys}
-        {...(grid ? marquee.handlers : {})}
+        {...(grid && !props.mobile ? marquee.handlers : {})}
       >
         {!grid && (
           <div className="drivehead" aria-hidden="true">
@@ -321,6 +514,7 @@ export function DriveList(props: ListProps) {
           windowing={windowing}
           marquee={marquee}
           entriesRef={entriesRef}
+          swiping={{ open, setOpen }}
         />
       </div>
     </>

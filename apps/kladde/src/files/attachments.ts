@@ -81,7 +81,7 @@ export function fileMeta(entry: Entry, id: string): FileMeta | undefined {
 
 export const IMAGE = /^image\/(png|jpeg|webp|gif|avif)$/;
 export const PLAYABLE =
-  /^(audio\/(mpeg|ogg|mp4|x-m4a|aac|wav|x-wav)|video\/mp4)$/;
+  /^(audio\/(mpeg|ogg|mp4|x-m4a|aac|wav|x-wav)|video\/(mp4|quicktime))$/;
 const STREAM_ORIGIN = "kladde-media://localhost";
 
 const LOCAL_FILE = /^kladde-file:[0-9a-f-]{36}$/;

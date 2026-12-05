@@ -1,5 +1,5 @@
 import type { MouseEvent, RefObject } from "react";
-import { FileText, House, Plus, Search, Sparkles } from "lucide-react";
+import { FileText, Folder, House, Plus, Search, Sparkles } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { RootTab } from "../platform/chrome";
 
@@ -47,6 +47,13 @@ export function BottomNav({
         >
           <FileText />
           {t("pages")}
+        </button>
+        <button
+          data-current={tab === "drive" || undefined}
+          onClick={() => showTab("drive")}
+        >
+          <Folder />
+          {t("drive")}
         </button>
         <button onClick={search}>
           <Search />

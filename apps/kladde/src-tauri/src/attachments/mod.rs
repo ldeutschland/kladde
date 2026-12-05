@@ -1,10 +1,13 @@
 pub mod attachment_text;
 mod counted_upload;
+pub mod downloads;
 pub mod downloads_folder;
 pub mod encrypted_files;
 pub mod file_reading;
 pub mod ipc_file_data;
+pub mod keeping;
 pub mod media_stream;
+pub mod network;
 pub mod part_files;
 pub mod part_migration;
 pub mod pdf_editing;

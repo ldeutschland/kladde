@@ -260,8 +260,11 @@ pub async fn drive_copy_part(
 pub mod derive;
 pub mod file_states;
 pub mod folder_export;
+pub mod import;
+pub mod offline;
 pub mod quick_look;
 pub mod search;
+pub mod shared_files;
 pub mod storage;
 pub mod switch;
 

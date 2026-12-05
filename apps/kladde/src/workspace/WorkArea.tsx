@@ -1,6 +1,7 @@
 import type { Entry, Page } from "../notebook/notebook";
 import { DriveArea } from "../drive/DriveView";
-import { folderOf } from "../drive/driveSteps";
+import { DRIVE_ROOT, folderOf } from "../drive/driveSteps";
+import { useDriveMenus } from "../drive/phoneMenus";
 import { FindBar } from "../search/FindBar";
 import { DesktopHeader, PhoneHeader } from "./Headers";
 import { HomeContent, RootView } from "./HomeView";
@@ -32,13 +33,17 @@ function WorkContent({
 }) {
   const { navigation } = workspace;
   const step = navigation.driveStep;
+  const driveTab = workspace.mobile && navigation.tab === "drive";
 
-  if (step)
+  if (step || (driveTab && !page))
     return (
       <DriveArea
-        step={step}
-        folder={folderOf(step)}
+        step={step ?? DRIVE_ROOT}
+        view={step ? undefined : "root:drive"}
+        folder={step ? folderOf(step) : null}
         open={(target) => void navigation.open(target)}
+        mobile={workspace.mobile}
+        nativeChrome={workspace.nativeChrome}
         t={workspace.t}
         lang={workspace.lang}
         viewRef={navigation.view}
@@ -72,12 +77,16 @@ function WorkTabs({ workspace }: { workspace: WorkspaceScope }) {
 
 function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
   const { book, t, overlays, navigation } = workspace;
+  const driveMenus = useDriveMenus();
+  const inDrive =
+    !!navigation.driveStep || (navigation.tab === "drive" && !navigation.page);
 
   if (workspace.mobile)
     return (
       <PhoneHeader
         book={book}
         page={navigation.page}
+        drive={inDrive ? driveMenus : null}
         t={t}
         back={workspace.goBack}
         more={(shown) => overlays.showSheet("page", shown.id)}

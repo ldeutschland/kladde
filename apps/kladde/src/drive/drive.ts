@@ -6,6 +6,7 @@ import {
   type Page,
 } from "../notebook/notebook";
 import type { SyncChoice } from "../sync/useSyncBooks";
+import { importPickedFile, type PickedFile } from "./nativePicking";
 import { command, rawCommand } from "../platform/native";
 import {
   FILE_ID,
@@ -62,7 +63,7 @@ function boundedSize(value: unknown) {
     : 0;
 }
 
-function boundedTime(value: unknown) {
+export function boundedTime(value: unknown) {
   return Number.isSafeInteger(value) &&
     (value as number) >= 0 &&
     (value as number) <= MAX_TIME_MS
@@ -278,6 +279,36 @@ export async function addFile(
 
   await drive.flush();
   await storeRevision(drive, entry, file, null);
+
+  return entry;
+}
+
+export async function addPicked(
+  drive: Notebook,
+  picked: PickedFile,
+  parent: string | null,
+) {
+  const name = driveName(picked.name);
+  const entry = drive.add(name, "file", parent);
+
+  await drive.flush();
+
+  try {
+    const saved = await importPickedFile(picked.token, drive.id, entry.id);
+    const meta: RevisionMeta = {
+      name,
+      type: validType(picked.type) ? picked.type : "",
+      size: saved.size,
+      modified: boundedTime(picked.modified),
+    };
+    const revision = recordRevision(entry, saved, meta, null);
+
+    listRevision(drive, entry, meta, revision.id);
+    await drive.flush();
+  } catch (error) {
+    await drive.trashBranch(entry.id, Date.now());
+    throw error;
+  }
 
   return entry;
 }

@@ -1,12 +1,27 @@
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
+
 use tauri::AppHandle;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
+static AWAY: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "ios")]
 type Signal = extern "C" fn();
 
+type NetworkSignal = extern "C" fn(u32);
+
+const ONLINE: u32 = 1;
+const EXPENSIVE: u32 = 2;
+const CONSTRAINED: u32 = 4;
+const FIRST: u32 = 8;
+
 unsafe extern "C" {
-    fn kladde_watch_network(changed: Signal) -> bool;
+    fn kladde_watch_network(changed: NetworkSignal) -> bool;
+
+    fn kladde_power_constrained() -> bool;
 }
 
 #[cfg(target_os = "ios")]
@@ -37,15 +52,41 @@ pub fn start(app: AppHandle) {
     }
 }
 
-extern "C" fn network_changed() {
-    if let Some(app) = APP.get() {
+extern "C" fn network_changed(flags: u32) {
+    let online = flags & ONLINE != 0;
+
+    crate::attachments::network::record(online, flags & EXPENSIVE != 0, flags & CONSTRAINED != 0);
+    let Some(app) = APP.get() else {
+        return;
+    };
+
+    crate::attachments::downloads::network_changed(app);
+
+    if online && flags & FIRST == 0 {
         crate::attachments::uploads::resume(app);
         crate::sync::live_watch::wake(app);
     }
 }
 
+pub fn away() -> bool {
+    AWAY.load(Ordering::Acquire)
+}
+
+pub fn power_constrained() -> bool {
+    unsafe { kladde_power_constrained() }
+}
+
+pub fn derive_allowed(away: bool, constrained: bool) -> bool {
+    !away && !constrained
+}
+
+pub fn may_derive() -> bool {
+    cfg!(not(target_os = "ios")) || derive_allowed(away(), power_constrained())
+}
+
 #[cfg(target_os = "ios")]
 extern "C" fn leaving() {
+    AWAY.store(true, Ordering::Release);
     crate::local_ai::release();
     crate::local_ai::semantic::leave();
     let hold = Hold::adopted();
@@ -62,10 +103,14 @@ extern "C" fn leaving() {
 
 #[cfg(target_os = "ios")]
 extern "C" fn returning() {
+    AWAY.store(false, Ordering::Release);
     crate::local_ai::semantic::come_back();
+    crate::attachments::transfers::hold_back(false);
+    crate::attachments::search_index::wake();
 
     if let Some(app) = APP.get() {
         crate::attachments::uploads::resume(app);
+        crate::attachments::downloads::wake();
         crate::sync::live_watch::wake(app);
     }
 }

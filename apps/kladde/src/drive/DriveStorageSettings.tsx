@@ -14,6 +14,7 @@ import { SwitchItem } from "../ui/SwitchItem";
 import { driveSwitchedOff } from "./drive";
 import { switchDrive, switchProblem } from "./driveSwitch";
 import { useGuard } from "./guard";
+import { DriveOfflineSettings } from "./DriveOfflineSettings";
 import { DriveSearchSettings } from "./DriveSearchSettings";
 import { useDrive } from "./useDrive";
 
@@ -196,6 +197,7 @@ export function DriveStorageSettings(props: StorageProps) {
     <div className="drivestorage">
       <SwitchPart {...props} storage={storage} />
       <SearchPart {...props} />
+      <DriveOfflineSettings {...props} />
       <h3>{t("driveStorageServer")}</h3>
       <ServerPart storage={storage} t={t} lang={lang} />
       <h3>{t("driveStorageHere")}</h3>

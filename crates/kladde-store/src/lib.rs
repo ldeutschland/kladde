@@ -7,6 +7,7 @@ mod drive_adoption;
 mod drive_derived;
 mod drive_files;
 mod drive_index;
+mod drive_pins;
 mod drive_search;
 pub mod drive_text;
 mod history;
@@ -28,6 +29,7 @@ mod search;
 mod shared_versions;
 mod snapshot_check;
 mod space_deletion;
+mod transfer_jobs;
 
 pub use archive::Archive;
 pub use backup::{Bundle, Record};
@@ -39,9 +41,10 @@ pub use drive_files::{
 
 pub use drive_derived::{Derived, DerivedBlob, DerivedBlobs, DrivePlan, Role};
 pub use drive_index::{MAX_LABEL_TEXT_BYTES, Recognized, family_code};
+pub use drive_pins::MAX_PINNED_AT_ONCE;
 pub use drive_search::{DriveFilter, DriveHit};
 pub use history::Version;
-pub use local_parts::{PART_KEY_BYTES, PartKey};
+pub use local_parts::{CachedPart, PART_KEY_BYTES, PartKey};
 pub use merge::{Incoming, wire_form};
 pub use part_hashes::{Hash, Listing};
 pub use parts::MAX_FILE_PARTS;
@@ -50,6 +53,7 @@ pub use roots::{DRIVE, FILE, FOLDER, NOTEBOOK, belongs_to_drive, is_root};
 pub use search::{Attachment, AttachmentJob, ExtractedText, Passage, SearchHit};
 pub use shared_versions::{SharedVersion, Shares};
 pub use snapshot_check::{SnapshotContents, snapshot_contents, snapshot_parts, verify_snapshot};
+pub use transfer_jobs::{Direction, JobState, PINNED, PREFETCH, TransferJob, Wanted};
 
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing {

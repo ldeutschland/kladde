@@ -75,6 +75,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     capture::browser_extension_setup::refresh();
     attachments::transfers::attach(app.handle());
     drive::quick_look::sweep(app.handle());
+    drive::import::sweep();
     let handle = app.handle().clone();
 
     tauri::async_runtime::spawn(async move { attachments::uploads::load_pause(&handle) });
@@ -82,6 +83,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
         app.handle().clone(),
     ));
     tauri::async_runtime::spawn(attachments::search_index::index_files(app.handle().clone()));
+    tauri::async_runtime::spawn(attachments::downloads::run(app.handle().clone()));
     tauri::async_runtime::spawn(local_ai::semantic::index(app.handle().clone()));
     platform::app_lifecycle::start(app.handle().clone());
     capture::audio_notes::start(app.handle().clone());
@@ -100,6 +102,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         capture::share_extension_inbox::shared_items,
         capture::share_extension_inbox::shared_item,
         capture::share_extension_inbox::finish_shared_item,
+        drive::shared_files::shared_drive_items,
+        drive::shared_files::drive_import_shared,
+        drive::shared_files::finish_shared_drive_item,
         platform::haptic::haptic,
         platform::ios_navigation_bars::chrome,
         platform::ios_navigation_bars::remember_screen,
@@ -178,12 +183,31 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::uploads::pause_transfers,
         attachments::uploads::resume_transfers,
         attachments::uploads::retry_transfers,
+        attachments::downloads::transfer_jobs,
+        attachments::downloads::pause_file_transfer,
+        attachments::downloads::resume_file_transfer,
+        attachments::downloads::retry_file_transfer,
+        attachments::downloads::cancel_file_transfer,
         drive::drive_status,
         drive::drive_add_part,
         drive::adopt_drives,
         drive::drive_thumbnail,
         drive::drive_copy_part,
         drive::storage::drive_storage,
+        drive::import::drive_pick_files,
+        drive::import::drive_import,
+        drive::import::drive_discard_picked,
+        drive::import::drive_pick_photos,
+        drive::import::drive_scan_document,
+        drive::import::drive_can_scan,
+        attachments::keeping::drive_keep_transferring,
+        drive::offline::drive_pins,
+        drive::offline::drive_pin,
+        drive::offline::drive_evict,
+        drive::offline::drive_offline_settings,
+        drive::offline::drive_set_offline,
+        drive::offline::drive_clear_cache,
+        drive::offline::drive_offline_usage,
         drive::folder_export::drive_export_folder,
         drive::file_states::drive_file_states,
         drive::quick_look::drive_quick_look,

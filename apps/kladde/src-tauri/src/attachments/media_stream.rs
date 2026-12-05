@@ -24,7 +24,7 @@ const APP_WEBVIEW: &str = "main";
 const TYPE_QUERY: &str = "type=";
 const BYTES_UNIT: &str = "bytes=";
 const KEPT_PARTS: usize = 4;
-const PLAYABLE_TYPES: [&str; 8] = [
+const PLAYABLE_TYPES: [&str; 9] = [
     "audio/mpeg",
     "audio/ogg",
     "audio/mp4",
@@ -33,6 +33,7 @@ const PLAYABLE_TYPES: [&str; 8] = [
     "audio/wav",
     "audio/x-wav",
     "video/mp4",
+    "video/quicktime",
 ];
 
 struct Media {

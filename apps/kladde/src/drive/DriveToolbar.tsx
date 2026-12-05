@@ -9,6 +9,7 @@ import {
   FolderUp,
   HardDrive,
   Info,
+  Pin,
   LayoutGrid,
   Rows3,
   Trash2,
@@ -29,9 +30,16 @@ import {
 } from "./driveLayout";
 import { useDropTarget, type Dropping } from "./DriveList";
 import { DriveSearchField, type DriveSearchState } from "./DriveSearch";
-import { DRIVE_RECENT, DRIVE_ROOT, DRIVE_TRASH, driveStep } from "./driveSteps";
+import {
+  DRIVE_OFFLINE,
+  DRIVE_RECENT,
+  DRIVE_ROOT,
+  DRIVE_TRASH,
+  driveStep,
+} from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
+import type { NativePick, PickSource } from "./nativePicking";
 import { driveSyncState } from "./useDrive";
 
 export interface ToolbarProps {
@@ -41,6 +49,7 @@ export interface ToolbarProps {
   actions: DriveActions;
   receive: Dropping["dropped"];
   picked: (files: File[], target: string | null) => void;
+  nativePick: (source: PickSource) => NativePick | null;
   newFolder: () => void;
   view: ViewSettings;
   changeView: (next: Partial<ViewSettings>) => void;
@@ -173,12 +182,14 @@ function PickButton({
   folder,
   className,
   pick,
+  native,
 }: {
   label: string;
   icon: React.ReactNode;
   folder: boolean;
   className?: string;
   pick: (files: File[]) => void;
+  native: (() => void) | null;
 }) {
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -187,7 +198,7 @@ function PickButton({
       <button
         className={className}
         title={label}
-        onClick={() => input.current?.click()}
+        onClick={() => (native ? native() : input.current?.click())}
       >
         {icon}
         {!folder && label}
@@ -280,8 +291,13 @@ function ViewControls(props: ToolbarProps) {
 }
 
 function DriveTools(props: ToolbarProps) {
-  const { drive, folder, t, guard } = props;
+  const { drive, folder, t, guard, nativePick } = props;
   const pick = (files: File[]) => props.picked(files, folder);
+  const nativeInto = (source: PickSource) => {
+    const chosen = nativePick(source);
+
+    return chosen && (() => chosen(folder));
+  };
 
   return (
     <div className="drivetools">
@@ -294,6 +310,13 @@ function DriveTools(props: ToolbarProps) {
         onClick={() => props.open(DRIVE_RECENT)}
       >
         <Clock />
+      </button>
+      <button
+        aria-label={t("driveOffline")}
+        title={t("driveOffline")}
+        onClick={() => props.open(DRIVE_OFFLINE)}
+      >
+        <Pin />
       </button>
       <button
         aria-label={t("driveTrashTitle")}
@@ -311,6 +334,7 @@ function DriveTools(props: ToolbarProps) {
         icon={<FolderUp />}
         folder
         pick={pick}
+        native={nativeInto("folders")}
       />
       <PickButton
         label={t("upload")}
@@ -318,6 +342,7 @@ function DriveTools(props: ToolbarProps) {
         folder={false}
         className="driveupload"
         pick={pick}
+        native={nativeInto("files")}
       />
     </div>
   );

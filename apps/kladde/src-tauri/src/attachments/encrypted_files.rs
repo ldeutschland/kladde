@@ -221,16 +221,27 @@ pub struct Saved {
     pub size: u64,
 }
 
-pub fn store_parts(
+fn forget_parts(app: &AppHandle, vault: &Vault, space: Uuid, parts: &[Uuid]) {
+    let Ok(dir) = part_files::folder(app) else {
+        return;
+    };
+
+    for id in parts {
+        let _ = vault.access(app, |store| store.forget_part(space, *id));
+
+        part_files::remove(&dir, *id);
+    }
+}
+
+fn store_all_parts(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
     doc: Uuid,
     source: &mut impl std::io::Read,
-) -> Result<Saved, String> {
+    saved: &mut Saved,
+) -> Result<(), String> {
     use std::io::Read;
-
-    let mut saved = Saved::default();
 
     loop {
         let mut part = Zeroizing::new(Vec::new());
@@ -241,7 +252,7 @@ pub fn store_parts(
             .read_to_end(&mut part)
             .map_err(|_| "File could not be read")?;
         if part.is_empty() {
-            return Ok(saved);
+            return Ok(());
         }
 
         if saved.parts.len() == kladde_store::MAX_FILE_PARTS {
@@ -251,6 +262,25 @@ pub fn store_parts(
         saved.size += part.len() as u64;
         saved.sha256.push(hex::encode(content_hash(&part)));
         saved.parts.push(store_new(app, vault, space, doc, &part)?);
+    }
+}
+
+pub fn store_parts(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    source: &mut impl std::io::Read,
+) -> Result<Saved, String> {
+    let mut saved = Saved::default();
+
+    match store_all_parts(app, vault, space, doc, source, &mut saved) {
+        Ok(()) => Ok(saved),
+        Err(problem) => {
+            forget_parts(app, vault, space, &saved.parts);
+
+            Err(problem)
+        }
     }
 }
 

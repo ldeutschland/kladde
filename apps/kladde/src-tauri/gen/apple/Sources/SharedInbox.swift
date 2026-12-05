@@ -27,3 +27,22 @@ func shareRemove(_ folder: Int32, _ name: UnsafePointer<CChar>) -> Bool {
         return true
     } catch { return false }
 }
+
+@_cdecl("kladde_share_drive_folder")
+func shareDriveFolder(_ output: UnsafeMutableRawPointer,
+                      _ copy: @convention(c) (UnsafeMutableRawPointer, UnsafePointer<UInt8>?, Int) -> Void) -> Bool {
+    guard let path = try? ShareQueue.directory(.drive).path else { return false }
+    let bytes = Data(path.utf8)
+    bytes.withUnsafeBytes { copy(output, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    return true
+}
+
+@_cdecl("kladde_share_drive_key")
+func shareDriveKey(_ output: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Bool {
+    guard capacity == 32, let key = try? ShareQueue.key("drive") else { return false }
+    return key.withUnsafeBytes { bytes in
+        guard bytes.count == capacity, let base = bytes.baseAddress else { return false }
+        output.update(from: base.assumingMemoryBound(to: UInt8.self), count: capacity)
+        return true
+    }
+}

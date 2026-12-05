@@ -47,3 +47,33 @@ export function formatDuration(seconds: number, lang: string) {
     maximumFractionDigits: 1,
   }).format(value);
 }
+
+const DAY_MS = 86_400_000;
+
+function startOfDay(time: number) {
+  const day = new Date(time);
+
+  day.setHours(0, 0, 0, 0);
+
+  return day.getTime();
+}
+
+function capitalized(text: string, lang: string) {
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
+}
+
+export function relativeDay(time: number, now: number, lang: string) {
+  if (!time) return "";
+  const days = Math.round((startOfDay(now) - startOfDay(time)) / DAY_MS);
+
+  if (days >= 0 && days <= 1)
+    return capitalized(
+      new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(
+        -days,
+        "day",
+      ),
+      lang,
+    );
+
+  return new Intl.DateTimeFormat(lang, { dateStyle: "short" }).format(time);
+}

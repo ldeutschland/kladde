@@ -127,6 +127,7 @@ async fn run_sync(
 
     if report.stopped.is_none() {
         crate::attachments::uploads::start_upload(app, space);
+        crate::drive::offline::after_sync(app, space);
     }
 
     Ok(report)

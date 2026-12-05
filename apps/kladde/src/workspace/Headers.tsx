@@ -18,6 +18,7 @@ import { since } from "./since";
 import { wantsNewTab } from "./PageButton";
 import type { PageDrops } from "./usePageDrops";
 import type { PageLink } from "./types";
+import type { DriveMenus } from "../drive/phoneMenus";
 
 const MAX_CRUMBS = 12;
 
@@ -60,9 +61,36 @@ function FavoriteButton({
   );
 }
 
+function DriveTop({
+  drive,
+  t,
+  back,
+}: {
+  drive: DriveMenus;
+  t: T;
+  back: () => void;
+}) {
+  return (
+    <header className="top">
+      {drive.folder && (
+        <button className="glassbutton" aria-label={t("back")} onClick={back}>
+          <ChevronLeft />
+        </button>
+      )}
+      <span className="toptitle">{drive.folder ? drive.title : ""}</span>
+      <span className="glassgroup">
+        <button aria-label={t("driveFolderActions")} onClick={drive.showMore}>
+          <MoreHorizontal />
+        </button>
+      </span>
+    </header>
+  );
+}
+
 export function PhoneHeader({
   book,
   page,
+  drive,
   t,
   back,
   more,
@@ -70,11 +98,14 @@ export function PhoneHeader({
 }: {
   book: Notebook;
   page: Page | null | undefined;
+  drive: DriveMenus | null;
   t: T;
   back: () => void;
   more: (page: Page) => void;
   settings: () => void;
 }) {
+  if (drive && !page) return <DriveTop drive={drive} t={t} back={back} />;
+
   return (
     <header className="top">
       {page && (

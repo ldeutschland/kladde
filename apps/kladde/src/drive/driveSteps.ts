@@ -3,6 +3,7 @@ import { FILE_ID } from "../files/attachments";
 export const DRIVE_ROOT = "drive:";
 export const DRIVE_TRASH = "drive:trash";
 export const DRIVE_RECENT = "drive:recent";
+export const DRIVE_OFFLINE = "drive:offline";
 const PREFIX = "drive:";
 
 export function isDriveStep(step: string | null | undefined): step is string {
@@ -12,6 +13,7 @@ export function isDriveStep(step: string | null | undefined): step is string {
   return (
     step === DRIVE_TRASH ||
     step === DRIVE_RECENT ||
+    step === DRIVE_OFFLINE ||
     folder === "" ||
     FILE_ID.test(folder)
   );

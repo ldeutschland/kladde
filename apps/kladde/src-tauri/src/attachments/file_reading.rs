@@ -1,10 +1,16 @@
 use super::{
+    downloads::{fetch_opened, unix_now},
     encrypted_files::{Local, content_hash, decrypt_local, is_stored, read_local},
     ipc_file_data::file_response,
-    relay_blobs::{SmallFetch, download_blob, fetch_small_blob, keep_fetched},
+    relay_blobs::{SmallFetch, fetch_small_blob, keep_fetched},
 };
 
-use crate::{notebook::vault::Vault, sync::stored_account::for_space};
+use crate::{
+    drive::offline::{Fit, Need, make_room},
+    notebook::vault::Vault,
+    sync::stored_account::for_space,
+};
+
 use kladde_store::{DerivedBlob, Listing};
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
@@ -143,11 +149,17 @@ async fn fetch_part(
     }
 
     let http = kladde_sync::http().map_err(|e| e.to_string())?;
-    let item = download_blob(&http, &access, id, doc, listing).await?;
+    let item = fetch_opened(&http, &access, id, doc, listing).await?;
 
-    keep_fetched(app, vault, &access, &item)?;
+    if make_room(app, vault, space, doc, Need::Open) == Fit::Keep {
+        keep_fetched(app, vault, &access, &item)?;
+    }
 
     Ok(item)
+}
+
+fn touch(app: &AppHandle, vault: &Vault, id: Uuid) {
+    let _ = vault.access(app, |store| store.touch_parts(&[id], unix_now()));
 }
 
 pub async fn part_bytes(
@@ -158,7 +170,11 @@ pub async fn part_bytes(
     id: Uuid,
 ) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
     let local = match read_local(app, vault, space, id)? {
-        Some(local) => local,
+        Some(local) => {
+            touch(app, vault, id);
+
+            local
+        }
         None => fetch_part(app, vault, space, doc, id).await?,
     };
 

@@ -12,15 +12,21 @@ import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
 import { command } from "../platform/native";
 import { fileState } from "./revisions";
 import type { Guard } from "./guard";
+import { pinOf, type PinState } from "./pins";
+import { freeUp, keepOffline, usePins } from "./usePins";
 import {
   MAX_IMPORT_FILES,
   TOO_MANY,
   droppedEntries,
   gathered,
   importInto,
+  importPicked,
   pickedFiles,
   type Incoming,
 } from "./importing";
+import { pickNative, type PickSource } from "./nativePicking";
+import { bytesBelow, keepTransferring } from "./keepTransferring";
+import { isFixedDriveFolder } from "./fixedDriveFolders";
 
 export interface DriveActions {
   open: (item: DriveItem) => void;
@@ -36,6 +42,15 @@ export interface DriveActions {
   exportFolder: (item: DriveItem) => void;
   uploadInto: (folder: string) => void;
   excludeFromAi: (item: DriveItem) => void;
+  pinState: (id: string) => PinState;
+  keepsAll: boolean;
+  keepOffline: (ids: string[], on: boolean) => void;
+  freeUp: (ids: string[]) => void;
+  fixed: (id: string) => boolean;
+}
+
+function movable(drive: Notebook, ids: string[]) {
+  return ids.filter((id) => !isFixedDriveFolder(drive, id));
 }
 
 export async function moveAll(
@@ -45,7 +60,7 @@ export async function moveAll(
 ) {
   const taken = takenNames(drive, target);
 
-  for (const id of ids) {
+  for (const id of movable(drive, ids)) {
     const page = drive.pages.get(id);
     const item = page && driveItem(page);
 
@@ -69,7 +84,7 @@ export async function moveAll(
 async function trashAll(drive: Notebook, ids: string[]) {
   const now = Date.now();
 
-  for (const id of ids) await drive.trashBranch(id, now);
+  for (const id of movable(drive, ids)) await drive.trashBranch(id, now);
 }
 
 export function useFileOpening(drive: Notebook, guard: Guard) {
@@ -174,19 +189,25 @@ export function useDriveActions(
   const files = useFileOpening(drive, guard);
   const { busy, busyWith } = useBusy(t, guard);
   const clipboard = useClipboard(drive, folder, t, guard, busyWith);
+  const { pins, mode } = usePins(drive);
   const actions: DriveActions = {
     open: (item) =>
       item.kind === "folder" ? open(driveStep(item.id)) : files.openFile(item),
     download: files.download,
     rename: (item) =>
       guard(async () => {
+        if (isFixedDriveFolder(drive, item.id)) return;
         const name = await ask(t("rename"), item.name);
 
         if (name?.trim()) await renameItem(drive, item.id, name);
       }),
     trash: (ids) => guard(() => trashAll(drive, ids)),
     move: (ids, target) => guard(() => moveAll(drive, ids, target)),
-    moveTo: setMoving,
+    moveTo: (ids) => {
+      const chosen = movable(drive, ids);
+
+      setMoving(chosen.length ? chosen : null);
+    },
     exportFolder: (item) =>
       busyWith(t("driveExporting"), () => exportFolder(drive, item)),
     uploadInto,
@@ -195,6 +216,15 @@ export function useDriveActions(
         await drive.change(item.id, { aiExcluded: !item.aiExcluded });
         await drive.flush();
       }),
+    pinState: (id) => pinOf(drive.pages, pins, id),
+    keepsAll: mode === "all",
+    keepOffline: (ids, on) =>
+      guard(async () => {
+        await keepOffline(drive, ids, on);
+        if (on) keepTransferring(bytesBelow(drive, ids), t("driveKeepTitle"));
+      }),
+    freeUp: (ids) => guard(() => freeUp(drive, ids)),
+    fixed: (id) => isFixedDriveFolder(drive, id),
     ...clipboard,
   };
 
@@ -223,7 +253,32 @@ export function useImport(drive: Notebook, t: T, guard: Guard) {
   const run = (collect: () => Promise<Incoming[]>, target: string | null) =>
     guard(async () => {
       try {
-        await importInto(drive, await collect(), target, left);
+        const incoming = await collect();
+
+        await importInto(drive, incoming, target, left);
+        keepTransferring(
+          incoming.reduce((total, { file }) => total + file.size, 0),
+          t("driveKeepTitle"),
+        );
+      } catch (error) {
+        throw readable(error, t);
+      } finally {
+        setBusy("");
+      }
+    });
+
+  const native = (source: PickSource, target: string | null) =>
+    guard(async () => {
+      setBusy(t("drivePreparing"));
+
+      try {
+        const picked = await pickNative(source);
+
+        await importPicked(drive, picked, target, left);
+        keepTransferring(
+          picked.reduce((total, item) => total + item.size, 0),
+          t("driveKeepTitle"),
+        );
       } catch (error) {
         throw readable(error, t);
       } finally {
@@ -233,6 +288,7 @@ export function useImport(drive: Notebook, t: T, guard: Guard) {
 
   return {
     busy,
+    native,
     picked: (picked: File[], target: string | null) =>
       run(async () => pickedFiles(picked), target),
     dropped: (transfer: DataTransfer, target: string | null) => {

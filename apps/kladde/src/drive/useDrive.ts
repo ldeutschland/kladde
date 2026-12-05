@@ -20,6 +20,10 @@ function driveSession() {
   return opening;
 }
 
+export async function openedDrive() {
+  return (await driveSession()).drive;
+}
+
 export async function existingDrive() {
   if (!(await localDriveId())) return null;
 

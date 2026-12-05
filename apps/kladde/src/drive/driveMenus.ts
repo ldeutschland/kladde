@@ -3,11 +3,14 @@ import {
   Copy,
   CopyPlus,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   FolderInput,
   FolderOpen,
   Pencil,
+  Pin,
+  PinOff,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -88,22 +91,76 @@ function pasteEntries(
   ];
 }
 
+function offlineEntries(
+  ids: string[],
+  actions: DriveActions,
+  t: T,
+): MenuEntry[] {
+  if (actions.keepsAll) return [];
+  const state = ids.length === 1 ? actions.pinState(ids[0]) : null;
+  const freeing: MenuEntry = {
+    label: t("driveFreeUp"),
+    icon: Eraser,
+    run: () => actions.freeUp(ids),
+  };
+
+  if (state === "inherited")
+    return [
+      {
+        label: t("driveOfflineInherited"),
+        icon: Pin,
+        disabled: true,
+        run: () => undefined,
+      },
+    ];
+  if (state === "direct")
+    return [
+      {
+        label: t("driveStopOffline"),
+        icon: PinOff,
+        run: () => actions.keepOffline(ids, false),
+      },
+      freeing,
+    ];
+
+  return [
+    {
+      label: t("driveKeepOffline"),
+      icon: Pin,
+      run: () => actions.keepOffline(ids, true),
+    },
+    freeing,
+  ];
+}
+
 export function itemMenu(
   item: DriveItem,
   actions: DriveActions,
   t: T,
 ): MenuEntry[] {
+  const ai: MenuEntry = {
+    label: t(item.aiExcluded ? "driveShowToAi" : "aiExclude"),
+    icon: item.aiExcluded ? Eye : EyeOff,
+    run: () => actions.excludeFromAi(item),
+  };
+
+  if (actions.fixed(item.id))
+    return [
+      ...openEntries(item, actions, t),
+      "separator",
+      ...pasteEntries(item, actions, t),
+      ...offlineEntries([item.id], actions, t),
+      ai,
+    ];
+
   return [
     ...openEntries(item, actions, t),
     { label: t("rename"), icon: Pencil, run: () => actions.rename(item) },
     "separator",
     ...organizeEntries([item.id], actions, t),
     ...pasteEntries(item, actions, t),
-    {
-      label: t(item.aiExcluded ? "driveShowToAi" : "aiExclude"),
-      icon: item.aiExcluded ? Eye : EyeOff,
-      run: () => actions.excludeFromAi(item),
-    },
+    ...offlineEntries([item.id], actions, t),
+    ai,
     "separator",
     {
       label: t("toTrash"),
@@ -121,6 +178,7 @@ export function bulkMenu(
 ): MenuEntry[] {
   return [
     ...organizeEntries(ids, actions, t),
+    ...offlineEntries(ids, actions, t),
     "separator",
     {
       label: t("driveTrashSelected").replace("{count}", String(ids.length)),

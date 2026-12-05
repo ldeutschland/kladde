@@ -1,0 +1,207 @@
+.phone .driveview {
+  padding: calc(var(--top-space) + 8px) 12px calc(var(--bar-space) + 32px);
+  font-size: 17px;
+}
+.drivephonehead {
+  display: grid;
+  gap: 12px;
+  margin: 0 8px 12px;
+}
+.drivephonehead h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivesegments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.drivecapsule {
+  justify-self: start;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 15px;
+  background: var(--side);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.drivecapsule[data-problem] {
+  color: var(--red);
+}
+.phone .drivelist .drivehead {
+  display: none;
+}
+.phone .drivelist .driverow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 8px;
+  font-size: 17px;
+}
+.drivephonethumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.drivephonethumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.drivephonethumb svg.lucide {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.drivephonetext {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.drivephonename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivephonetext small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.phone .driverecentrow {
+  grid-template-columns: minmax(0, 1fr) 40px;
+  height: 56px;
+}
+.phone .driverecentrow > .drivemeta {
+  display: none;
+}
+.phone .driverecentrow > .drivename {
+  flex: 1;
+  min-width: 0;
+}
+.driveactionlist {
+  display: grid;
+}
+.driveactionlist button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 16px;
+  font-size: 17px;
+  text-align: left;
+}
+.driveactionlist button[data-danger] {
+  color: var(--red);
+}
+.driveswipe {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+.phone .drivelist .driveswipe .driverow {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  border-bottom: 0;
+  background: var(--bg);
+  touch-action: pan-y;
+  transition: transform 0.2s ease;
+}
+.driveswipeleading,
+.driveswipetrailing {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+}
+.driveswipetrailing {
+  inset: 0 0 0 auto;
+}
+.driveswipeleading button,
+.driveswipetrailing button {
+  width: 80px;
+  height: 100%;
+  border-radius: 0;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+}
+.driveswipetrailing button {
+  background: var(--muted);
+}
+.driveswipetrailing button.danger {
+  background: var(--red);
+}
+.drivecheck {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+.drivecheck[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--bg);
+}
+.drivephonetools {
+  position: fixed;
+  z-index: 20;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--bar-space) + 8px);
+  display: flex;
+  justify-content: space-around;
+  padding: 8px;
+  border-radius: 24px;
+  background: var(--side);
+}
+.drivephonetools button {
+  font-size: 15px;
+}
+.drivephonetools button[data-danger] {
+  color: var(--red);
+}
+.drivepull {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.drivepull[aria-busy="true"]::after {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--muted);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: drivespin 0.8s linear infinite;
+}
+@keyframes drivespin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.driveinfosheet .driveinspector {
+  position: static;
+  width: auto;
+  border: 0;
+}
+.driveinfosheet .driveinspectclose {
+  display: none;
+}
+.phone .driveview .driverow,
+.phone .driveview .drivetile {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

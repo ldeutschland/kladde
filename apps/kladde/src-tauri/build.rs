@@ -1,7 +1,11 @@
 use std::{path::Path, process::Command};
 
 const SHARED_SWIFT: &str = "src/native/audio_notes.swift";
-const PHONE_SWIFT: &str = "src/native/ios_navigation_bars.swift";
+const PHONE_SWIFT: [&str; 3] = [
+    "src/native/ios_navigation_bars.swift",
+    "src/native/drive_pickers.swift",
+    "src/native/scan_pdf.swift",
+];
 const DOCUMENT_SOURCES: [&str; 3] = [
     "src/native/text_and_previews.m",
     "src/native/pdf_editing.m",
@@ -11,16 +15,18 @@ const LIFECYCLE_SOURCES: [&str; 2] = [
     "src/native/app_lifecycle.m",
     "src/native/continued_processing.m",
 ];
-const STORAGE_SOURCES: [&str; 2] = [
+const STORAGE_SOURCES: [&str; 3] = [
     "src/native/backup_exclusion.m",
     "src/native/available_space.m",
+    "src/native/file_types.m",
 ];
-const MACOS_SOURCES: [&str; 5] = [
+const MACOS_SOURCES: [&str; 6] = [
     "src/native/quick_look.m",
     "src/native/quick_capture_shortcut.m",
     "src/native/navigation_gestures.m",
     "src/native/download_quarantine.m",
     "src/native/reveal_in_finder.m",
+    "src/native/open_panel.m",
 ];
 const DEPLOYMENT: &str = "26.0";
 
@@ -89,7 +95,7 @@ fn compile_swift(target: &str) {
     let mut sources = vec![SHARED_SWIFT];
 
     if platform.sdk != "macosx" {
-        sources.push(PHONE_SWIFT);
+        sources.extend(PHONE_SWIFT);
     }
 
     let sdk = tool_output(platform.sdk, &["--show-sdk-path"]);
@@ -170,7 +176,7 @@ fn compile_native() {
     if target == "macos" || target == "ios" {
         compile_objective_c(&LIFECYCLE_SOURCES, "kladde_lifecycle");
         compile_objective_c(&STORAGE_SOURCES, "kladde_storage");
-        link_frameworks(&["Network"]);
+        link_frameworks(&["Network", "UniformTypeIdentifiers"]);
     }
 
     if target == "ios" {
@@ -196,6 +202,9 @@ fn build_tauri() {
         "shared_items",
         "shared_item",
         "finish_shared_item",
+        "shared_drive_items",
+        "drive_import_shared",
+        "finish_shared_drive_item",
         "haptic",
         "chrome",
         "remember_screen",
@@ -274,12 +283,31 @@ fn build_tauri() {
         "pause_transfers",
         "resume_transfers",
         "retry_transfers",
+        "transfer_jobs",
+        "pause_file_transfer",
+        "resume_file_transfer",
+        "retry_file_transfer",
+        "cancel_file_transfer",
         "drive_status",
         "drive_add_part",
         "adopt_drives",
         "drive_thumbnail",
         "drive_copy_part",
         "drive_storage",
+        "drive_pick_files",
+        "drive_import",
+        "drive_discard_picked",
+        "drive_pick_photos",
+        "drive_scan_document",
+        "drive_can_scan",
+        "drive_keep_transferring",
+        "drive_pins",
+        "drive_pin",
+        "drive_evict",
+        "drive_offline_settings",
+        "drive_set_offline",
+        "drive_clear_cache",
+        "drive_offline_usage",
         "drive_export_folder",
         "drive_file_states",
         "drive_quick_look",

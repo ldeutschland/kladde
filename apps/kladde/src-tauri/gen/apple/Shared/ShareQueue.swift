@@ -5,12 +5,48 @@ import Security
 enum ShareFolder: Int32 {
     case inbox = 0
     case clips = 1
+    case drive = 2
 
-    var name: String { self == .inbox ? "Inbox" : "Clips" }
+    var name: String {
+        switch self {
+        case .inbox: "Inbox"
+        case .clips: "Clips"
+        case .drive: "Drive"
+        }
+    }
+
+    var protection: FileProtectionType {
+        switch self {
+        case .inbox, .clips: .complete
+        case .drive: .completeUnlessOpen
+        }
+    }
 
     func context(_ id: String) -> Data {
-        Data((self == .inbox ? id : "clip:" + id).utf8)
+        switch self {
+        case .inbox: Data(id.utf8)
+        case .clips: Data(("clip:" + id).utf8)
+        case .drive: Data(("drive:" + id).utf8)
+        }
     }
+}
+
+enum ShareQueueError: Error {
+    case deviceFull
+}
+
+private enum DriveShare {
+    static let account = "drive"
+    static let chunk = 1 << 20
+    static let maxBytes: Int64 = 2 << 30
+    static let reserve: Int64 = 1 << 30
+    static let maxItems = 64
+    static let maxName = 255
+    static let partial = ".partial"
+    static let magic = Data("KLSD".utf8) + [1]
+    static let context = Data("kladde-share-drive-v1".utf8)
+    static let last: UInt8 = 1
+    static let more: UInt8 = 0
 }
 
 enum ShareQueue {
@@ -23,19 +59,21 @@ enum ShareQueue {
             throw CocoaError(.fileReadNoPermission)
         }
         var dir = groupURL.appendingPathComponent(folder.name, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: folder.protection])
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try dir.setResourceValues(values)
         return dir
     }
 
-    static func key() throws -> SymmetricKey {
+    static var largestDriveFile: Int64 { DriveShare.maxBytes }
+
+    static func key(_ account: String = "inbox") throws -> SymmetricKey {
         guard let access = Bundle.main.object(forInfoDictionaryKey: "CaptureKeychainGroup") as? String, !access.isEmpty else {
             throw CocoaError(.fileReadNoPermission)
         }
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: group,
-            kSecAttrAccount as String: "inbox", kSecAttrAccessGroup as String: access]
+            kSecAttrAccount as String: account, kSecAttrAccessGroup as String: access]
         var read = query
         read[kSecReturnData as String] = true
         var result: CFTypeRef?
@@ -85,6 +123,74 @@ enum ShareQueue {
             throw CocoaError(.fileWriteUnknown)
         }
         try encrypted.write(to: directory(folder).appendingPathComponent(id), options: [.atomic, .completeFileProtection])
+    }
+
+    static func saveStreamed(source: URL, name: String, type: String) throws {
+        let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size > 0,
+              Int64(size) <= DriveShare.maxBytes else { throw CocoaError(.fileReadTooLarge) }
+        let folder = try directory(.drive)
+        guard try items(.drive).count < DriveShare.maxItems else { throw CocoaError(.fileWriteOutOfSpace) }
+        let free = try folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage ?? 0
+        guard free >= Int64(size) + DriveShare.reserve else { throw ShareQueueError.deviceFull }
+        let id = UUID()
+        let named = id.uuidString.lowercased()
+        let partial = folder.appendingPathComponent(named + DriveShare.partial)
+        let modified = (values.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000
+        let header = try JSONSerialization.data(withJSONObject: [
+            "name": String(name.prefix(DriveShare.maxName)), "type": type, "size": size, "modified": Int64(modified),
+        ])
+        do {
+            try sealFile(source, size: size, header: header, id: id, to: partial)
+            try FileManager.default.moveItem(at: partial, to: folder.appendingPathComponent(named))
+        } catch {
+            try? FileManager.default.removeItem(at: partial)
+            throw error
+        }
+    }
+
+    private static func sealFile(_ source: URL, size: Int, header: Data, id: UUID, to target: URL) throws {
+        guard FileManager.default.createFile(atPath: target.path, contents: nil,
+                                             attributes: [.protectionKey: FileProtectionType.completeUnlessOpen]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let key = try key(DriveShare.account)
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: target)
+        defer { try? output.close() }
+        try output.write(contentsOf: DriveShare.magic)
+        try output.write(contentsOf: record(header, index: 0, last: false, id: id, key: key))
+        var index: UInt32 = 1
+        var written = 0
+        while written < size {
+            try autoreleasepool {
+                let piece = try input.read(upToCount: DriveShare.chunk) ?? Data()
+                guard !piece.isEmpty, written + piece.count <= size else { throw CocoaError(.fileReadCorruptFile) }
+                written += piece.count
+                try output.write(contentsOf: record(piece, index: index, last: written == size, id: id, key: key))
+                index += 1
+            }
+        }
+        guard try input.read(upToCount: 1)?.isEmpty ?? true else { throw CocoaError(.fileReadCorruptFile) }
+        try output.synchronize()
+    }
+
+    private static func record(_ plain: Data, index: UInt32, last: Bool, id: UUID, key: SymmetricKey) throws -> Data {
+        let flag = last ? DriveShare.last : DriveShare.more
+        var aad = DriveShare.context
+        aad.append(contentsOf: withUnsafeBytes(of: id.uuid) { Data($0) })
+        aad.append(contentsOf: withUnsafeBytes(of: index.bigEndian) { Data($0) })
+        aad.append(flag)
+        let box = try ChaChaPoly.seal(plain, using: key, authenticating: aad)
+        var out = Data(capacity: plain.count + 33)
+        out.append(contentsOf: withUnsafeBytes(of: UInt32(box.ciphertext.count + box.tag.count).bigEndian) { Data($0) })
+        out.append(flag)
+        out.append(contentsOf: box.nonce)
+        out.append(box.ciphertext)
+        out.append(box.tag)
+        return out
     }
 
     static func load(_ id: UUID, from folder: ShareFolder = .inbox) throws -> Data {

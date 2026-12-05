@@ -81,6 +81,12 @@ test=false
 doc=false
 bench=false
 [[bin]]
+name="share_chunks"
+path="fuzz_targets/share_chunks.rs"
+test=false
+doc=false
+bench=false
+[[bin]]
 name="handshake"
 path="fuzz_targets/handshake.rs"
 test=false

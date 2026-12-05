@@ -27,18 +27,32 @@ fn release_free_pages(db: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-fn add_part_flag(db: &Connection) -> Result<(), Error> {
+fn add_part_column(db: &Connection, name: &str, added: &str) -> Result<(), Error> {
     let present: bool = db.query_row(
-        "SELECT exists(SELECT 1 FROM pragma_table_info('local_parts') WHERE name='derived')",
-        [],
+        "SELECT exists(SELECT 1 FROM pragma_table_info('local_parts') WHERE name=?1)",
+        [name],
         |r| r.get(0),
     )?;
 
     if !present {
-        db.execute_batch("ALTER TABLE local_parts ADD COLUMN derived INTEGER NOT NULL DEFAULT 0")?;
+        db.execute_batch(added)?;
     }
 
     Ok(())
+}
+
+fn add_part_columns(db: &Connection) -> Result<(), Error> {
+    add_part_column(
+        db,
+        "derived",
+        "ALTER TABLE local_parts ADD COLUMN derived INTEGER NOT NULL DEFAULT 0",
+    )?;
+
+    add_part_column(
+        db,
+        "used_at",
+        "ALTER TABLE local_parts ADD COLUMN used_at INTEGER NOT NULL DEFAULT 0",
+    )
 }
 
 pub(crate) fn unlock(conn: &Connection, key: &[u8; 32]) -> Result<(), Error> {
@@ -70,7 +84,7 @@ impl Store {
         conn.execute_batch("BEGIN IMMEDIATE")?;
         conn.execute_batch(include_str!("schema.sql"))?;
         history::add_columns(&conn)?;
-        add_part_flag(&conn)?;
+        add_part_columns(&conn)?;
 
         if version == 1 {
             search::backfill(&conn)?;

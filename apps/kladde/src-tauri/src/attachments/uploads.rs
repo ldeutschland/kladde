@@ -1,13 +1,19 @@
 use super::{
     counted_upload::send_part,
+    downloads,
     encrypted_files::{Local, read_local, seal_for_upload},
+    network::{self, Hold},
     part_files,
     relay_blobs::{endpoint, fetch_blob, transfer_time},
     shared_texts,
     transfers::{self, Direction, Watched},
 };
 
-use crate::{notebook::vault::Vault, sync::stored_account::for_space};
+use crate::{
+    drive::offline::transfer_rules, notebook::vault::Vault, sync::stored_account::for_space,
+};
+
+use kladde_store::DRIVE;
 use kladde_sync::account::Access;
 use serde::Serialize;
 use std::{
@@ -23,6 +29,10 @@ use uuid::Uuid;
 const STORAGE_FULL: &str = "Sync server storage full";
 const UPLOAD_DENIED: &str = "Upload denied";
 const UPLOAD_CHECK_FAILED: &str = "Upload check failed";
+const UPLOAD_REFUSED: &str = "Upload refused";
+const UPLOAD_FAILED: &str = "Upload failed";
+const INVALID_LOCAL_FILE: &str = "Invalid local file";
+const BLOB_CONFLICT: &str = "Blob conflict";
 pub const ACCESS_CHANGED: &str = "Sync access changed";
 const UPLOADS_UNAVAILABLE: &str = "Uploads unavailable";
 const RETRY_SECONDS: [u64; 6] = [15, 30, 60, 120, 240, 300];
@@ -46,7 +56,10 @@ pub struct Uploads {
     pause: Mutex<Pause>,
     shown: Mutex<Option<&'static str>>,
     verified: Mutex<HashMap<Uuid, Instant>>,
+    held: Mutex<BTreeMap<Uuid, (Uuid, Hold)>>,
 }
+
+type Waiting = Vec<(Uuid, Option<Uuid>)>;
 
 struct Job<'a> {
     app: &'a AppHandle,
@@ -92,7 +105,7 @@ pub fn change_access<T>(
 async fn upload_pending(app: &AppHandle, space: Uuid) {
     let uploads = app.state::<Uploads>();
 
-    if uploads.paused() || transfers::paused() {
+    if uploads.paused() || transfers::halted() {
         return;
     }
 
@@ -176,7 +189,7 @@ impl Uploads {
         work()
     }
 
-    fn interrupt(&self) -> Result<(), String> {
+    pub(super) fn interrupt(&self) -> Result<(), String> {
         self.change_access(|| Ok(()))
     }
 
@@ -231,6 +244,25 @@ impl Uploads {
         pause.until = Some(Instant::now() + Duration::from_secs(RETRY_SECONDS[step]));
     }
 
+    pub fn held(&self) -> Vec<(Uuid, Uuid, Hold)> {
+        let Ok(held) = self.held.lock() else {
+            return Vec::new();
+        };
+
+        held.iter()
+            .map(|(doc, (space, hold))| (*doc, *space, *hold))
+            .collect()
+    }
+
+    fn hold_back(&self, space: Uuid, docs: BTreeMap<Uuid, Hold>) {
+        let Ok(mut held) = self.held.lock() else {
+            return;
+        };
+
+        held.retain(|_, (owner, _)| *owner != space);
+        held.extend(docs.into_iter().map(|(doc, hold)| (doc, (space, hold))));
+    }
+
     fn announce(&self, app: &AppHandle, space: Uuid, problem: Option<&'static str>) {
         let Ok(mut shown) = self.shown.lock() else {
             return;
@@ -249,12 +281,63 @@ fn problem_of(outcome: &Result<(), String>) -> Option<&'static str> {
     match outcome {
         Ok(()) => None,
         Err(problem) if problem == STORAGE_FULL => Some("full"),
+        Err(_) if !network::current().online => Some("network"),
         Err(_) => Some("files"),
     }
 }
 
 fn ends_job(problem: &str) -> bool {
     [STORAGE_FULL, UPLOAD_DENIED, ACCESS_CHANGED].contains(&problem)
+}
+
+pub(super) fn fails_one_file(problem: &str) -> bool {
+    [INVALID_LOCAL_FILE, BLOB_CONFLICT, UPLOAD_REFUSED].contains(&problem)
+}
+
+fn drive_uploads(
+    job: &Job<'_>,
+    vault: &Vault,
+    space: Uuid,
+    waiting: Waiting,
+) -> Result<Waiting, String> {
+    let (stopped, rules) = vault.access(job.app, |store| {
+        Ok((store.stopped_uploads(space)?, transfer_rules(store)?))
+    })?;
+    let network = network::current();
+    let mut held = BTreeMap::new();
+    let mut kept = Vec::new();
+
+    for (part, doc) in waiting {
+        let Some(doc) = doc else {
+            kept.push((part, None));
+            continue;
+        };
+
+        if stopped.contains(&doc) {
+            continue;
+        }
+
+        let size = vault.access(job.app, |store| store.drive_size(doc))?;
+
+        match network::hold(network, rules, size.unwrap_or(0)) {
+            Some(Hold::Wifi) => {
+                held.insert(doc, Hold::Wifi);
+            }
+            _ => kept.push((part, Some(doc))),
+        }
+    }
+
+    job.uploads.hold_back(space, held);
+
+    Ok(kept)
+}
+
+fn fail_file(job: &Job<'_>, vault: &Vault, doc: Uuid, problem: &str) {
+    let _ = vault.access(job.app, |store| {
+        store.fail_transfer(doc, kladde_store::Direction::Up, problem)
+    });
+
+    downloads::announce(job.app);
 }
 
 async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<(), String> {
@@ -270,17 +353,26 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<(), String> {
     };
 
     let derived = vault.access(app, |store| store.derived_parts(space))?;
+    let drive = vault
+        .access(app, |store| store.root_kind(space))?
+        .as_deref()
+        == Some(DRIVE);
     let waiting = derived_last(
         waiting_uploads(app, &vault, &access, remote.as_ref())?,
         &derived,
     );
+    let waiting = if drive {
+        drive_uploads(job, &vault, space, waiting)?
+    } else {
+        waiting
+    };
 
     if due {
         job.uploads.note_verified(space);
     }
 
     plan_uploads(app, &access, &waiting, &derived)?;
-    let outcome = upload_parts(job, &vault, &access, &client, waiting).await;
+    let outcome = upload_parts(job, &vault, &access, &client, waiting, drive).await;
 
     if outcome.as_ref().is_err_and(|problem| ends_job(problem)) {
         return outcome;
@@ -300,20 +392,24 @@ async fn upload_parts(
     vault: &Vault,
     access: &Access,
     client: &reqwest::Client,
-    waiting: Vec<(Uuid, Option<Uuid>)>,
+    waiting: Waiting,
+    drive: bool,
 ) -> Result<(), String> {
     use futures_util::StreamExt;
 
     let mut uploads = futures_util::stream::iter(waiting)
-        .map(|(part, _)| upload_one(job, vault, access, client, part))
+        .map(|(part, doc)| async move { (doc, upload_one(job, vault, access, client, part).await) })
         .buffer_unordered(PARALLEL_UPLOADS);
     let mut outcome = Ok(());
 
-    while let Some(result) = uploads.next().await {
-        match result {
-            Ok(()) => {}
-            Err(problem) if ends_job(&problem) => return Err(problem),
-            Err(problem) => outcome = Err(problem),
+    while let Some((doc, result)) = uploads.next().await {
+        match (result, doc) {
+            (Ok(()), _) => {}
+            (Err(problem), _) if ends_job(&problem) => return Err(problem),
+            (Err(problem), Some(doc)) if drive && fails_one_file(&problem) => {
+                fail_file(job, vault, doc, &problem);
+            }
+            (Err(problem), _) => outcome = Err(problem),
         }
     }
 
@@ -422,7 +518,7 @@ async fn send_blob(
         .body(body)
         .send()
         .await
-        .map_err(|_| "Upload failed")?;
+        .map_err(|_| UPLOAD_FAILED)?;
 
     Ok(response.status())
 }
@@ -525,7 +621,11 @@ async fn upload_one(
     };
 
     if local.id != part {
-        return Err("Invalid local file".into());
+        return Err(INVALID_LOCAL_FILE.into());
+    }
+
+    if vault.access(app, |store| store.upload_stopped(local.doc))? {
+        return Ok(());
     }
 
     let body = job
@@ -567,14 +667,15 @@ async fn check_upload_status(
             let existing = fetch_blob(client, access, local.id, local.doc).await?;
 
             if existing.key != local.key || existing.file != local.file {
-                return Err("Blob conflict".into());
+                return Err(BLOB_CONFLICT.into());
             }
 
             Ok(())
         }
         StatusCode::INSUFFICIENT_STORAGE => Err(STORAGE_FULL.into()),
         StatusCode::UNAUTHORIZED => Err(UPLOAD_DENIED.into()),
-        _ => Err("Upload refused".into()),
+        status if status.is_client_error() => Err(UPLOAD_REFUSED.into()),
+        _ => Err(UPLOAD_FAILED.into()),
     }
 }
 
@@ -588,6 +689,7 @@ pub fn load_pause(app: &AppHandle) {
 #[tauri::command]
 pub fn retry_transfers(app: AppHandle) {
     resume(&app);
+    downloads::wake();
 
     if let Some((space, _)) = transfers::problem() {
         transfers::set_problem(space, None);
@@ -608,6 +710,7 @@ pub fn resume_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), Strin
     vault.access(&app, |store| store.clear_state(PAUSED_KEY))?;
     transfers::set_paused(false);
     resume(&app);
+    downloads::wake();
     crate::sync::live_watch::wake(&app);
 
     Ok(())

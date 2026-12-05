@@ -35,8 +35,11 @@ CREATE TABLE IF NOT EXISTS passages(doc TEXT NOT NULL,file TEXT NOT NULL,start I
 CREATE INDEX IF NOT EXISTS passages_by_source ON passages(doc,file);
 CREATE TABLE IF NOT EXISTS restored_notes(id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS restored_undo(id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,undo BLOB NOT NULL);
-CREATE TABLE IF NOT EXISTS local_parts(id TEXT PRIMARY KEY,space TEXT NOT NULL,doc TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,key BLOB NOT NULL CHECK(length(key)=32),derived INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS local_parts(id TEXT PRIMARY KEY,space TEXT NOT NULL,doc TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,key BLOB NOT NULL CHECK(length(key)=32),derived INTEGER NOT NULL DEFAULT 0,used_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS local_parts_by_space ON local_parts(space);
 CREATE INDEX IF NOT EXISTS local_parts_by_doc ON local_parts(doc);
 CREATE TABLE IF NOT EXISTS drive_meta(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,space TEXT NOT NULL,family INTEGER NOT NULL,size INTEGER NOT NULL,modified INTEGER NOT NULL,labels TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS drive_meta_by_space ON drive_meta(space,family,modified);
+CREATE TABLE IF NOT EXISTS drive_pins(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS transfer_jobs(doc TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,direction TEXT NOT NULL CHECK(direction IN ('up','down')),revision TEXT,priority INTEGER NOT NULL CHECK(priority IN (1,2)),size INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL CHECK(state IN ('queued','paused','failed','cancelled')),error TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,PRIMARY KEY(doc,direction));
+CREATE INDEX IF NOT EXISTS transfer_jobs_queue ON transfer_jobs(direction,state,priority,created);

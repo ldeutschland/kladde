@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -32,13 +33,20 @@ import { DrivePreview } from "./DrivePreview";
 import { MoveSheet } from "./MoveSheet";
 import { NOTHING, stillShown, type Selection } from "./driveSelection";
 import {
+  DRIVE_OFFLINE,
   DRIVE_RECENT,
   DRIVE_TRASH,
   driveStep,
   watchReveals,
 } from "./driveSteps";
+import { DriveOffline } from "./DriveOffline";
 import { DriveRecent } from "./DriveRecent";
 import { useFileStates } from "./fileStates";
+import {
+  useNativeSources,
+  type NativePick,
+  type PickSource,
+} from "./nativePicking";
 import { DriveToolbar } from "./DriveToolbar";
 import {
   DriveFilterBar,
@@ -48,11 +56,107 @@ import {
 import { DriveTrash } from "./DriveTrash";
 import { useGuard } from "./guard";
 import { useDrive } from "./useDrive";
+import { usePhoneDrive } from "./usePhoneDrive";
+import {
+  DriveActionSheet,
+  DriveToolBar,
+  PhoneDriveHead,
+  sheetEntries,
+} from "./PhoneDriveHead";
+import { itemMenu } from "./driveMenus";
+import { previewKind } from "./previewKinds";
+import { usePullRefresh } from "./usePullRefresh";
+import { Panel } from "../ui/dialog";
+import { command } from "../platform/native";
+
+const PHOTO_TYPES = "image/*,video/*";
+const PULL_BUSY = 48;
+
+interface PhoneState {
+  selecting: boolean;
+  setSelecting: (on: boolean) => void;
+  held: DriveItem | null;
+  setHeld: (item: DriveItem | null) => void;
+  info: DriveItem | null;
+  setInfo: (item: DriveItem | null) => void;
+  pick: (item: DriveItem) => void;
+}
+
+function usePhoneState(
+  folder: string | null,
+  select: (next: Selection) => void,
+): PhoneState {
+  const [selecting, setSelecting] = useState(false);
+  const [held, setHeld] = useState<DriveItem | null>(null);
+  const [info, setInfo] = useState<DriveItem | null>(null);
+  const [shownFolder, setShownFolder] = useState(folder);
+
+  if (folder !== shownFolder) {
+    setShownFolder(folder);
+    setSelecting(false);
+  }
+
+  return {
+    selecting,
+    setSelecting: (on) => {
+      setSelecting(on);
+      if (!on) select(NOTHING);
+    },
+    held,
+    setHeld,
+    info,
+    setInfo,
+    pick: (item) => {
+      setSelecting(true);
+      select({ ids: [item.id], anchor: item.id });
+    },
+  };
+}
+
+function heldEntries(phone: PhoneState, actions: DriveActions, t: T) {
+  const item = phone.held;
+
+  if (!item) return [];
+  const extra = [
+    {
+      id: "select",
+      title: t("driveSelect"),
+      run: () => phone.pick(item),
+    },
+    {
+      id: "info",
+      title: t("driveInfo"),
+      run: () => phone.setInfo(item),
+    },
+  ];
+
+  return [...extra, ...sheetEntries(itemMenu(item, actions, t))];
+}
+
+function neighbour(
+  items: DriveItem[],
+  current: string | null,
+  direction: 1 | -1,
+) {
+  const shown = items.filter((item) => previewKind(item));
+  const at = shown.findIndex((item) => item.id === current);
+
+  return at < 0 ? null : (shown[at + direction] ?? null);
+}
+
+function folderTitle(drive: Notebook, folder: string | null, t: T) {
+  const page = folder ? drive.pages.get(folder) : undefined;
+
+  return (page && driveItem(page)?.name) || t("drive");
+}
 
 interface DriveProps {
   step: string;
+  view?: string;
   folder: string | null;
   open: (step: string) => void;
+  mobile?: boolean;
+  nativeChrome?: boolean;
   t: T;
   lang: string;
   viewRef: RefObject<HTMLElement | null>;
@@ -146,12 +250,17 @@ function clipboardKeys(
   };
 }
 
-function useUploadInto(picked: (files: File[], target: string | null) => void) {
+function useUploadInto(
+  picked: (files: File[], target: string | null) => void,
+  native: NativePick | null,
+  accept?: string,
+) {
   const input = useRef<HTMLInputElement | null>(null);
   const target = useRef<string | null>(null);
 
   return {
-    open: (folder: string) => {
+    open: (folder: string | null) => {
+      if (native) return native(folder);
       target.current = folder;
       input.current?.click();
     },
@@ -159,6 +268,7 @@ function useUploadInto(picked: (files: File[], target: string | null) => void) {
       <input
         ref={input}
         type="file"
+        accept={accept}
         multiple
         className="hidden"
         tabIndex={-1}
@@ -219,6 +329,8 @@ export function DriveArea(props: DriveProps) {
     return <DriveTrash {...props} drive={drive} />;
   if (props.step === DRIVE_RECENT)
     return <DriveRecent {...props} drive={drive} />;
+  if (props.step === DRIVE_OFFLINE)
+    return <DriveOffline {...props} drive={drive} />;
 
   return <DriveView {...props} drive={drive} adopted={adopted} />;
 }
@@ -294,7 +406,18 @@ function DriveView({
     items.map((item) => item.id),
   );
   const importing = useImport(drive, t, guard);
-  const upload = useUploadInto(importing.picked);
+  const sources = useNativeSources();
+  const nativePick = (source: PickSource): NativePick | null =>
+    sources.includes(source)
+      ? (target) => importing.native(source, target)
+      : null;
+  const upload = useUploadInto(importing.picked, nativePick("files"));
+  const photos = useUploadInto(
+    importing.picked,
+    nativePick("photos"),
+    PHOTO_TYPES,
+  );
+  const scan = nativePick("scan");
   const { actions, ask, asking, shown, setShown, ...more } = useDriveActions(
     drive,
     folder,
@@ -314,6 +437,12 @@ function DriveView({
     ...clipboardKeys(actions, selection.ids, folder),
   };
 
+  const stepPreview = (direction: 1 | -1) => {
+    const next = neighbour(items, shown?.entry.id ?? null, direction);
+
+    if (next) actions.open(next);
+  };
+
   useFocusOnArrival(folder, viewRef);
   useReveals(drive, actions);
   const newFolder = () =>
@@ -323,32 +452,76 @@ function DriveView({
       if (name?.trim()) createFolder(drive, name, folder);
       await drive.flush();
     });
+  const title = folderTitle(drive, folder, t);
+  const chosen = items.filter((item) => selection.ids.includes(item.id));
+  const phoneState = usePhoneState(folder, select);
+  const refresh = useCallback(
+    () => command("sync_now", { space: drive.id }),
+    [drive.id],
+  );
+  const pulling = usePullRefresh(viewRef, props.mobile ? refresh : null);
+  const phone = usePhoneDrive({
+    mobile: !!props.mobile,
+    title,
+    folder: folder !== null,
+    view: settings.view,
+    changeView: settings.changeView,
+    newFolder,
+    photos: () => photos.open(folder),
+    files: () => upload.open(folder),
+    scan: scan && (() => scan(folder)),
+    selecting: phoneState.selecting,
+    setSelecting: phoneState.setSelecting,
+    chosen,
+    actions,
+    t,
+  });
 
   return (
     <article
       className="driveview"
       ref={viewRef}
-      data-view={step}
+      data-view={props.view ?? step}
       tabIndex={-1}
       data-drop={drop.dropping || undefined}
       onKeyDown={(e) => !shown && viewKeys(e, keys)}
       {...drop.handlers}
     >
-      <DriveToolbar
-        drive={drive}
-        folder={folder}
-        open={props.open}
-        actions={actions}
-        receive={importing.dropped}
-        picked={importing.picked}
-        newFolder={newFolder}
-        {...settings}
-        search={search}
-        ask={ask}
-        guard={guard}
-        t={t}
-        lang={lang}
-      />
+      {pulling.pull > 0 || pulling.busy ? (
+        <div
+          className="drivepull"
+          style={{ height: pulling.busy ? PULL_BUSY : pulling.pull }}
+          aria-busy={pulling.busy}
+        />
+      ) : null}
+      {props.mobile ? (
+        <PhoneDriveHead
+          drive={drive}
+          title={title}
+          step={step}
+          open={props.open}
+          guard={guard}
+          t={t}
+          lang={lang}
+        />
+      ) : (
+        <DriveToolbar
+          drive={drive}
+          folder={folder}
+          open={props.open}
+          actions={actions}
+          receive={importing.dropped}
+          picked={importing.picked}
+          nativePick={nativePick}
+          newFolder={newFolder}
+          {...settings}
+          search={search}
+          ask={ask}
+          guard={guard}
+          t={t}
+          lang={lang}
+        />
+      )}
       {search.filtering && (
         <DriveFilterBar search={search} folder={folder} t={t} />
       )}
@@ -377,14 +550,54 @@ function DriveView({
           select={select}
           actions={actions}
           receive={importing.dropped}
+          mobile={props.mobile}
+          selecting={phoneState.selecting}
+          hold={phoneState.setHeld}
           t={t}
           lang={lang}
+        />
+      )}
+      {phoneState.selecting && !props.nativeChrome && (
+        <DriveToolBar entries={phone.menus.tools} />
+      )}
+      {phoneState.held && (
+        <DriveActionSheet
+          title={phoneState.held.name}
+          entries={heldEntries(phoneState, actions, t)}
+          close={() => phoneState.setHeld(null)}
+          t={t}
+        />
+      )}
+      {phoneState.info && (
+        <Panel
+          title={phoneState.info.name}
+          t={t}
+          close={() => phoneState.setInfo(null)}
+          className="driveinfosheet"
+        >
+          <DriveInspector
+            drive={drive}
+            chosen={[phoneState.info]}
+            t={t}
+            lang={lang}
+            close={() => phoneState.setInfo(null)}
+          />
+        </Panel>
+      )}
+      {phone.sheet && (
+        <DriveActionSheet
+          title={phone.sheet === "add" ? t("createNew") : title}
+          entries={phone.sheet === "add" ? phone.menus.add : phone.menus.more}
+          close={phone.close}
+          t={t}
         />
       )}
       {shown && (
         <DrivePreview
           drive={drive}
           shown={shown}
+          mobile={props.mobile}
+          step={props.mobile ? (direction) => stepPreview(direction) : null}
           t={t}
           notify={setProblem}
           close={() => setShown(null)}
@@ -407,6 +620,7 @@ function DriveView({
         />
       )}
       {upload.input}
+      {photos.input}
       {asking}
     </article>
   );
@@ -421,6 +635,9 @@ interface BodyProps {
   select: (next: Selection) => void;
   actions: DriveActions;
   receive: Dropping["dropped"];
+  mobile?: boolean;
+  selecting?: boolean;
+  hold?: (item: DriveItem) => void;
   t: T;
   lang: string;
 }
@@ -444,10 +661,10 @@ function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
             resize={(large) => changeView({ large })}
           />
         ) : (
-          <DriveEmpty t={props.t} root={!props.folder} />
+          <DriveEmpty t={props.t} root={!props.folder} mobile={props.mobile} />
         )}
       </div>
-      {settings.inspecting && (
+      {settings.inspecting && !props.mobile && (
         <DriveInspector
           drive={drive}
           chosen={items.filter((item) => selection.ids.includes(item.id))}
@@ -460,11 +677,21 @@ function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
   );
 }
 
-function DriveEmpty({ t, root }: { t: T; root: boolean }) {
+function DriveEmpty({
+  t,
+  root,
+  mobile,
+}: {
+  t: T;
+  root: boolean;
+  mobile?: boolean;
+}) {
+  const word = mobile ? "driveEmptyPhone" : "driveEmpty";
+
   return (
     <div className="driveempty">
       <HardDrive />
-      <p>{root ? t("driveEmpty") : t("driveFolderEmpty")}</p>
+      <p>{root ? t(word) : t("driveFolderEmpty")}</p>
       <small>{t("driveEncrypted")}</small>
     </div>
   );
