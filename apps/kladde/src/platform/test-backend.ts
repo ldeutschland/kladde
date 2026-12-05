@@ -20,6 +20,22 @@ interface SimulatedBooks {
 
 const SYNC_BOOKS = "kladde-test-sync-books";
 const TRANSFERS = "kladde-test-transfers";
+const STORAGE = "kladde-test-storage";
+
+function simulatedStorage(data: Record<string, Stored>) {
+  const stored = JSON.parse(localStorage.getItem(STORAGE) ?? "null");
+
+  if (stored) return stored;
+  if (!Object.values(data).some((note) => note.kind === "drive")) return null;
+  const sizes = [...simulatedFiles.values()].map((bytes) => bytes.length);
+
+  return {
+    stored: sizes.reduce((sum, size) => sum + size, 0),
+    waiting: 0,
+    signed_in: false,
+    server: null,
+  };
+}
 
 function simulatedTransfers() {
   const stored = JSON.parse(localStorage.getItem(TRANSFERS) ?? "{}");
@@ -621,6 +637,9 @@ export async function mock<T>(
       result = id;
       break;
     }
+    case "drive_storage":
+      result = simulatedStorage(data);
+      break;
     case "drive_copy_part": {
       const bytes = simulatedFiles.get(String(args.part));
 

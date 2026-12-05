@@ -10,6 +10,7 @@ export type Modal =
   | "transfer"
   | "snapshots"
   | "semantic"
+  | "drive"
   | "capture"
   | "voice"
   | "record"

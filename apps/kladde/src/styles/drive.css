@@ -543,3 +543,42 @@
   gap: 6px;
   margin-right: auto;
 }
+.drivestorage {
+  display: grid;
+  gap: 8px;
+}
+.drivestorage h3 {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.drivestorage h3:first-child {
+  margin-top: 0;
+}
+.drivestorage .settingrow {
+  padding: 0;
+}
+.drivestoragevalue {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.drivestorage progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.drivestorage button.danger {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+}
+.drivestorage svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.drivestorage .settinghint {
+  margin: 4px 0 0;
+}

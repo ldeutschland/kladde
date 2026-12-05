@@ -6,6 +6,7 @@ import { Panel } from "../ui/dialog";
 import type { NoteBlock } from "../capture/Recorder";
 import { SyncPanel } from "../sync/SyncPanel";
 import { SemanticSettings } from "../search/SemanticSettings";
+import { DriveStorageSettings } from "../drive/DriveStorageSettings";
 import { Snapshots } from "../files/SnapshotPanel";
 import {
   Capture,
@@ -177,6 +178,12 @@ function ToolModal({
         <SemanticSettings book={book} ask={ask} t={t} />
       </Panel>
     );
+  if (modal === "drive")
+    return (
+      <Panel title={t("drive")} t={t} close={actions.close} back={back}>
+        <DriveStorageSettings ask={ask} t={t} lang={state.lang} />
+      </Panel>
+    );
   if (modal === "snapshots")
     return (
       <Panel
@@ -251,6 +258,7 @@ export function ModalLayer({
     modal === "support" ||
     modal === "sync" ||
     modal === "semantic" ||
+    modal === "drive" ||
     modal === "transfer" ||
     modal === "snapshots"
   )

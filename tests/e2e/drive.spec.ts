@@ -305,3 +305,55 @@ test("duplicates, copies and moves items into other folders", async ({
   await home.click();
   await expect(rows).toHaveText([/Archiv/, /Ziel/]);
 });
+
+test("shows the Drive's storage and empties its trash from the settings", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const storage = page.locator(".drivestorage");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "alt.txt", mimeType: "text/plain", buffer: Buffer.alloc(2000) },
+  ]);
+  await rows.filter({ hasText: "alt.txt" }).click({ button: "right" });
+  await page.getByText("In den Papierkorb", { exact: true }).click();
+  await expect(
+    page.getByText("Dateien hierher ziehen oder hochladen"),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "kladde-test-storage",
+      JSON.stringify({
+        stored: 3_200_000_000,
+        waiting: 420_000_000,
+        signed_in: true,
+        server: {
+          used: 12_400_000_000,
+          quota: 50_000_000_000,
+          drive: 9_800_000_000,
+        },
+      }),
+    ),
+  );
+  await page
+    .locator("aside")
+    .getByRole("button", { name: "Einstellungen", exact: true })
+    .click();
+  await page
+    .locator(".settingspanel")
+    .getByRole("button", { name: "Drive", exact: true })
+    .click();
+  await expect(storage).toContainText("12,4 GB von 50 GB belegt");
+  await expect(storage).toContainText("Noch nicht hochgeladen420 MB");
+  await expect(storage).toContainText("Papierkorb2 kB");
+  await storage.getByRole("button", { name: "Papierkorb leeren" }).click();
+  await page
+    .locator(".panel.ask")
+    .getByRole("button", { name: "Papierkorb leeren" })
+    .click();
+  await expect(storage).toContainText("Papierkorb0 Byte");
+  await expect(
+    storage.getByRole("button", { name: "Papierkorb leeren" }),
+  ).toBeHidden();
+});

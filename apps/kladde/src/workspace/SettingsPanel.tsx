@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Cloud,
   DatabaseBackup,
+  HardDrive,
   LifeBuoy,
   Monitor,
   Moon,
@@ -36,6 +37,7 @@ export interface SettingsActions {
   sync: () => void;
   ai: () => void;
   semantic: () => void;
+  drive: () => void;
   transfer: () => void;
   snapshots: () => void;
   clipper: () => void;
@@ -126,6 +128,11 @@ function WorkspaceSettings({
           <ChevronRight className="trail" />
         </button>
         <SemanticEntry book={book} t={t} open={actions.semantic} />
+        <button onClick={actions.drive}>
+          <HardDrive />
+          {t("drive")}
+          <ChevronRight className="trail" />
+        </button>
         <button onClick={actions.transfer}>
           <ArrowLeftRight />
           {t("transfer")}

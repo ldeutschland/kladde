@@ -111,6 +111,7 @@ function settingsActionsFor(
     sync: show("sync"),
     ai: workspace.setupAi,
     semantic: show("semantic"),
+    drive: show("drive"),
     transfer: show("transfer"),
     snapshots: show("snapshots"),
     clipper: show("clipper"),

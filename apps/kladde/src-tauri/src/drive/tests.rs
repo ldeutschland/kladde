@@ -1,4 +1,8 @@
-use super::{choose, is_drive_file, may_copy, small_enough_for_thumbnail};
+use super::{
+    choose, is_drive_file, may_copy, small_enough_for_thumbnail,
+    storage::{RelayUsage, reported},
+};
+
 use kladde_store::{DRIVE, FILE, FOLDER, NOTEBOOK, Note, Store};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -121,4 +125,47 @@ fn thumbnails_are_drawn_only_for_files_up_to_eight_parts() {
     assert!(small_enough_for_thumbnail(8));
     assert!(!small_enough_for_thumbnail(9));
     assert!(!small_enough_for_thumbnail(2048));
+}
+
+fn relay_usage(value: serde_json::Value) -> RelayUsage {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn server_usage_names_the_drive_share_and_refuses_nonsense() {
+    let (drive, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let usage = relay_usage(serde_json::json!({
+        "used": 900,
+        "quota": 5000,
+        "blobs": 3,
+        "max_blobs": 10,
+        "spaces": [[other, 300, 1], [drive, 600, 2]],
+    }));
+    let shown = serde_json::to_value(reported(usage, drive).unwrap()).unwrap();
+
+    assert_eq!(
+        shown,
+        serde_json::json!({"used": 900, "quota": 5000, "drive": 600})
+    );
+
+    let unlimited = relay_usage(serde_json::json!({"used": 5, "quota": null, "spaces": []}));
+    let shown = serde_json::to_value(reported(unlimited, drive).unwrap()).unwrap();
+
+    assert_eq!(
+        shown,
+        serde_json::json!({"used": 5, "quota": null, "drive": 0})
+    );
+
+    for broken in [
+        serde_json::json!({"used": -1, "quota": null, "spaces": []}),
+        serde_json::json!({"used": 1, "quota": 0, "spaces": []}),
+        serde_json::json!({"used": 1, "quota": null, "spaces": [[drive, -5, 0]]}),
+    ] {
+        assert!(reported(relay_usage(broken), drive).is_none());
+    }
+
+    let many: Vec<_> = (0..300).map(|_| (Uuid::new_v4(), 1, 1)).collect();
+    let crowded = relay_usage(serde_json::json!({"used": 1, "quota": null, "spaces": many}));
+
+    assert!(reported(crowded, drive).is_none());
 }

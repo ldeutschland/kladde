@@ -66,7 +66,7 @@ pub(super) fn choose(drives: &BTreeSet<Uuid>, remote: &BTreeSet<Uuid>) -> DriveS
     DriveStatus { local, stray }
 }
 
-fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
+pub(super) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
     let roots = vault.access(app, |store| store.roots())?;
     let drives = roots
         .into_iter()
@@ -233,6 +233,8 @@ pub async fn drive_copy_part(
     .await
     .map_err(|_| UNAVAILABLE)?
 }
+
+pub mod storage;
 
 #[cfg(test)]
 mod tests;
