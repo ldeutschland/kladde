@@ -1,10 +1,25 @@
-import { test, expect } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test, expect, type Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name.includes("iphone"), "The Drive is on the Mac");
   await page.goto("/");
   await page.getByRole("button", { name: "Lokal starten" }).click();
 });
+
+function filePicker(page: Page) {
+  return page.locator(".drivebar input[type=file]:not([webkitdirectory])");
+}
+
+function folderOnDisk(root: string) {
+  mkdirSync(join(root, "Tag 1"), { recursive: true });
+  writeFileSync(join(root, "notiz.txt"), "eins");
+  writeFileSync(join(root, "Tag 1", "plan.txt"), "zwei");
+  writeFileSync(join(root, ".DS_Store"), "x");
+
+  return root;
+}
 
 test("keeps folders and files in the Drive across a reload", async ({
   page,
@@ -22,7 +37,7 @@ test("keeps folders and files in the Drive across a reload", async ({
   await page.getByRole("button", { name: "Neuer Ordner" }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Rechnungen");
   await page.keyboard.press("Enter");
-  await page.locator(".drivebar input[type=file]").setInputFiles([
+  await filePicker(page).setInputFiles([
     { name: "Notiz.txt", mimeType: "text/plain", buffer: Buffer.from("Hallo") },
     {
       name: "Scan.pdf",
@@ -64,4 +79,60 @@ test("keeps folders and files in the Drive across a reload", async ({
   await page.locator(".brand").waitFor();
   await page.keyboard.press("Meta+Shift+D");
   await expect(rows).toHaveText([/Rechnungen/, /Einkauf\.txt/, /Scan\.pdf/]);
+});
+
+test("uploads folders, selects several items and moves them by drag", async ({
+  page,
+}) => {
+  const list = page.getByRole("listbox", { name: "Drive" });
+  const rows = list.getByRole("option");
+  const crumbs = page.locator(".drivecrumbs");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Archiv");
+  await page.keyboard.press("Enter");
+  await page
+    .locator(".drivebar input[webkitdirectory]")
+    .setInputFiles(folderOnDisk(test.info().outputPath("Urlaub")));
+  await filePicker(page).setInputFiles([
+    { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
+    { name: "b.txt", mimeType: "text/plain", buffer: Buffer.from("b") },
+  ]);
+  await expect(rows).toHaveText([/Archiv/, /Urlaub/, /a\.txt/, /b\.txt/]);
+  await rows.filter({ hasText: "Urlaub" }).dblclick();
+  await expect(rows).toHaveText([/Tag 1/, /notiz\.txt/]);
+  await page.keyboard.press("Meta+[");
+  await rows.filter({ hasText: "a.txt" }).click();
+  await rows.filter({ hasText: "b.txt" }).click({ modifiers: ["Meta"] });
+  await expect(
+    page.getByRole("toolbar", { name: "2 ausgewählt" }),
+  ).toBeVisible();
+  await rows
+    .filter({ hasText: "b.txt" })
+    .dragTo(rows.filter({ hasText: "Archiv" }));
+  await expect(rows).toHaveText([/Archiv/, /Urlaub/]);
+  await rows.filter({ hasText: "Archiv" }).dblclick();
+  await expect(rows).toHaveText([/a\.txt/, /b\.txt/]);
+  await expect(page.getByRole("toolbar", { name: /ausgewählt/ })).toBeHidden();
+  await rows
+    .filter({ hasText: "a.txt" })
+    .dragTo(crumbs.getByRole("button", { name: "Drive" }));
+  await expect(rows).toHaveText([/b\.txt/]);
+  await crumbs.getByRole("button", { name: "Drive" }).click();
+  await expect(rows).toHaveText([/Archiv/, /Urlaub/, /a\.txt/]);
+  await rows.filter({ hasText: "a.txt" }).click();
+  await page.keyboard.press("Meta+A");
+  await expect(rows.and(page.locator("[aria-selected=true]"))).toHaveCount(3);
+  await page.keyboard.press("Meta+Backspace");
+  await expect(
+    page.getByText("Dateien hierher ziehen oder hochladen"),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Papierkorb", exact: true })
+    .last()
+    .click();
+  await expect(
+    page.getByRole("list", { name: "Papierkorb" }).getByRole("listitem"),
+  ).toHaveCount(3);
 });

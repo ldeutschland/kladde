@@ -1636,6 +1636,13 @@ const copy = {
     "Gelöschte Dateien und Ordner landen hier und lassen sich wiederherstellen.",
     "Deleted files and folders land here and can be restored.",
   ],
+  driveSelected: ["{count} ausgewählt", "{count} selected"],
+  driveTrashSelected: ["{count} in den Papierkorb", "Move {count} to trash"],
+  driveUploadFolder: ["Ordner hochladen", "Upload folder"],
+  driveTooMany: [
+    "Zu viele Dateien auf einmal (höchstens {count})",
+    "Too many files at once (at most {count})",
+  ],
 } as const;
 
 export type Word = keyof typeof copy;

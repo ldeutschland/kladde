@@ -201,3 +201,32 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.driverow[data-drop="true"],
+.drivecrumbs button[data-drop="true"] {
+  background: var(--drop);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.drivebulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 8px;
+  background: var(--grouped);
+  font-size: 13px;
+}
+.drivebulk span {
+  flex: 1;
+  font-weight: 500;
+}
+.drivebulk button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+}
+.drivebulk svg.lucide {
+  width: 16px;
+  height: 16px;
+}
