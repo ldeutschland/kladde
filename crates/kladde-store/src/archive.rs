@@ -228,7 +228,7 @@ impl Store {
                 || old.id != id
                 || old.rev != rev
                 || rev < 1
-                || revisions.get(&id).is_none_or(|current| rev >= *current)
+                || revisions.get(&id).is_none_or(|current| rev > *current)
             {
                 return Err(Error::Invalid);
             }
