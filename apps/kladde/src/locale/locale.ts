@@ -1599,6 +1599,43 @@ const copy = {
     "Keine Notion-Seiten gefunden. Wähle den Export im Format „Markdown & CSV“.",
     "No Notion pages found. Choose an export in the “Markdown & CSV” format.",
   ],
+  drive: ["Drive", "Drive"],
+  driveEmpty: [
+    "Dateien hierher ziehen oder hochladen",
+    "Drag files here or upload them",
+  ],
+  driveFolderEmpty: ["Dieser Ordner ist leer", "This folder is empty"],
+  driveEncrypted: ["Ende-zu-Ende-verschlüsselt", "End-to-end encrypted"],
+  newFolder: ["Neuer Ordner", "New folder"],
+  driveModified: ["Geändert", "Modified"],
+  driveSize: ["Größe", "Size"],
+  driveAdding: [
+    "{count} Dateien werden hinzugefügt …",
+    "Adding {count} files …",
+  ],
+  driveAdopted: [
+    "{count} Objekte aus der Drive dieses Geräts übernommen",
+    "Moved {count} items from this device's Drive",
+  ],
+  driveFailed: [
+    "Die Drive konnte nicht geöffnet werden",
+    "The Drive could not be opened",
+  ],
+  driveOnlyHere: ["Nur auf diesem Gerät", "Only on this device"],
+  driveSynced: [
+    "Mit deinen Geräten synchronisiert",
+    "Synced with your devices",
+  ],
+  driveNoPreview: [
+    "Für diese Datei gibt es keine Vorschau",
+    "There is no preview for this file",
+  ],
+  driveTrashTitle: ["Papierkorb", "Trash"],
+  driveDeletedAt: ["Gelöscht", "Deleted"],
+  driveTrashEmpty: [
+    "Gelöschte Dateien und Ordner landen hier und lassen sich wiederherstellen.",
+    "Deleted files and folders land here and can be restored.",
+  ],
 } as const;
 
 export type Word = keyof typeof copy;

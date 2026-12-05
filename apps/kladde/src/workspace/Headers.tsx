@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CloudAlert,
+  HardDrive,
   House,
   Menu,
   MoreHorizontal,
@@ -116,15 +117,28 @@ export function PhoneHeader({
   );
 }
 
+function AreaCrumb({ drive, t }: { drive: boolean; t: T }) {
+  const Icon = drive ? HardDrive : House;
+
+  return (
+    <span className="crumbhome">
+      <Icon />
+      {drive ? t("drive") : t("home")}
+    </span>
+  );
+}
+
 function Breadcrumbs({
   book,
   page,
+  drive,
   t,
   link,
   drops,
 }: {
   book: Notebook;
   page: Page | null | undefined;
+  drive: boolean;
   t: T;
   link: PageLink;
   drops: PageDrops;
@@ -149,10 +163,7 @@ function Breadcrumbs({
           </Fragment>
         ))
       ) : (
-        <span className="crumbhome">
-          <House />
-          {t("home")}
-        </span>
+        <AreaCrumb drive={drive} t={t} />
       )}
     </nav>
   );
@@ -161,6 +172,7 @@ function Breadcrumbs({
 export function DesktopHeader({
   book,
   page,
+  drive,
   t,
   lang,
   link,
@@ -172,6 +184,7 @@ export function DesktopHeader({
 }: {
   book: Notebook;
   page: Page | null | undefined;
+  drive: boolean;
   t: T;
   lang: string;
   link: PageLink;
@@ -198,7 +211,14 @@ export function DesktopHeader({
       <button aria-label={t("forward")} onClick={() => nav(1)}>
         <ChevronRight />
       </button>
-      <Breadcrumbs book={book} page={page} t={t} link={link} drops={drops} />
+      <Breadcrumbs
+        book={book}
+        page={page}
+        drive={drive}
+        t={t}
+        link={link}
+        drops={drops}
+      />
       <span className="status" role="status" title={edited}>
         {saveState(book, t)}
       </span>

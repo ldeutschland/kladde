@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import type { Entry, Notebook } from "../notebook/notebook";
+import { isDriveStep } from "../drive/driveSteps";
 import { rememberScreen, type RootTab } from "../platform/chrome";
 import { rememberView, restoreView, viewKey } from "./viewMemory";
 import {
@@ -27,6 +28,7 @@ interface NavigationOptions {
 }
 
 function reachablePage(book: Notebook, target: string | null) {
+  if (isDriveStep(target)) return target;
   const found = target ? book.pages.get(target) : undefined;
 
   return found && !found.archived ? target : null;
@@ -48,7 +50,8 @@ function useShownPage({
       const token = ++latest.current;
 
       await book.flush();
-      const next = target ? await book.load(target) : null;
+      const next =
+        target && !isDriveStep(target) ? await book.load(target) : null;
 
       if (nativeChrome) await rememberScreen(view.current?.dataset.view);
       if (token !== latest.current) return false;
@@ -85,6 +88,7 @@ export function usePageNavigation(options: NavigationOptions) {
   const [tab, setTab] = useState<RootTab>("home");
   const [tabSet, setTabSet] = useState<TabSet>(startTabs);
   const page = id ? book.pages.get(id) : null;
+  const driveStep = isDriveStep(id) ? id : null;
   const open = useCallback(
     async (target: string | null) => {
       if (await show(target)) setTabSet((set) => visit(set, target));
@@ -131,7 +135,7 @@ export function usePageNavigation(options: NavigationOptions) {
   function canStep(direction: number) {
     if (direction > 0) return !!moveInHistory(tabSet, 1);
 
-    return !!page || !!previousStep;
+    return !!page || !!driveStep || !!previousStep;
   }
 
   useViewRestore(view, restoring, entry, tab);
@@ -139,6 +143,7 @@ export function usePageNavigation(options: NavigationOptions) {
   return {
     id,
     page,
+    driveStep,
     entry,
     tab,
     tabSet,

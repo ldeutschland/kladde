@@ -11,6 +11,7 @@ export interface ViewTarget {
   page?: number;
   edit?: boolean;
   found?: string;
+  readOnly?: boolean;
 }
 
 export interface ViewerProps {

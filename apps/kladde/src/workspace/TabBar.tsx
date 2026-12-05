@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { House, Plus, X } from "lucide-react";
+import { HardDrive, House, Plus, X } from "lucide-react";
+import { isDriveStep } from "../drive/driveSteps";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { PageIcon } from "./tree";
@@ -45,7 +46,12 @@ function AppTab({
   const { tabs, setTabs, switchTo } = controls;
   const current = tab.key === tabs.active;
   const shown = target ? book.pages.get(target) : undefined;
-  const title = shown ? shown.title || t("untitled") : t("home");
+  const drive = isDriveStep(target);
+  const title = shown
+    ? shown.title || t("untitled")
+    : drive
+      ? t("drive")
+      : t("home");
 
   return (
     <div
@@ -81,7 +87,7 @@ function AppTab({
           if (e.button === 1) switchTo(closeTab(tabs, tab.key));
         }}
       >
-        {shown ? <PageIcon page={shown} /> : <House />}
+        {shown ? <PageIcon page={shown} /> : drive ? <HardDrive /> : <House />}
         <span>{title}</span>
       </button>
       {tabs.list.length > 1 && (

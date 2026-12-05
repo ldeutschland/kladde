@@ -233,7 +233,7 @@ export function ImageViewer(props: ViewerProps) {
           viewer={props}
           session={session}
           saving={viewer.saver.saving}
-          editable={!!image}
+          editable={!!image && !props.target.readOnly}
           edit={() => session.start(BLANK)}
           save={async (copy) => {
             if (image) await viewer.saver.save(copy);

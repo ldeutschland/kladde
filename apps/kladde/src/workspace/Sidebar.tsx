@@ -5,6 +5,7 @@ import {
   CloudAlert,
   CloudCheck,
   CloudOff,
+  HardDrive,
   House,
   LoaderCircle,
   Scissors,
@@ -123,6 +124,7 @@ export function Sidebar({
   setRail,
   shared,
   homeShown,
+  driveShown,
   aiOpen,
   actions,
 }: {
@@ -132,12 +134,14 @@ export function Sidebar({
   setRail: (width: number) => void;
   shared: number;
   homeShown: boolean;
+  driveShown: boolean;
   aiOpen: boolean;
   actions: {
     hide: () => void;
     create: () => void;
     search: () => void;
     home: () => void;
+    drive: () => void;
     toggleAi: () => void;
     capture: () => void;
     clipWeb: () => void;
@@ -166,6 +170,11 @@ export function Sidebar({
         <button data-current={homeShown || undefined} onClick={actions.home}>
           <House />
           {t("home")}
+        </button>
+        <button data-current={driveShown || undefined} onClick={actions.drive}>
+          <HardDrive />
+          {t("drive")}
+          <kbd>⌘⇧D</kbd>
         </button>
         {aiOn && (
           <button data-current={aiOpen || undefined} onClick={actions.toggleAi}>

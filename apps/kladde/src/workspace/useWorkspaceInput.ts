@@ -1,4 +1,5 @@
 import type { ChromeAction, MenuName } from "../platform/chrome";
+import { DRIVE_ROOT } from "../drive/driveSteps";
 import {
   addMenuEntries,
   pageMenuEntries,
@@ -25,6 +26,7 @@ export function useWorkspaceInput(
     tabs: mobile ? null : navigation.tabSet,
     switchTo: navigation.switchTo,
     newTab: () => actions.openTab(null),
+    drive: () => void navigation.open(DRIVE_ROOT),
     run: (key) => runShortcut(model, actions, key),
   });
   useStepGestures(mobile, {

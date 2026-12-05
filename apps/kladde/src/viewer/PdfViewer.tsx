@@ -216,7 +216,7 @@ export function PdfViewer(props: ViewerProps) {
           viewer={props}
           session={session}
           saving={viewer.saver.saving}
-          editable={!!info?.editable}
+          editable={!!info?.editable && !props.target.readOnly}
           edit={() => session.start(viewer.originals)}
           save={viewer.saver.save}
           find={find.show}

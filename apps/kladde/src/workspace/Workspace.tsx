@@ -1,4 +1,5 @@
 import { AiSwitch } from "../ai/aiSwitch";
+import { DRIVE_ROOT } from "../drive/driveSteps";
 import { ContextMenuHost } from "../ui/ContextMenu";
 import { AiDock } from "./AiDock";
 import { BottomNav } from "./BottomNav";
@@ -64,13 +65,19 @@ function WorkspaceSidebar({ workspace }: { workspace: WorkspaceScope }) {
       rail={workspace.rail}
       setRail={workspace.setRail}
       shared={workspace.shared.length}
-      homeShown={!workspace.navigation.page && !overlays.modal}
+      homeShown={
+        !workspace.navigation.page &&
+        !workspace.navigation.driveStep &&
+        !overlays.modal
+      }
+      driveShown={!!workspace.navigation.driveStep && !overlays.modal}
       aiOpen={workspace.ai.open}
       actions={{
         hide: () => workspace.setSide(false),
         create: quick.page,
         search: workspace.showSearch,
         home: () => void workspace.navigation.open(null),
+        drive: () => void workspace.navigation.open(DRIVE_ROOT),
         toggleAi: workspace.toggleAi,
         capture: quick.capture,
         clipWeb: workspace.clipWeb,

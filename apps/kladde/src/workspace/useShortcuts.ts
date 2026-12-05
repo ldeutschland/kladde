@@ -7,7 +7,18 @@ export interface Shortcuts {
   tabs: TabSet | null;
   switchTo: (next: TabSet | null) => void;
   newTab: () => void;
+  drive: () => void;
   run: (key: string) => void;
+}
+
+const DRIVE_KEY = "d";
+
+function driveShortcut(e: KeyboardEvent, key: string, shortcuts: Shortcuts) {
+  if (key !== DRIVE_KEY || !e.shiftKey || e.altKey || !shortcuts.tabs)
+    return false;
+  shortcuts.drive();
+
+  return true;
 }
 
 function tabShortcut(e: KeyboardEvent, key: string, shortcuts: Shortcuts) {
@@ -51,7 +62,7 @@ export function useShortcuts(shortcuts: Shortcuts) {
       if (!e.metaKey && !e.ctrlKey) return;
       const key = e.key.toLowerCase();
 
-      if (tabShortcut(e, key, shortcuts)) {
+      if (tabShortcut(e, key, shortcuts) || driveShortcut(e, key, shortcuts)) {
         e.preventDefault();
 
         return;

@@ -1,4 +1,6 @@
 import type { Entry, Page } from "../notebook/notebook";
+import { DriveArea } from "../drive/DriveView";
+import { folderOf } from "../drive/driveSteps";
 import { FindBar } from "../search/FindBar";
 import { DesktopHeader, PhoneHeader } from "./Headers";
 import { HomeContent, RootView } from "./HomeView";
@@ -14,13 +16,38 @@ export function WorkArea({ workspace }: { workspace: WorkspaceScope }) {
     <section className="work">
       {!workspace.mobile && <WorkTabs workspace={workspace} />}
       <WorkHeader workspace={workspace} />
-      {page && entry ? (
-        <OpenPage workspace={workspace} page={page} entry={entry} />
-      ) : (
-        <RootContent workspace={workspace} />
-      )}
+      <WorkContent workspace={workspace} page={page} entry={entry} />
     </section>
   );
+}
+
+function WorkContent({
+  workspace,
+  page,
+  entry,
+}: {
+  workspace: WorkspaceScope;
+  page: Page | null | undefined;
+  entry: Entry | null;
+}) {
+  const { navigation } = workspace;
+  const step = navigation.driveStep;
+
+  if (step)
+    return (
+      <DriveArea
+        step={step}
+        folder={folderOf(step)}
+        open={(target) => void navigation.open(target)}
+        t={workspace.t}
+        lang={workspace.lang}
+        viewRef={navigation.view}
+      />
+    );
+  if (page && entry)
+    return <OpenPage workspace={workspace} page={page} entry={entry} />;
+
+  return <RootContent workspace={workspace} />;
 }
 
 function WorkTabs({ workspace }: { workspace: WorkspaceScope }) {
@@ -62,6 +89,7 @@ function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
     <DesktopHeader
       book={book}
       page={navigation.page}
+      drive={!!navigation.driveStep}
       t={t}
       lang={workspace.lang}
       link={workspace.link}
