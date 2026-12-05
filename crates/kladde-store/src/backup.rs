@@ -315,9 +315,9 @@ impl Store {
     ) -> Result<(), Error> {
         let old = history::decode(record)?;
         let current = self.revision(id)?.filter(|(owner, ..)| *owner == space);
-        let newer = current.is_some_and(|(_, _, latest)| rev < latest);
+        let reached = current.is_some_and(|(_, _, latest)| rev <= latest);
 
-        if old.space != space || old.id != id || old.rev != rev || rev < 1 || !newer {
+        if old.space != space || old.id != id || old.rev != rev || rev < 1 || !reached {
             return Err(Error::Invalid);
         }
 
