@@ -256,6 +256,7 @@ function DriveView({
         {...settings}
         guard={guard}
         t={t}
+        lang={lang}
       />
       <Notes adopted={adopted} busy={importing.busy} problem={problem} t={t} />
       <DriveBody

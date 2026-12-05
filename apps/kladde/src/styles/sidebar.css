@@ -492,3 +492,21 @@
     background: var(--shade);
   }
 }
+.railnav .transferring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  fill: none;
+  stroke-width: 2.5;
+}
+.railnav .transferring circle:first-child {
+  stroke: var(--border-strong);
+}
+.railnav .transferring circle:last-child {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+.railnav .transferring + kbd {
+  margin-left: 6px;
+}

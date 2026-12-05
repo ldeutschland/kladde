@@ -21,6 +21,7 @@ import { syncDetails, syncLabel } from "../sync/sync";
 import { useAiOn } from "../ai/aiSwitch";
 import { firstLetter } from "./commands";
 import { RailResizer } from "./Rail";
+import { TransferRing } from "../files/TransferRing";
 import type { Sync } from "./useSyncStatus";
 import type { PageDrops } from "./usePageDrops";
 
@@ -174,6 +175,7 @@ export function Sidebar({
         <button data-current={driveShown || undefined} onClick={actions.drive}>
           <HardDrive />
           {t("drive")}
+          <TransferRing t={t} />
           <kbd>⌘⇧D</kbd>
         </button>
         {aiOn && (

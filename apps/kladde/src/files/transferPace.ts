@@ -1,0 +1,116 @@
+export type Direction = "up" | "down";
+
+export interface FileTransfer {
+  space: string;
+  doc: string;
+  direction: Direction;
+  done: number;
+  total: number;
+}
+
+export interface Overview {
+  files: FileTransfer[];
+  more: number;
+  done: number;
+  total: number;
+  paused: boolean;
+}
+
+export interface Pace {
+  at: number;
+  done: number;
+  speed: number;
+}
+
+export type Paces = ReadonlyMap<string, Pace>;
+
+export const NO_TRANSFERS: Overview = {
+  files: [],
+  more: 0,
+  done: 0,
+  total: 0,
+  paused: false,
+};
+
+const MAX_FILES = 200;
+const SMOOTHING = 0.3;
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function count(value: unknown) {
+  return Number.isSafeInteger(value) && (value as number) >= 0
+    ? (value as number)
+    : null;
+}
+
+function isId(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value);
+}
+
+function checkedFile(value: unknown): FileTransfer | null {
+  if (!value || typeof value !== "object") return null;
+  const { space, doc, direction, done, total } = value as Record<
+    string,
+    unknown
+  >;
+  const sent = count(done);
+  const size = count(total);
+
+  if (!isId(space) || !isId(doc)) return null;
+  if (direction !== "up" && direction !== "down") return null;
+  if (sent === null || size === null || sent > size) return null;
+
+  return { space, doc, direction, done: sent, total: size };
+}
+
+export function checkedOverview(value: unknown): Overview {
+  if (!value || typeof value !== "object") return NO_TRANSFERS;
+  const raw = value as Record<string, unknown>;
+  const files = Array.isArray(raw.files)
+    ? raw.files.slice(0, MAX_FILES).flatMap((file) => checkedFile(file) ?? [])
+    : [];
+
+  return {
+    files,
+    more: count(raw.more) ?? 0,
+    done: count(raw.done) ?? 0,
+    total: count(raw.total) ?? 0,
+    paused: raw.paused === true,
+  };
+}
+
+export function transferKey(file: FileTransfer) {
+  return [file.direction, file.space, file.doc].join(":");
+}
+
+function nextPace(last: Pace | undefined, done: number, now: number): Pace {
+  if (!last || done < last.done) return { at: now, done, speed: 0 };
+  const seconds = (now - last.at) / 1000;
+
+  if (seconds <= 0) return last;
+  const current = (done - last.done) / seconds;
+  const speed = last.speed
+    ? last.speed + SMOOTHING * (current - last.speed)
+    : current;
+
+  return { at: now, done, speed };
+}
+
+export function paced(
+  previous: Paces,
+  files: FileTransfer[],
+  now: number,
+): Paces {
+  return new Map(
+    files.map((file) => {
+      const key = transferKey(file);
+
+      return [key, nextPace(previous.get(key), file.done, now)];
+    }),
+  );
+}
+
+export function secondsLeft(file: FileTransfer, pace: Pace | undefined) {
+  if (!pace?.speed || file.done >= file.total) return null;
+
+  return Math.ceil((file.total - file.done) / pace.speed);
+}

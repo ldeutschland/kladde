@@ -93,3 +93,29 @@ fn moving_files_come_first_and_the_list_stays_short() {
     assert_eq!(overview.total, TAIL * (MAX_LISTED as u64 + 6));
     assert!(overview.paused);
 }
+
+#[test]
+fn the_overview_reaches_the_renderer_in_the_shape_it_checks() {
+    let mut ledger = Ledger::default();
+    let (space, doc, part) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+
+    ledger.expect((Direction::Down, part), space, doc, TAIL);
+    ledger.advance((Direction::Down, part), 10);
+
+    let sent = serde_json::to_value(ledger.overview(true)).unwrap();
+    let expected = serde_json::json!({
+        "files": [{
+            "space": space.to_string(),
+            "doc": doc.to_string(),
+            "direction": "down",
+            "done": 10,
+            "total": TAIL,
+        }],
+        "more": 0,
+        "done": 10,
+        "total": TAIL,
+        "paused": true,
+    });
+
+    assert_eq!(sent, expected);
+}

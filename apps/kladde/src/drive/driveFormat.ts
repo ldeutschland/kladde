@@ -26,3 +26,24 @@ export function formatDate(time: number, lang: string) {
     timeStyle: "short",
   }).format(time);
 }
+
+const MINUTE = 60;
+const HOUR = 3600;
+
+function durationUnit(seconds: number): [number, string] {
+  if (seconds < MINUTE) return [Math.max(1, Math.ceil(seconds)), "second"];
+  if (seconds < HOUR) return [Math.ceil(seconds / MINUTE), "minute"];
+
+  return [Math.round((seconds / HOUR) * 10) / 10, "hour"];
+}
+
+export function formatDuration(seconds: number, lang: string) {
+  const [value, unit] = durationUnit(seconds);
+
+  return new Intl.NumberFormat(lang, {
+    style: "unit",
+    unit,
+    unitDisplay: "short",
+    maximumFractionDigits: 1,
+  }).format(value);
+}

@@ -19,6 +19,13 @@ interface SimulatedBooks {
 }
 
 const SYNC_BOOKS = "kladde-test-sync-books";
+const TRANSFERS = "kladde-test-transfers";
+
+function simulatedTransfers() {
+  const stored = JSON.parse(localStorage.getItem(TRANSFERS) ?? "{}");
+
+  return { files: [], more: 0, done: 0, total: 0, paused: false, ...stored };
+}
 
 function simulatedBooks(): SimulatedBooks {
   const stored = JSON.parse(localStorage.getItem(SYNC_BOOKS) ?? "{}");
@@ -631,10 +638,17 @@ export async function mock<T>(
       result = simulatedFiles.get(String(args.id))?.buffer;
       break;
     case "transfers":
-      result = { files: [], more: 0, done: 0, total: 0, paused: false };
+      result = simulatedTransfers();
       break;
     case "pause_transfers":
     case "resume_transfers":
+      localStorage.setItem(
+        TRANSFERS,
+        JSON.stringify({
+          ...simulatedTransfers(),
+          paused: name === "pause_transfers",
+        }),
+      );
       break;
     case "preview_attachment":
     case "attachment_thumbnail":

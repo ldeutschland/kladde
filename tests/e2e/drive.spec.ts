@@ -212,3 +212,51 @@ test("shows the Drive as a grid, sorts it and inspects what is chosen", async ({
     /winzig\.txt/,
   ]);
 });
+
+test("shows transfers with their progress and pauses them", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const panel = page.locator(".drivetransfers");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "Film.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(100) },
+  ]);
+  await expect(rows).toHaveText([/Film\.mp4/]);
+  const doc = await rows.first().getAttribute("data-id");
+
+  await page.evaluate((doc) => {
+    const notes = Object.values(
+      JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}"),
+    ) as { id: string; kind: string }[];
+    const space = notes.find((note) => note.kind === "drive")?.id;
+    const total = 2_000_000_000;
+    const overview = {
+      files: [{ space, doc, direction: "up", done: total / 4, total }],
+      more: 0,
+      done: total / 4,
+      total,
+      paused: false,
+    };
+
+    localStorage.setItem("kladde-test-transfers", JSON.stringify(overview));
+    window.dispatchEvent(
+      new CustomEvent("kladde-transfers", { detail: overview }),
+    );
+  }, doc);
+  await expect(
+    page.locator("aside").getByRole("img", { name: "25 % übertragen" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Übertragungen (1)" }).click();
+  await expect(panel.getByRole("region", { name: "Hochladen" })).toContainText(
+    "Film.mp4",
+  );
+  await expect(panel).toContainText("500 MB von 2 GB");
+  await panel.getByRole("button", { name: "Alle pausieren" }).click();
+  await expect(panel).toContainText("Übertragungen sind pausiert.");
+  await panel.getByRole("button", { name: "Fortsetzen" }).click();
+  await expect(
+    panel.getByRole("button", { name: "Alle pausieren" }),
+  ).toBeVisible();
+});

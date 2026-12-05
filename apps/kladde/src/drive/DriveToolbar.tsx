@@ -27,6 +27,7 @@ import {
 import { useDropTarget, type Dropping } from "./DriveList";
 import { DRIVE_ROOT, DRIVE_TRASH, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
+import { TransfersButton } from "./TransfersPanel";
 import { driveSyncState } from "./useDrive";
 
 export interface ToolbarProps {
@@ -43,6 +44,7 @@ export interface ToolbarProps {
   inspect: () => void;
   guard: Guard;
   t: T;
+  lang: string;
 }
 
 const SORT_LABELS: Record<SortKey, Word> = {
@@ -268,6 +270,7 @@ export function DriveToolbar(props: ToolbarProps) {
       <DriveCrumbs {...props} />
       <SyncState drive={drive} t={t} guard={guard} />
       <ViewControls {...props} />
+      <TransfersButton drive={drive} guard={guard} t={t} lang={props.lang} />
       <button
         aria-label={t("driveTrashTitle")}
         title={t("driveTrashTitle")}

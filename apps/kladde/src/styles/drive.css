@@ -394,3 +394,87 @@
 .drivegrid:focus {
   outline: none;
 }
+.drivetransfersbutton {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+.drivebadge {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-ink);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.drivetransfers {
+  display: grid;
+  gap: 10px;
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 12px;
+  font-size: 13px;
+}
+.drivetransfers header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.drivetransfers h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.drivetransfers header button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+}
+.drivetransfers svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.drivetransfers .drivenote {
+  margin: 0;
+}
+.drivetransfers h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.drivetransfers ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drivetransfers li {
+  display: grid;
+  gap: 4px;
+}
+.drivetransfername {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivetransfers progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.drivetransfers small {
+  color: var(--muted);
+  font-size: 12px;
+}
