@@ -136,3 +136,79 @@ test("uploads folders, selects several items and moves them by drag", async ({
     page.getByRole("list", { name: "Papierkorb" }).getByRole("listitem"),
   ).toHaveCount(3);
 });
+
+test("shows the Drive as a grid, sorts it and inspects what is chosen", async ({
+  page,
+}) => {
+  const entries = page
+    .getByRole("listbox", { name: "Drive" })
+    .getByRole("option");
+  const inspector = page.getByRole("complementary", { name: "Informationen" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Belege");
+  await page.keyboard.press("Enter");
+  await filePicker(page).setInputFiles([
+    { name: "klein.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
+    {
+      name: "gross.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(5000),
+    },
+    { name: "mittel.csv", mimeType: "text/csv", buffer: Buffer.alloc(800) },
+  ]);
+  await expect(entries).toHaveText([
+    /Belege/,
+    /gross\.pdf/,
+    /klein\.txt/,
+    /mittel\.csv/,
+  ]);
+  await page.getByRole("button", { name: "Sortierung" }).click();
+  await page.getByRole("option", { name: "Größe" }).click();
+  await expect(entries).toHaveText([
+    /Belege/,
+    /klein\.txt/,
+    /mittel\.csv/,
+    /gross\.pdf/,
+  ]);
+  await page.getByRole("button", { name: "Aufsteigend" }).click();
+  await expect(entries).toHaveText([
+    /Belege/,
+    /gross\.pdf/,
+    /mittel\.csv/,
+    /klein\.txt/,
+  ]);
+  await entries.filter({ hasText: "gross.pdf" }).click();
+  await page.keyboard.press("Meta+I");
+  await expect(inspector).toContainText("gross.pdf");
+  await expect(inspector).toContainText("PDF");
+  await expect(inspector).toContainText("Versionen1");
+  await page.keyboard.press("ArrowDown");
+  await expect(inspector).toContainText("mittel.csv");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(inspector).toContainText("2 ausgewählt");
+  await entries.filter({ hasText: "klein.txt" }).click();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("textbox").fill("winzig.txt");
+  await page.keyboard.press("Enter");
+  await expect(entries.filter({ hasText: "winzig.txt" })).toBeVisible();
+  await page.getByRole("button", { name: "Raster" }).click();
+  await expect(page.locator(".drivegrid")).toBeVisible();
+  await entries.filter({ hasText: "Belege" }).click();
+  await page.keyboard.press("Meta+ArrowDown");
+  await expect(page.locator(".drivecrumbs")).toContainText("Belege");
+  await expect(page.getByText("Dieser Ordner ist leer")).toBeVisible();
+  await page.keyboard.press("Meta+ArrowUp");
+  await expect(entries).toHaveCount(4);
+  await page.reload();
+  await page.locator(".brand").waitFor();
+  await page.keyboard.press("Meta+Shift+D");
+  await expect(page.locator(".drivegrid")).toBeVisible();
+  await expect(entries).toHaveText([
+    /Belege/,
+    /gross\.pdf/,
+    /mittel\.csv/,
+    /winzig\.txt/,
+  ]);
+});

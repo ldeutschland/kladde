@@ -1643,6 +1643,19 @@ const copy = {
     "Zu viele Dateien auf einmal (höchstens {count})",
     "Too many files at once (at most {count})",
   ],
+  driveGrid: ["Raster", "Grid"],
+  driveShowAs: ["Darstellung", "View as"],
+  driveKind: ["Art", "Kind"],
+  driveFolder: ["Ordner", "Folder"],
+  driveInfo: ["Informationen", "Info"],
+  driveNothingSelected: ["Nichts ausgewählt", "Nothing selected"],
+  driveItemCount: ["{count} Objekte", "{count} items"],
+  driveLocation: ["Ort", "Where"],
+  driveVersions: ["Versionen", "Versions"],
+  driveConflict: [
+    "Auf zwei Geräten zugleich geändert. Beide Fassungen sind erhalten.",
+    "Changed on two devices at once. Both versions are kept.",
+  ],
 } as const;
 
 export type Word = keyof typeof copy;

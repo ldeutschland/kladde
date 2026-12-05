@@ -1,13 +1,28 @@
-import { useState, type DragEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { HardDrive } from "lucide-react";
 import type { T } from "../locale/locale";
 import { treeParent, type Notebook } from "../notebook/notebook";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
-import { createFolder, driveItem } from "./drive";
-import { useDriveActions, useImport } from "./driveActions";
-import { DriveList } from "./DriveList";
+import { createFolder, driveItem, type DriveItem } from "./drive";
+import { useDriveActions, useImport, type DriveActions } from "./driveActions";
+import { DriveInspector } from "./DriveInspector";
+import {
+  recalledView,
+  rememberView,
+  sortedItems,
+  type ViewSettings,
+} from "./driveLayout";
+import { DriveList, type Dropping } from "./DriveList";
 import { DrivePreview } from "./DrivePreview";
-import { DRIVE_TRASH } from "./driveSteps";
+import { NOTHING, stillShown, type Selection } from "./driveSelection";
+import { DRIVE_TRASH, driveStep } from "./driveSteps";
 import { DriveToolbar } from "./DriveToolbar";
 import { DriveTrash } from "./DriveTrash";
 import { useGuard } from "./guard";
@@ -28,22 +43,88 @@ function shownFolder(drive: Notebook, folder: string | null) {
   return page?.kind === "folder" && !page.archived ? page.id : null;
 }
 
-function childrenOf(drive: Notebook, folder: string | null, lang: string) {
-  const collator = new Intl.Collator(lang, {
-    numeric: true,
-    sensitivity: "base",
-  });
+function childrenOf(
+  drive: Notebook,
+  folder: string | null,
+  view: ViewSettings,
+  lang: string,
+) {
   const items = [...drive.pages.values()]
     .filter(
       (page) => !page.archived && treeParent(drive.pages, page) === folder,
     )
     .flatMap((page) => driveItem(page) ?? []);
 
-  return items.sort(
-    (a, b) =>
-      Number(b.kind === "folder") - Number(a.kind === "folder") ||
-      collator.compare(a.name, b.name),
+  return sortedItems(items, view, lang);
+}
+
+function parentStep(drive: Notebook, folder: string | null) {
+  const page = folder ? drive.pages.get(folder) : undefined;
+
+  return page ? driveStep(treeParent(drive.pages, page)) : null;
+}
+
+function useFolderSelection(folder: string | null, order: string[]) {
+  const [held, hold] = useState({ folder, selection: NOTHING });
+  const selection =
+    held.folder === folder ? stillShown(held.selection, order) : NOTHING;
+
+  return {
+    selection,
+    select: (next: Selection) => hold({ folder, selection: next }),
+  };
+}
+
+function useViewSettings() {
+  const [view, setView] = useState(recalledView);
+  const [inspecting, setInspecting] = useState(false);
+
+  return {
+    view,
+    changeView: (next: Partial<ViewSettings>) => {
+      const changed = { ...view, ...next };
+
+      setView(changed);
+      rememberView(changed);
+    },
+    inspecting,
+    inspect: () => setInspecting((open) => !open),
+  };
+}
+
+function typing(target: EventTarget) {
+  return (
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
   );
+}
+
+function viewKeys(e: KeyboardEvent, inspect: () => void, up: () => void) {
+  const command = e.metaKey || e.ctrlKey;
+
+  if (!command || e.shiftKey || e.altKey || typing(e.target)) return;
+  const key = e.key.toLowerCase();
+
+  if (key === "i") inspect();
+  else if (key === "arrowup") up();
+  else return;
+  e.preventDefault();
+}
+
+function useFocusOnArrival(
+  folder: string | null,
+  viewRef: RefObject<HTMLElement | null>,
+) {
+  const arrived = useRef(folder);
+
+  useEffect(() => {
+    if (arrived.current === folder) return;
+    arrived.current = folder;
+    const view = viewRef.current;
+
+    (view?.querySelector<HTMLElement>("[role=listbox]") ?? view)?.focus({
+      preventScroll: true,
+    });
+  }, [folder, viewRef]);
 }
 
 export function DriveArea(props: DriveProps) {
@@ -127,8 +208,13 @@ function DriveView({
   const { t, lang, step, viewRef } = props;
   const [problem, setProblem] = useState("");
   const guard = useGuard(setProblem);
+  const settings = useViewSettings();
   const folder = shownFolder(drive, props.folder);
-  const items = childrenOf(drive, folder, lang);
+  const items = childrenOf(drive, folder, settings.view, lang);
+  const { selection, select } = useFolderSelection(
+    folder,
+    items.map((item) => item.id),
+  );
   const { actions, ask, asking, shown, setShown } = useDriveActions(
     drive,
     props.open,
@@ -137,6 +223,10 @@ function DriveView({
   );
   const importing = useImport(drive, t, guard);
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
+  const up = parentStep(drive, folder);
+  const goUp = () => up !== null && props.open(up);
+
+  useFocusOnArrival(folder, viewRef);
   const newFolder = () =>
     guard(async () => {
       const name = await ask(t("newFolder"), "");
@@ -150,7 +240,9 @@ function DriveView({
       className="driveview"
       ref={viewRef}
       data-view={step}
+      tabIndex={-1}
       data-drop={drop.dropping || undefined}
+      onKeyDown={(e) => !shown && viewKeys(e, settings.inspect, goUp)}
       {...drop.handlers}
     >
       <DriveToolbar
@@ -161,22 +253,23 @@ function DriveView({
         receive={importing.dropped}
         picked={importing.picked}
         newFolder={newFolder}
+        {...settings}
         guard={guard}
         t={t}
       />
       <Notes adopted={adopted} busy={importing.busy} problem={problem} t={t} />
-      {items.length ? (
-        <DriveList
-          key={folder ?? ""}
-          items={items}
-          actions={actions}
-          receive={importing.dropped}
-          t={t}
-          lang={lang}
-        />
-      ) : (
-        <DriveEmpty t={t} root={!folder} />
-      )}
+      <DriveBody
+        drive={drive}
+        folder={folder}
+        items={items}
+        settings={settings}
+        selection={selection}
+        select={select}
+        actions={actions}
+        receive={importing.dropped}
+        t={t}
+        lang={lang}
+      />
       {shown && (
         <DrivePreview
           drive={drive}
@@ -188,6 +281,52 @@ function DriveView({
       )}
       {asking}
     </article>
+  );
+}
+
+interface BodyProps {
+  drive: Notebook;
+  folder: string | null;
+  items: DriveItem[];
+  settings: ReturnType<typeof useViewSettings>;
+  selection: Selection;
+  select: (next: Selection) => void;
+  actions: DriveActions;
+  receive: Dropping["dropped"];
+  t: T;
+  lang: string;
+}
+
+function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
+  const { view, changeView } = settings;
+
+  return (
+    <div className="drivebody">
+      <div className="drivemain">
+        {items.length ? (
+          <DriveList
+            {...props}
+            space={drive.id}
+            items={items}
+            layout={view.layout}
+            large={view.large}
+            selection={selection}
+            resize={(large) => changeView({ large })}
+          />
+        ) : (
+          <DriveEmpty t={props.t} root={!props.folder} />
+        )}
+      </div>
+      {settings.inspecting && (
+        <DriveInspector
+          drive={drive}
+          chosen={items.filter((item) => selection.ids.includes(item.id))}
+          t={props.t}
+          lang={props.lang}
+          close={settings.inspect}
+        />
+      )}
+    </div>
   );
 }
 

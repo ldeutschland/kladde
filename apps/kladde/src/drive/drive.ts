@@ -1,4 +1,10 @@
-import { Notebook, mayMove, type Entry, type Page } from "../notebook/notebook";
+import {
+  Notebook,
+  mayMove,
+  treeParent,
+  type Entry,
+  type Page,
+} from "../notebook/notebook";
 import type { SyncChoice } from "../sync/useSyncBooks";
 import { command, rawCommand } from "../platform/native";
 import {
@@ -20,6 +26,7 @@ export const DRIVE_TITLE = "Drive";
 export const FALLBACK_NAME = "Datei";
 const HIDDEN = /[\p{Cc}‪-‮⁦-⁩]/gu;
 const MAX_TIME_MS = 32_503_680_000_000;
+const MAX_TRAIL_DEPTH = 64;
 
 export type ItemKind = "folder" | "file";
 
@@ -32,6 +39,7 @@ export interface DriveItem {
   type: string;
   modified: number;
   archived: number | null;
+  revision?: string | null;
 }
 
 export function driveName(raw: string) {
@@ -73,6 +81,10 @@ export function driveItem(page: Page): DriveItem | null {
     type: validType(page.type) ? page.type : "",
     modified: boundedTime(page.modified ?? page.updated),
     archived: page.archived,
+    revision:
+      page.kind === "file" && page.revision && FILE_ID.test(page.revision)
+        ? page.revision
+        : null,
   };
 }
 
@@ -277,4 +289,18 @@ export function moveItem(drive: Notebook, id: string, parent: string | null) {
 
 export async function renameItem(drive: Notebook, id: string, name: string) {
   await drive.change(id, { title: driveName(name) });
+}
+
+export function folderTrail(drive: Notebook, folder: string | null) {
+  const trail: Page[] = [];
+  let step = folder ? drive.pages.get(folder) : undefined;
+
+  while (step && trail.length < MAX_TRAIL_DEPTH) {
+    trail.unshift(step);
+    const parent = treeParent(drive.pages, step);
+
+    step = parent ? drive.pages.get(parent) : undefined;
+  }
+
+  return trail;
 }

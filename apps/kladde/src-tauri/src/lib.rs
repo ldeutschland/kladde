@@ -179,6 +179,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         drive::drive_status,
         drive::drive_add_part,
         drive::adopt_drives,
+        drive::drive_thumbnail,
         attachments::downloads_folder::save_download,
         attachments::downloads_folder::export_file,
         capture::audio_notes::audio_start,

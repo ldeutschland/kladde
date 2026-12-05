@@ -1,7 +1,8 @@
 use crate::{
     attachments::{
         encrypted_files::{FILE_PART_BYTES, store_new},
-        search_index,
+        file_reading::{FileReadError, file_bytes, parts_of},
+        search_index, text_and_previews,
     },
     notebook::vault::Vault,
     sync::{
@@ -26,6 +27,9 @@ const DOC_HEADER: &str = "kladde-doc";
 const NOT_A_FILE: &str = "Not a Drive file";
 const INVALID_PART: &str = "Invalid file part";
 const UNAVAILABLE: &str = "Drive unavailable";
+const MAX_THUMBNAIL_PARTS: usize = 8;
+
+type Thumbnail = Option<(usize, String)>;
 
 #[derive(Serialize)]
 pub struct DriveStatus {
@@ -151,6 +155,44 @@ pub async fn drive_add_part(app: AppHandle, request: Request<'_>) -> Result<Uuid
     tauri::async_runtime::spawn_blocking(move || add_part(&app, space, doc, &bytes))
         .await
         .map_err(|_| UNAVAILABLE)?
+}
+
+fn checked_file(app: &AppHandle, vault: &Vault, space: Uuid, doc: Uuid) -> Result<(), String> {
+    if vault.access(app, |store| is_drive_file(store, space, doc))? {
+        return Ok(());
+    }
+
+    Err(NOT_A_FILE.into())
+}
+
+pub(super) fn small_enough_for_thumbnail(parts: usize) -> bool {
+    parts <= MAX_THUMBNAIL_PARTS
+}
+
+#[tauri::command]
+pub async fn drive_thumbnail(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+) -> Result<Thumbnail, String> {
+    checked_file(&app, &vault, space, doc)?;
+    let parts = parts_of(&app, &vault, space, doc, file).map_err(FileReadError::reason)?;
+
+    if !small_enough_for_thumbnail(parts.len()) {
+        return Ok(None);
+    }
+
+    let bytes = file_bytes(&app, &vault, space, doc, file)
+        .await
+        .map_err(FileReadError::reason)?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        text_and_previews::preview(&bytes, 0, text_and_previews::THUMBNAIL_EDGE)
+    })
+    .await
+    .map_err(|_| UNAVAILABLE.into())
 }
 
 #[cfg(test)]

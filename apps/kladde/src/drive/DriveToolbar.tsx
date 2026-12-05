@@ -1,23 +1,33 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   Cloud,
   CloudOff,
   FolderPlus,
   FolderUp,
   HardDrive,
+  Info,
+  LayoutGrid,
+  Rows3,
   Trash2,
   Upload,
 } from "lucide-react";
-import type { T } from "../locale/locale";
-import { treeParent, type Notebook, type Page } from "../notebook/notebook";
-import { connectDrive, driveItem } from "./drive";
+import type { T, Word } from "../locale/locale";
+import { Select } from "../ui/Select";
+import type { Notebook } from "../notebook/notebook";
+import { connectDrive, driveItem, folderTrail } from "./drive";
 import type { DriveActions } from "./driveActions";
+import {
+  SORT_KEYS,
+  type Layout,
+  type SortKey,
+  type ViewSettings,
+} from "./driveLayout";
 import { useDropTarget, type Dropping } from "./DriveList";
 import { DRIVE_ROOT, DRIVE_TRASH, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
 import { driveSyncState } from "./useDrive";
-
-const MAX_DEPTH = 64;
 
 export interface ToolbarProps {
   drive: Notebook;
@@ -27,23 +37,25 @@ export interface ToolbarProps {
   receive: Dropping["dropped"];
   picked: (files: File[], target: string | null) => void;
   newFolder: () => void;
+  view: ViewSettings;
+  changeView: (next: Partial<ViewSettings>) => void;
+  inspecting: boolean;
+  inspect: () => void;
   guard: Guard;
   t: T;
 }
 
-function trailOf(drive: Notebook, folder: string | null) {
-  const trail: Page[] = [];
-  let step = folder ? drive.pages.get(folder) : undefined;
+const SORT_LABELS: Record<SortKey, Word> = {
+  name: "name",
+  modified: "driveModified",
+  size: "driveSize",
+  kind: "driveKind",
+};
 
-  while (step && trail.length < MAX_DEPTH) {
-    trail.unshift(step);
-    const parent = treeParent(drive.pages, step);
-
-    step = parent ? drive.pages.get(parent) : undefined;
-  }
-
-  return trail;
-}
+const LAYOUT_CHOICES: [Layout, Word, typeof Rows3][] = [
+  ["list", "list", Rows3],
+  ["grid", "driveGrid", LayoutGrid],
+];
 
 function Crumb({
   target,
@@ -79,7 +91,7 @@ function DriveCrumbs(props: ToolbarProps) {
         <HardDrive />
         {t("drive")}
       </Crumb>
-      {trailOf(drive, folder).map((page) => (
+      {folderTrail(drive, folder).map((page) => (
         <Fragment key={page.id}>
           <span className="slash">/</span>
           <Crumb target={page.id} current={page.id === folder} props={props}>
@@ -179,6 +191,74 @@ function PickButton({
   );
 }
 
+function LayoutSwitch({ view, changeView, t }: ToolbarProps) {
+  return (
+    <div className="drivesegment" role="group" aria-label={t("driveShowAs")}>
+      {LAYOUT_CHOICES.map(([layout, word, Icon]) => (
+        <button
+          key={layout}
+          aria-label={t(word)}
+          title={t(word)}
+          aria-pressed={view.layout === layout}
+          onClick={() => changeView({ layout })}
+        >
+          <Icon />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SortControls({ view, changeView, t }: ToolbarProps) {
+  const direction = view.descending ? t("descending") : t("ascending");
+  const choices = SORT_KEYS.map((key) => ({
+    value: key,
+    label: t(SORT_LABELS[key]),
+  }));
+
+  return (
+    <>
+      <Select
+        label={t("sort")}
+        value={view.sort}
+        choices={choices}
+        className="drivesort"
+        change={(value) => {
+          const sort = SORT_KEYS.find((key) => key === value);
+
+          if (sort) changeView({ sort });
+        }}
+      />
+      <button
+        aria-label={direction}
+        title={direction}
+        onClick={() => changeView({ descending: !view.descending })}
+      >
+        {view.descending ? <ArrowDown /> : <ArrowUp />}
+      </button>
+    </>
+  );
+}
+
+function ViewControls(props: ToolbarProps) {
+  const { t } = props;
+
+  return (
+    <div className="driveviewcontrols">
+      <LayoutSwitch {...props} />
+      <SortControls {...props} />
+      <button
+        aria-label={t("driveInfo")}
+        title={t("driveInfo") + " (⌘I)"}
+        aria-pressed={props.inspecting}
+        onClick={props.inspect}
+      >
+        <Info />
+      </button>
+    </div>
+  );
+}
+
 export function DriveToolbar(props: ToolbarProps) {
   const { drive, folder, t, guard } = props;
   const pick = (files: File[]) => props.picked(files, folder);
@@ -187,6 +267,7 @@ export function DriveToolbar(props: ToolbarProps) {
     <div className="drivebar">
       <DriveCrumbs {...props} />
       <SyncState drive={drive} t={t} guard={guard} />
+      <ViewControls {...props} />
       <button
         aria-label={t("driveTrashTitle")}
         title={t("driveTrashTitle")}

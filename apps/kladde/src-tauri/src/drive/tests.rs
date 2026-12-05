@@ -1,4 +1,4 @@
-use super::{choose, is_drive_file};
+use super::{choose, is_drive_file, small_enough_for_thumbnail};
 use kladde_store::{DRIVE, FILE, FOLDER, NOTEBOOK, Note, Store};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -105,4 +105,12 @@ fn no_drive_means_nothing_to_choose() {
 
     assert_eq!(status.local, None);
     assert!(status.stray.is_empty());
+}
+
+#[test]
+fn thumbnails_are_drawn_only_for_files_up_to_eight_parts() {
+    assert!(small_enough_for_thumbnail(1));
+    assert!(small_enough_for_thumbnail(8));
+    assert!(!small_enough_for_thumbnail(9));
+    assert!(!small_enough_for_thumbnail(2048));
 }
