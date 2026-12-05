@@ -261,13 +261,12 @@ function ViewControls(props: ToolbarProps) {
   );
 }
 
-export function DriveToolbar(props: ToolbarProps) {
+function DriveTools(props: ToolbarProps) {
   const { drive, folder, t, guard } = props;
   const pick = (files: File[]) => props.picked(files, folder);
 
   return (
-    <div className="drivebar">
-      <DriveCrumbs {...props} />
+    <div className="drivetools">
       <SyncState drive={drive} t={t} guard={guard} />
       <ViewControls {...props} />
       <TransfersButton drive={drive} guard={guard} t={t} lang={props.lang} />
@@ -295,6 +294,15 @@ export function DriveToolbar(props: ToolbarProps) {
         className="driveupload"
         pick={pick}
       />
+    </div>
+  );
+}
+
+export function DriveToolbar(props: ToolbarProps) {
+  return (
+    <div className="drivebar">
+      <DriveCrumbs {...props} />
+      <DriveTools {...props} />
     </div>
   );
 }

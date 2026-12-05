@@ -8,11 +8,19 @@
 }
 .drivebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px 6px;
   margin-bottom: 20px;
 }
-.drivebar > button {
+.drivetools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.drivebar > button,
+.drivetools > button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -37,7 +45,7 @@
 .drivecrumbs {
   display: flex;
   align-items: center;
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
   overflow: hidden;
   font-size: 20px;
@@ -394,7 +402,7 @@
 .drivegrid:focus {
   outline: none;
 }
-.drivetransfersbutton {
+.drivetools .drivetransfersbutton {
   position: relative;
   display: grid;
   place-items: center;
@@ -477,4 +485,61 @@
 .drivetransfers small {
   color: var(--muted);
   font-size: 12px;
+}
+.drivemove .drivecrumbs {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.drivemove .drivecrumbs button svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.drivemovelist {
+  max-height: 300px;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--field);
+  list-style: none;
+}
+.drivemovelist button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 14px;
+}
+.drivemovelist button span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivemovelist svg.lucide,
+.drivemove footer svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.drivemove .drivenote {
+  margin: 8px 0;
+}
+.drivemove footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.drivemove footer .drivemovenew {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
 }

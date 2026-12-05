@@ -1,7 +1,7 @@
 use crate::{
     attachments::{
         encrypted_files::{FILE_PART_BYTES, store_new},
-        file_reading::{FileReadError, file_bytes, parts_of},
+        file_reading::{FileReadError, file_bytes, part_bytes, parts_of},
         search_index, text_and_previews,
     },
     notebook::vault::Vault,
@@ -136,6 +136,15 @@ fn is_drive_file(store: &Store, space: Uuid, doc: Uuid) -> Result<bool, kladde_s
     Ok(file && store.root_kind(space)?.as_deref() == Some(DRIVE))
 }
 
+pub(super) fn may_copy(
+    store: &Store,
+    space: Uuid,
+    from: Uuid,
+    to: Uuid,
+) -> Result<bool, kladde_store::Error> {
+    Ok(from != to && is_drive_file(store, space, from)? && is_drive_file(store, space, to)?)
+}
+
 fn add_part(app: &AppHandle, space: Uuid, doc: Uuid, bytes: &[u8]) -> Result<Uuid, String> {
     let vault = app.state::<Vault>();
 
@@ -193,6 +202,36 @@ pub async fn drive_thumbnail(
     })
     .await
     .map_err(|_| UNAVAILABLE.into())
+}
+
+#[tauri::command]
+pub async fn drive_copy_part(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    from: Uuid,
+    to: Uuid,
+    part: Uuid,
+) -> Result<Uuid, String> {
+    if !vault.access(&app, |store| may_copy(store, space, from, to))? {
+        return Err(NOT_A_FILE.into());
+    }
+
+    let bytes = part_bytes(&app, &vault, space, from, part)
+        .await
+        .map_err(FileReadError::reason)?;
+
+    if bytes.len() > FILE_PART_BYTES {
+        return Err(INVALID_PART.into());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let vault = app.state::<Vault>();
+
+        store_new(&app, &vault, space, to, &bytes)
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?
 }
 
 #[cfg(test)]

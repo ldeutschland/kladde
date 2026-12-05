@@ -621,6 +621,16 @@ export async function mock<T>(
       result = id;
       break;
     }
+    case "drive_copy_part": {
+      const bytes = simulatedFiles.get(String(args.part));
+
+      if (!bytes || args.from === args.to) throw new Error("Not a Drive file");
+      const id = crypto.randomUUID();
+
+      simulatedFiles.set(id, bytes.slice());
+      result = id;
+      break;
+    }
     case "drive_status":
       result = {
         local:

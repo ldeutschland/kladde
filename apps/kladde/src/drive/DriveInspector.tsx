@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { TriangleAlert, X } from "lucide-react";
 import type { T } from "../locale/locale";
-import { treeParent, type Notebook } from "../notebook/notebook";
-import { driveItem, folderTrail, type DriveItem } from "./drive";
+import type { Notebook } from "../notebook/notebook";
+import { childPages, driveItem, folderTrail, type DriveItem } from "./drive";
 import { formatBytes, formatDate } from "./driveFormat";
 import { extensionOf } from "./driveLayout";
 import { DriveThumb } from "./DriveThumb";
@@ -48,12 +48,6 @@ function useFileFacts(drive: Notebook, item: DriveItem) {
   return facts;
 }
 
-function childCount(drive: Notebook, folder: string) {
-  return [...drive.pages.values()].filter(
-    (page) => !page.archived && treeParent(drive.pages, page) === folder,
-  ).length;
-}
-
 function kindOf(item: DriveItem, t: T) {
   if (item.kind === "folder") return t("driveFolder");
 
@@ -89,7 +83,7 @@ function OneItem({
       ? formatBytes(item.size, lang)
       : t("driveItemCount").replace(
           "{count}",
-          String(childCount(drive, item.id)),
+          String(childPages(drive, item.id).length),
         );
 
   return (

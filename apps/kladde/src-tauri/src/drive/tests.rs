@@ -1,4 +1,4 @@
-use super::{choose, is_drive_file, small_enough_for_thumbnail};
+use super::{choose, is_drive_file, may_copy, small_enough_for_thumbnail};
 use kladde_store::{DRIVE, FILE, FOLDER, NOTEBOOK, Note, Store};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -56,6 +56,14 @@ fn raw_parts_go_only_to_files_of_a_drive() {
     assert!(!is_drive_file(&store, notebook, page).unwrap());
     assert!(!is_drive_file(&store, notebook, file).unwrap());
     assert!(!is_drive_file(&store, drive, Uuid::new_v4()).unwrap());
+
+    let copy = saved(&mut store, drive, FILE);
+
+    assert!(may_copy(&store, drive, file, copy).unwrap());
+    assert!(!may_copy(&store, drive, file, file).unwrap());
+    assert!(!may_copy(&store, drive, file, folder).unwrap());
+    assert!(!may_copy(&store, drive, page, copy).unwrap());
+    assert!(!may_copy(&store, notebook, file, copy).unwrap());
 
     drop(store);
     let _ = std::fs::remove_dir_all(dir);

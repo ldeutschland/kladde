@@ -5,7 +5,18 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Download, Eye, FolderOpen, Pencil, Trash2, X } from "lucide-react";
+import {
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Download,
+  Eye,
+  FolderInput,
+  FolderOpen,
+  Pencil,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { T } from "../locale/locale";
 import { showContextMenu, type MenuEntry } from "../ui/ContextMenu";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
@@ -66,10 +77,50 @@ function openEntries(
   ];
 }
 
+function organizeEntries(
+  ids: string[],
+  actions: DriveActions,
+  t: T,
+): MenuEntry[] {
+  return [
+    {
+      label: t("duplicate"),
+      icon: CopyPlus,
+      hint: "⌘D",
+      run: () => actions.duplicate(ids),
+    },
+    { label: t("copy"), icon: Copy, hint: "⌘C", run: () => actions.copy(ids) },
+    {
+      label: t("driveMoveTo"),
+      icon: FolderInput,
+      run: () => actions.moveTo(ids),
+    },
+  ];
+}
+
+function pasteEntries(
+  item: DriveItem,
+  actions: DriveActions,
+  t: T,
+): MenuEntry[] {
+  if (item.kind !== "folder" || !actions.copied) return [];
+
+  return [
+    {
+      label: t("paste"),
+      icon: ClipboardPaste,
+      run: () => actions.paste(item.id, false),
+    },
+  ];
+}
+
 function itemMenu(item: DriveItem, actions: DriveActions, t: T): MenuEntry[] {
   return [
     ...openEntries(item, actions, t),
     { label: t("rename"), icon: Pencil, run: () => actions.rename(item) },
+    "separator",
+    ...organizeEntries([item.id], actions, t),
+    ...pasteEntries(item, actions, t),
     "separator",
     {
       label: t("toTrash"),
@@ -82,6 +133,8 @@ function itemMenu(item: DriveItem, actions: DriveActions, t: T): MenuEntry[] {
 
 function bulkMenu(ids: string[], actions: DriveActions, t: T): MenuEntry[] {
   return [
+    ...organizeEntries(ids, actions, t),
+    "separator",
     {
       label: t("driveTrashSelected").replace("{count}", String(ids.length)),
       icon: Trash2,

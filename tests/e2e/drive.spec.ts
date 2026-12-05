@@ -260,3 +260,48 @@ test("shows transfers with their progress and pauses them", async ({
     panel.getByRole("button", { name: "Alle pausieren" }),
   ).toBeVisible();
 });
+
+test("duplicates, copies and moves items into other folders", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const home = page.locator(".drivecrumbs").getByRole("button", {
+    name: "Drive",
+  });
+  const sheet = page.getByRole("dialog", { name: "Verschieben nach …" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Ziel");
+  await page.keyboard.press("Enter");
+  await filePicker(page).setInputFiles([
+    { name: "Brief.txt", mimeType: "text/plain", buffer: Buffer.from("Hallo") },
+  ]);
+  await expect(rows).toHaveText([/Ziel/, /Brief\.txt/]);
+  await rows.filter({ hasText: "Brief.txt" }).click();
+  await page.keyboard.press("Meta+D");
+  await expect(rows).toHaveText([/Ziel/, /Brief Kopie\.txt/, /Brief\.txt/]);
+  await page.keyboard.press("Meta+C");
+  await rows.filter({ hasText: "Ziel" }).dblclick();
+  await page.keyboard.press("Meta+V");
+  await expect(rows).toHaveText([/Brief\.txt/]);
+  await rows.first().dblclick();
+  await expect(page.locator(".drivetext")).toHaveText("Hallo");
+  await page.keyboard.press("Escape");
+  await home.click();
+  await rows.filter({ hasText: "Brief Kopie.txt" }).click({ button: "right" });
+  await page.getByText("Verschieben nach …", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").last().getByRole("textbox").fill("Archiv");
+  await page.keyboard.press("Enter");
+  await expect(sheet.locator(".drivecrumbs")).toContainText("Archiv");
+  await sheet.getByRole("button", { name: "Hierher verschieben" }).click();
+  await expect(rows).toHaveText([/Archiv/, /Ziel/, /Brief\.txt/]);
+  await rows.filter({ hasText: "Brief.txt" }).click();
+  await page.keyboard.press("Meta+C");
+  await rows.filter({ hasText: "Archiv" }).dblclick();
+  await page.keyboard.press("Meta+Alt+KeyV");
+  await expect(rows).toHaveText([/Brief Kopie\.txt/, /Brief\.txt/]);
+  await home.click();
+  await expect(rows).toHaveText([/Archiv/, /Ziel/]);
+});

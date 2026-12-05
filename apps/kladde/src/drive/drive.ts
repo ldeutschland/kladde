@@ -211,7 +211,7 @@ function describe(file: File): RevisionMeta {
   };
 }
 
-function listRevision(
+export function listRevision(
   drive: Notebook,
   entry: Entry,
   meta: RevisionMeta,
@@ -289,6 +289,12 @@ export function moveItem(drive: Notebook, id: string, parent: string | null) {
 
 export async function renameItem(drive: Notebook, id: string, name: string) {
   await drive.change(id, { title: driveName(name) });
+}
+
+export function childPages(drive: Notebook, parent: string | null) {
+  return [...drive.pages.values()].filter(
+    (page) => !page.archived && treeParent(drive.pages, page) === parent,
+  );
 }
 
 export function folderTrail(drive: Notebook, folder: string | null) {

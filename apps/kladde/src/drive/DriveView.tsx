@@ -10,7 +10,7 @@ import { HardDrive } from "lucide-react";
 import type { T } from "../locale/locale";
 import { treeParent, type Notebook } from "../notebook/notebook";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
-import { createFolder, driveItem, type DriveItem } from "./drive";
+import { childPages, createFolder, driveItem, type DriveItem } from "./drive";
 import { useDriveActions, useImport, type DriveActions } from "./driveActions";
 import { DriveInspector } from "./DriveInspector";
 import {
@@ -21,6 +21,7 @@ import {
 } from "./driveLayout";
 import { DriveList, type Dropping } from "./DriveList";
 import { DrivePreview } from "./DrivePreview";
+import { MoveSheet } from "./MoveSheet";
 import { NOTHING, stillShown, type Selection } from "./driveSelection";
 import { DRIVE_TRASH, driveStep } from "./driveSteps";
 import { DriveToolbar } from "./DriveToolbar";
@@ -49,11 +50,9 @@ function childrenOf(
   view: ViewSettings,
   lang: string,
 ) {
-  const items = [...drive.pages.values()]
-    .filter(
-      (page) => !page.archived && treeParent(drive.pages, page) === folder,
-    )
-    .flatMap((page) => driveItem(page) ?? []);
+  const items = childPages(drive, folder).flatMap(
+    (page) => driveItem(page) ?? [],
+  );
 
   return sortedItems(items, view, lang);
 }
@@ -98,16 +97,33 @@ function typing(target: EventTarget) {
   );
 }
 
-function viewKeys(e: KeyboardEvent, inspect: () => void, up: () => void) {
+type ViewKeys = Record<string, () => void>;
+
+function viewKeys(e: KeyboardEvent, handlers: ViewKeys) {
   const command = e.metaKey || e.ctrlKey;
 
-  if (!command || e.shiftKey || e.altKey || typing(e.target)) return;
-  const key = e.key.toLowerCase();
+  if (!command || e.shiftKey || typing(e.target)) return;
+  const run = handlers[e.altKey ? "alt+" + e.code : e.key.toLowerCase()];
 
-  if (key === "i") inspect();
-  else if (key === "arrowup") up();
-  else return;
+  if (!run) return;
   e.preventDefault();
+  run();
+}
+
+function clipboardKeys(
+  actions: DriveActions,
+  chosen: string[],
+  folder: string | null,
+): ViewKeys {
+  const withChosen = (run: (ids: string[]) => void) => () =>
+    chosen.length > 0 && run(chosen);
+
+  return {
+    c: withChosen(actions.copy),
+    d: withChosen(actions.duplicate),
+    v: () => actions.paste(folder, false),
+    "alt+KeyV": () => actions.paste(folder, true),
+  };
 }
 
 function useFocusOnArrival(
@@ -215,8 +231,9 @@ function DriveView({
     folder,
     items.map((item) => item.id),
   );
-  const { actions, ask, asking, shown, setShown } = useDriveActions(
+  const { actions, ask, asking, shown, setShown, ...more } = useDriveActions(
     drive,
+    folder,
     props.open,
     t,
     guard,
@@ -225,6 +242,11 @@ function DriveView({
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
   const up = parentStep(drive, folder);
   const goUp = () => up !== null && props.open(up);
+  const keys = {
+    i: settings.inspect,
+    arrowup: goUp,
+    ...clipboardKeys(actions, selection.ids, folder),
+  };
 
   useFocusOnArrival(folder, viewRef);
   const newFolder = () =>
@@ -242,7 +264,7 @@ function DriveView({
       data-view={step}
       tabIndex={-1}
       data-drop={drop.dropping || undefined}
-      onKeyDown={(e) => !shown && viewKeys(e, settings.inspect, goUp)}
+      onKeyDown={(e) => !shown && viewKeys(e, keys)}
       {...drop.handlers}
     >
       <DriveToolbar
@@ -258,7 +280,12 @@ function DriveView({
         t={t}
         lang={lang}
       />
-      <Notes adopted={adopted} busy={importing.busy} problem={problem} t={t} />
+      <Notes
+        adopted={adopted}
+        busy={importing.busy || more.busy}
+        problem={problem}
+        t={t}
+      />
       <DriveBody
         drive={drive}
         folder={folder}
@@ -278,6 +305,22 @@ function DriveView({
           t={t}
           notify={setProblem}
           close={() => setShown(null)}
+        />
+      )}
+      {more.moving && (
+        <MoveSheet
+          drive={drive}
+          ids={more.moving}
+          start={folder}
+          ask={ask}
+          guard={guard}
+          t={t}
+          lang={lang}
+          move={(target) => {
+            actions.move(more.moving ?? [], target);
+            more.stopMoving();
+          }}
+          close={more.stopMoving}
         />
       )}
       {asking}
