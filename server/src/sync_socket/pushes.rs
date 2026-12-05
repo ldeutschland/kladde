@@ -108,7 +108,7 @@ async fn record_push(
     }
 
     advance_document(&mut tx, header, seq, mark).await?;
-    raise_format(&mut tx, header).await?;
+    raise_format(&mut tx, account, header).await?;
     tx.commit().await?;
 
     Ok(Recorded::Stored(seq))
@@ -258,10 +258,11 @@ async fn advance_document(tx: &mut Connection, header: &Header, seq: i64, mark: 
     Ok(())
 }
 
-async fn raise_format(tx: &mut Connection, header: &Header) -> Result<()> {
-    query("UPDATE workspaces SET format=$2 WHERE id=$1 AND format<$2")
+async fn raise_format(tx: &mut Connection, account: Uuid, header: &Header) -> Result<()> {
+    query("UPDATE workspaces SET format=$2 WHERE id=$1 AND owner=$3 AND format<$2")
         .bind(header.space)
         .bind(i16::from(header.version))
+        .bind(account)
         .execute(&mut *tx)
         .await?;
 
@@ -313,7 +314,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
-    async fn a_stored_push_raises_the_space_format_and_never_lowers_it() {
+    async fn only_the_owners_stored_pushes_raise_the_space_format() {
         let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
         let owner = relay.member().await;
         let space = relay.own_space(&owner).await;
@@ -334,6 +335,14 @@ mod tests {
         let conflict = record_push(&relay.app, owner.account, &refused, Some((None, 5))).await;
 
         assert!(matches!(conflict, Ok(Recorded::Conflict)));
+        assert_eq!(format_of(&relay.app, space).await, 2);
+        let guest = relay.member().await;
+
+        relay.join(space, &guest).await;
+        let foreign = envelope(space, guest.device, 9);
+        let stored = record_push(&relay.app, guest.account, &foreign, first).await;
+
+        assert!(matches!(stored, Ok(Recorded::Stored(1))));
         assert_eq!(format_of(&relay.app, space).await, 2);
         relay.finish().await;
     }
