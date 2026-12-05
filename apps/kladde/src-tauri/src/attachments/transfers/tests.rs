@@ -115,6 +115,7 @@ fn the_overview_reaches_the_renderer_in_the_shape_it_checks() {
         "done": 10,
         "total": TAIL,
         "paused": true,
+        "problem": null,
     });
 
     assert_eq!(sent, expected);

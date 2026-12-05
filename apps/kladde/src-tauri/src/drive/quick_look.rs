@@ -1,0 +1,276 @@
+use super::checked_file;
+use crate::{
+    attachments::{
+        file_reading::{self, FileReadError, parts_of},
+        text_and_previews::THUMBNAIL_EDGE,
+    },
+    notebook::vault::Vault,
+    platform::storage::exclude_from_backup,
+};
+
+use kladde_files::names::clean_name;
+use std::{
+    fs::OpenOptions,
+    path::{Path, PathBuf},
+};
+
+use tauri::{AppHandle, Manager, State};
+use uuid::Uuid;
+
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+const FOLDER: &str = "drive-previews.noindex";
+const MAX_PREVIEW_PARTS: usize = 64;
+const MAX_THUMBNAIL_PARTS: usize = 8;
+const MAX_NAME_BYTES: usize = 1024;
+const PRIVATE_FOLDER: u32 = 0o700;
+const PRIVATE_FILE: u32 = 0o600;
+const UNAVAILABLE: &str = "Preview unavailable";
+const TOO_LARGE: &str = "File too large for a preview";
+const QUICK_LOOK: &[&str] = &[
+    "doc", "docx", "heic", "heif", "key", "mov", "numbers", "odp", "ods", "odt", "pages", "ppt",
+    "pptx", "psd", "rtf", "tif", "tiff", "xls", "xlsx", "zip",
+];
+
+pub(super) fn quick_lookable(name: &str) -> bool {
+    name.len() <= MAX_NAME_BYTES
+        && Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| QUICK_LOOK.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
+fn previews_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    let cache = app.path().app_cache_dir().map_err(|_| UNAVAILABLE)?;
+
+    Ok(cache.join(FOLDER))
+}
+
+pub fn sweep(app: &AppHandle) {
+    if let Ok(folder) = previews_folder(app) {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+fn private_folder(path: &Path) -> Result<(), String> {
+    let mut builder = std::fs::DirBuilder::new();
+
+    #[cfg(unix)]
+    builder.mode(PRIVATE_FOLDER);
+
+    builder
+        .recursive(true)
+        .create(path)
+        .map_err(|_| UNAVAILABLE.into())
+}
+
+fn private_file(path: &Path) -> Result<std::fs::File, String> {
+    let mut options = OpenOptions::new();
+
+    #[cfg(unix)]
+    options.mode(PRIVATE_FILE);
+
+    options
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|_| UNAVAILABLE.into())
+}
+
+fn fits(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    max: usize,
+) -> Result<bool, String> {
+    let parts = parts_of(app, vault, space, doc, file).map_err(FileReadError::reason)?;
+
+    Ok(parts.len() <= max)
+}
+
+struct PlainCopy {
+    folder: PathBuf,
+    path: PathBuf,
+}
+
+async fn plain_copy(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    name: &str,
+) -> Result<PlainCopy, String> {
+    let root = previews_folder(app)?;
+
+    private_folder(&root)?;
+    exclude_from_backup(&root);
+    let folder = root.join(Uuid::new_v4().to_string());
+
+    private_folder(&folder)?;
+    let path = folder.join(clean_name(name));
+    let written = match private_file(&path) {
+        Ok(out) => file_reading::write_file(app, vault, space, doc, file, out).await,
+        Err(problem) => Err(problem),
+    };
+
+    if let Err(problem) = written {
+        let _ = std::fs::remove_dir_all(&folder);
+
+        return Err(problem);
+    }
+
+    Ok(PlainCopy { folder, path })
+}
+
+fn allowed(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    name: &str,
+) -> Result<(), String> {
+    checked_file(app, vault, space, doc)?;
+
+    if quick_lookable(name) {
+        Ok(())
+    } else {
+        Err(UNAVAILABLE.into())
+    }
+}
+
+#[tauri::command]
+pub async fn drive_quick_look(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    name: String,
+) -> Result<(), String> {
+    allowed(&app, &vault, space, doc, &name)?;
+
+    if !fits(&app, &vault, space, doc, file, MAX_PREVIEW_PARTS)? {
+        return Err(TOO_LARGE.into());
+    }
+
+    let copy = plain_copy(&app, &vault, space, doc, file, &name).await?;
+
+    if native::show(&copy.path, &copy.folder, &clean_name(&name)) {
+        return Ok(());
+    }
+
+    let _ = std::fs::remove_dir_all(&copy.folder);
+
+    Err(UNAVAILABLE.into())
+}
+
+#[tauri::command]
+pub async fn drive_quick_look_thumbnail(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    name: String,
+) -> Result<Option<(usize, String)>, String> {
+    allowed(&app, &vault, space, doc, &name)?;
+
+    if !native::AVAILABLE || !fits(&app, &vault, space, doc, file, MAX_THUMBNAIL_PARTS)? {
+        return Ok(None);
+    }
+
+    let copy = plain_copy(&app, &vault, space, doc, file, &name).await?;
+    let thumbnail = tauri::async_runtime::spawn_blocking(move || {
+        let made = native::thumbnail(&copy.path, THUMBNAIL_EDGE);
+        let _ = std::fs::remove_dir_all(&copy.folder);
+
+        made
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?;
+
+    Ok(thumbnail.map(|jpeg| (1, jpeg)))
+}
+
+#[cfg(target_os = "macos")]
+mod native {
+    use std::{
+        ffi::{CString, c_char, c_void},
+        path::Path,
+    };
+
+    pub const AVAILABLE: bool = true;
+
+    type Copy = unsafe extern "C" fn(*mut c_void, *const u8, usize);
+
+    unsafe extern "C" {
+        fn kladde_quicklook_thumbnail(
+            path: *const c_char,
+            edge: usize,
+            result: *mut c_void,
+            copy: Copy,
+        ) -> bool;
+
+        fn kladde_quicklook_show(
+            path: *const c_char,
+            folder: *const c_char,
+            title: *const c_char,
+        ) -> bool;
+    }
+
+    unsafe extern "C" fn copy(result: *mut c_void, data: *const u8, len: usize) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        if !data.is_null() && len > 0 {
+            let jpeg = unsafe { std::slice::from_raw_parts(data, len) };
+
+            STANDARD.encode_string(jpeg, unsafe { &mut *result.cast::<String>() });
+        }
+    }
+
+    fn c_text(text: &str) -> Option<CString> {
+        CString::new(text).ok()
+    }
+
+    fn c_path(path: &Path) -> Option<CString> {
+        c_text(path.to_str()?)
+    }
+
+    pub fn thumbnail(path: &Path, edge: usize) -> Option<String> {
+        let path = c_path(path)?;
+        let mut jpeg = String::new();
+        let made = unsafe {
+            kladde_quicklook_thumbnail(path.as_ptr(), edge, (&raw mut jpeg).cast(), copy)
+        };
+
+        (made && !jpeg.is_empty()).then_some(jpeg)
+    }
+
+    pub fn show(path: &Path, folder: &Path, title: &str) -> bool {
+        let (Some(path), Some(folder), Some(title)) = (c_path(path), c_path(folder), c_text(title))
+        else {
+            return false;
+        };
+
+        unsafe { kladde_quicklook_show(path.as_ptr(), folder.as_ptr(), title.as_ptr()) }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod native {
+    use std::path::Path;
+
+    pub const AVAILABLE: bool = false;
+
+    pub fn thumbnail(_: &Path, _: usize) -> Option<String> {
+        None
+    }
+
+    pub fn show(_: &Path, _: &Path, _: &str) -> bool {
+        false
+    }
+}

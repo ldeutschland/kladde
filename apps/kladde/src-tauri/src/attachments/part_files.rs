@@ -116,6 +116,10 @@ pub fn size(dir: &Path, id: Uuid) -> Option<u64> {
         .map(|found| found.len())
 }
 
+pub fn remove(dir: &Path, id: Uuid) {
+    let _ = fs::remove_file(path_of(dir, id));
+}
+
 pub fn exists(dir: &Path, id: Uuid) -> bool {
     is_regular(&path_of(dir, id)).unwrap_or(false)
 }

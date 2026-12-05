@@ -7,6 +7,7 @@ export interface ThumbnailSource {
   space: string;
   doc: string;
   file: string;
+  name?: string;
 }
 
 const CACHE_LIMIT = 200;
@@ -68,21 +69,24 @@ export function loadThumbnail(name: string, source: ThumbnailSource) {
 
 export function useThumbnail(name: string, source: ThumbnailSource | null) {
   const [preview, setPreview] = useState<Thumbnail>(null);
-  const { space = "", doc = "", file = "" } = source ?? {};
+  const { space = "", doc = "", file = "", name: title } = source ?? {};
 
   useEffect(() => {
     let current = true;
+    const named = title === undefined ? {} : { name: title };
 
     setPreview(null);
     if (file)
-      void loadThumbnail(name, { space, doc, file }).then((loaded) => {
-        if (current) setPreview(loaded);
-      });
+      void loadThumbnail(name, { space, doc, file, ...named }).then(
+        (loaded) => {
+          if (current) setPreview(loaded);
+        },
+      );
 
     return () => {
       current = false;
     };
-  }, [name, space, doc, file]);
+  }, [name, space, doc, file, title]);
 
   return preview;
 }

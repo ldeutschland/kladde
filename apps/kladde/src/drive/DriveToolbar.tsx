@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Clock,
   Cloud,
   CloudOff,
   FolderPlus,
@@ -14,7 +15,9 @@ import {
   Upload,
 } from "lucide-react";
 import type { T, Word } from "../locale/locale";
+import type { Ask } from "../ui/dialog";
 import { Select } from "../ui/Select";
+import { formatBytes } from "./driveFormat";
 import type { Notebook } from "../notebook/notebook";
 import { connectDrive, driveItem, folderTrail } from "./drive";
 import type { DriveActions } from "./driveActions";
@@ -25,7 +28,7 @@ import {
   type ViewSettings,
 } from "./driveLayout";
 import { useDropTarget, type Dropping } from "./DriveList";
-import { DRIVE_ROOT, DRIVE_TRASH, driveStep } from "./driveSteps";
+import { DRIVE_RECENT, DRIVE_ROOT, DRIVE_TRASH, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
 import { driveSyncState } from "./useDrive";
@@ -42,6 +45,7 @@ export interface ToolbarProps {
   changeView: (next: Partial<ViewSettings>) => void;
   inspecting: boolean;
   inspect: () => void;
+  ask: Ask;
   guard: Guard;
   t: T;
   lang: string;
@@ -105,15 +109,17 @@ function DriveCrumbs(props: ToolbarProps) {
   );
 }
 
-function SyncState({
-  drive,
-  t,
-  guard,
-}: {
-  drive: Notebook;
-  t: T;
-  guard: Guard;
-}) {
+function driveBytes(drive: Notebook) {
+  return [...drive.pages.values()].reduce(
+    (sum, page) =>
+      page.kind === "file" && !page.archived
+        ? sum + (driveItem(page)?.size ?? 0)
+        : sum,
+    0,
+  );
+}
+
+function SyncState({ drive, ask, t, lang, guard }: ToolbarProps) {
   const [state, setState] = useState("none");
   const [round, setRound] = useState(0);
 
@@ -140,7 +146,17 @@ function SyncState({
       className="drivesync"
       title={t("driveOnlyHere")}
       onClick={() =>
-        guard(() => connectDrive(drive).then(() => setRound((n) => n + 1)))
+        guard(async () => {
+          const size = formatBytes(driveBytes(drive), lang);
+          const wanted = await ask(t("driveSyncQuestion"), undefined, {
+            detail: t("driveSyncDetail").replace("{size}", size),
+            action: t("sync"),
+          });
+
+          if (!wanted) return;
+          await connectDrive(drive);
+          setRound((n) => n + 1);
+        })
       }
     >
       <CloudOff />
@@ -267,9 +283,16 @@ function DriveTools(props: ToolbarProps) {
 
   return (
     <div className="drivetools">
-      <SyncState drive={drive} t={t} guard={guard} />
+      <SyncState {...props} />
       <ViewControls {...props} />
       <TransfersButton drive={drive} guard={guard} t={t} lang={props.lang} />
+      <button
+        aria-label={t("driveRecent")}
+        title={t("driveRecent")}
+        onClick={() => props.open(DRIVE_RECENT)}
+      >
+        <Clock />
+      </button>
       <button
         aria-label={t("driveTrashTitle")}
         title={t("driveTrashTitle")}

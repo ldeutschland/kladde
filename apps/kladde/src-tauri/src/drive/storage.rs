@@ -57,13 +57,17 @@ pub(super) fn reported(relay: RelayUsage, drive: Uuid) -> Option<ServerUsage> {
     Some(ServerUsage { used, quota, drive })
 }
 
-fn drive_access(app: &AppHandle, vault: &Vault, drive: Uuid) -> Option<Access> {
+pub(super) fn drive_access(app: &AppHandle, vault: &Vault, drive: Uuid) -> Option<Access> {
     for_space(vault, app, drive)
         .ok()
         .filter(|access| access.space == drive)
 }
 
-fn local_usage(app: &AppHandle, vault: &Vault, drive: Uuid) -> Result<(u64, u64), String> {
+pub(super) fn local_usage(
+    app: &AppHandle,
+    vault: &Vault,
+    drive: Uuid,
+) -> Result<(u64, u64), String> {
     let dir = part_files::folder(app)?;
     let access = drive_access(app, vault, drive);
 

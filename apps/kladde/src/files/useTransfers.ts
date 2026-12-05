@@ -73,6 +73,11 @@ export function useTransfers() {
   return useSyncExternalStore(subscribe, () => current);
 }
 
+export async function retryTransfers() {
+  await command("retry_transfers");
+  await refresh();
+}
+
 export async function pauseTransfers(paused: boolean) {
   await command(paused ? "pause_transfers" : "resume_transfers");
   await refresh();

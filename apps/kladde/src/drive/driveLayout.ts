@@ -118,3 +118,36 @@ export function stepped(
 
   return next >= 0 && next < count ? next : index;
 }
+
+const OVERSCAN_ROWS = 8;
+
+export interface RowSpan {
+  first: number;
+  last: number;
+}
+
+export function visibleRows(
+  top: number,
+  height: number,
+  rowHeight: number,
+  rows: number,
+): RowSpan {
+  if (rowHeight <= 0) return { first: 0, last: rows };
+  const last = Math.min(
+    rows,
+    Math.ceil((top + height) / rowHeight) + OVERSCAN_ROWS,
+  );
+  const first = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN_ROWS);
+
+  return { first: Math.min(first, last), last: Math.max(last, 0) };
+}
+
+export function jumpTarget(names: string[], typed: string, lang: string) {
+  const wanted = typed.normalize("NFC").toLocaleLowerCase(lang);
+
+  if (!wanted.trim()) return -1;
+
+  return names.findIndex((name) =>
+    name.normalize("NFC").toLocaleLowerCase(lang).startsWith(wanted),
+  );
+}

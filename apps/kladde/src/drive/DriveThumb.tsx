@@ -3,7 +3,7 @@ import { FILE_PART_BYTES } from "../files/attachments";
 import { useThumbnail } from "../files/thumbnails";
 import type { DriveItem } from "./drive";
 import { iconOf } from "./driveIcons";
-import { previewKind } from "./previewKinds";
+import { previewKind, quickLookable } from "./previewKinds";
 
 const MAX_THUMBNAIL_BYTES = 8 * FILE_PART_BYTES;
 const NEARBY = "200px";
@@ -48,10 +48,12 @@ export function DriveThumb({
   className: string;
 }) {
   const { ref, seen } = useSeen();
-  const wanted = seen && hasThumbnail(item);
+  const looked = quickLookable(item) && item.size <= MAX_THUMBNAIL_BYTES;
+  const wanted = seen && (hasThumbnail(item) || looked);
+  const source = { space, doc: item.id, file: item.revision ?? "" };
   const preview = useThumbnail(
-    "drive_thumbnail",
-    wanted ? { space, doc: item.id, file: item.revision ?? "" } : null,
+    looked ? "drive_quick_look_thumbnail" : "drive_thumbnail",
+    wanted ? (looked ? { ...source, name: item.name } : source) : null,
   );
   const Icon = iconOf(item);
 

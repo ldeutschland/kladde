@@ -91,6 +91,15 @@ export function driveItem(page: Page): DriveItem | null {
 interface DriveStatus {
   local: string | null;
   stray: string[];
+  off?: boolean;
+}
+
+export const DRIVE_OFF = "Drive switched off here";
+
+export async function driveSwitchedOff() {
+  const status = await command<DriveStatus>("drive_status");
+
+  return status.off === true;
 }
 
 interface Adoption {
@@ -137,6 +146,7 @@ export async function mergeTwins(drive: Notebook, moved: string[]) {
 async function adopted(): Promise<Adoption | null> {
   const status = await command<DriveStatus>("drive_status");
 
+  if (status.off === true) throw Error(DRIVE_OFF);
   if (!status.local) return null;
   if (!status.stray.length) return { drive: status.local, moved: [] };
 
@@ -295,6 +305,23 @@ export function childPages(drive: Notebook, parent: string | null) {
   return [...drive.pages.values()].filter(
     (page) => !page.archived && treeParent(drive.pages, page) === parent,
   );
+}
+
+export type ChildIndex = Map<string | null, Page[]>;
+
+export function childIndex(drive: Notebook): ChildIndex {
+  const index: ChildIndex = new Map();
+
+  for (const page of drive.pages.values()) {
+    if (page.archived) continue;
+    const parent = treeParent(drive.pages, page);
+    const siblings = index.get(parent);
+
+    if (siblings) siblings.push(page);
+    else index.set(parent, [page]);
+  }
+
+  return index;
 }
 
 export function folderTrail(drive: Notebook, folder: string | null) {

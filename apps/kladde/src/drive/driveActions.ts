@@ -1,13 +1,15 @@
 import { useState } from "react";
 import type { T } from "../locale/locale";
-import type { Notebook } from "../notebook/notebook";
+import { treeParent, type Notebook } from "../notebook/notebook";
 import { exportFile } from "../files/attachments";
 import { useAsk } from "../ui/dialog";
-import { copyItems } from "./copying";
-import { moveItem, renameItem, type DriveItem } from "./drive";
+import { copyItems, movedName, nameKey, takenNames } from "./copying";
+import { exportFolder } from "./exporting";
+import { driveItem, moveItem, renameItem, type DriveItem } from "./drive";
 import { driveStep } from "./driveSteps";
 import type { DriveShown } from "./DrivePreview";
-import { previewKind, type PreviewKind } from "./previewKinds";
+import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
+import { command } from "../platform/native";
 import { fileState } from "./revisions";
 import type { Guard } from "./guard";
 import {
@@ -31,6 +33,8 @@ export interface DriveActions {
   copy: (ids: string[]) => void;
   paste: (target: string | null, moving: boolean) => void;
   copied: number;
+  exportFolder: (item: DriveItem) => void;
+  uploadInto: (folder: string) => void;
 }
 
 export async function moveAll(
@@ -38,14 +42,24 @@ export async function moveAll(
   ids: string[],
   target: string | null,
 ) {
+  const taken = takenNames(drive, target);
+
   for (const id of ids) {
-    if (id === target) continue;
+    const page = drive.pages.get(id);
+    const item = page && driveItem(page);
+
+    if (!page || !item || treeParent(drive.pages, page) === target) continue;
 
     try {
       moveItem(drive, id, target);
     } catch {
       continue;
     }
+
+    const name = movedName(item.name, taken, item.kind === "folder");
+
+    taken.add(nameKey(name));
+    if (name !== item.name) await renameItem(drive, id, name);
   }
 
   await drive.flush();
@@ -57,7 +71,7 @@ async function trashAll(drive: Notebook, ids: string[]) {
   for (const id of ids) await drive.trashBranch(id, now);
 }
 
-function useFileOpening(drive: Notebook, guard: Guard) {
+export function useFileOpening(drive: Notebook, guard: Guard) {
   const [shown, setShown] = useState<DriveShown | null>(null);
   const current = async (item: DriveItem) => {
     const entry = await drive.load(item.id);
@@ -74,10 +88,21 @@ function useFileOpening(drive: Notebook, guard: Guard) {
 
     if (revision) setShown({ entry, revision, name: item.name, kind });
   };
+  const quickLook = async (item: DriveItem) => {
+    if (!item.revision) return;
+    await drive.flush();
+    await command("drive_quick_look", {
+      space: drive.id,
+      doc: item.id,
+      file: item.revision,
+      name: item.name,
+    });
+  };
   const openFile = (item: DriveItem) => {
     const kind = previewKind(item);
 
-    guard(() => (kind ? preview(item, kind) : download(item)));
+    if (kind) return guard(() => preview(item, kind));
+    guard(() => (quickLookable(item) ? quickLook(item) : download(item)));
   };
 
   return {
@@ -88,26 +113,38 @@ function useFileOpening(drive: Notebook, guard: Guard) {
   };
 }
 
-function useClipboard(
-  drive: Notebook,
-  folder: string | null,
-  t: T,
-  guard: Guard,
-) {
-  const [copied, setCopied] = useState<string[]>([]);
+type BusyWith = (text: string, run: () => Promise<unknown>) => void;
+
+function useBusy(t: T, guard: Guard) {
   const [busy, setBusy] = useState("");
-  const copyInto = (ids: string[], target: string | null) =>
+  const busyWith: BusyWith = (text, run) =>
     guard(async () => {
-      setBusy(t("driveCopying").replace("{count}", String(ids.length)));
+      setBusy(text);
 
       try {
-        await copyItems(drive, ids, target, t("driveCopyWord"));
+        await run();
       } catch (error) {
         throw readable(error, t);
       } finally {
         setBusy("");
       }
     });
+
+  return { busy, busyWith };
+}
+
+function useClipboard(
+  drive: Notebook,
+  folder: string | null,
+  t: T,
+  guard: Guard,
+  busyWith: BusyWith,
+) {
+  const [copied, setCopied] = useState<string[]>([]);
+  const copyInto = (ids: string[], target: string | null) =>
+    busyWith(t("driveCopying").replace("{count}", String(ids.length)), () =>
+      copyItems(drive, ids, target, t("driveCopyWord")),
+    );
   const paste = (target: string | null, moving: boolean) => {
     if (!copied.length) return;
     if (!moving) return copyInto(copied, target);
@@ -116,7 +153,6 @@ function useClipboard(
   };
 
   return {
-    busy,
     copied: copied.length,
     copy: setCopied,
     duplicate: (ids: string[]) => copyInto(ids, folder),
@@ -128,13 +164,15 @@ export function useDriveActions(
   drive: Notebook,
   folder: string | null,
   open: (step: string) => void,
+  uploadInto: (folder: string) => void,
   t: T,
   guard: Guard,
 ) {
   const [ask, asking] = useAsk(t);
   const [moving, setMoving] = useState<string[] | null>(null);
   const files = useFileOpening(drive, guard);
-  const { busy, ...clipboard } = useClipboard(drive, folder, t, guard);
+  const { busy, busyWith } = useBusy(t, guard);
+  const clipboard = useClipboard(drive, folder, t, guard, busyWith);
   const actions: DriveActions = {
     open: (item) =>
       item.kind === "folder" ? open(driveStep(item.id)) : files.openFile(item),
@@ -148,6 +186,9 @@ export function useDriveActions(
     trash: (ids) => guard(() => trashAll(drive, ids)),
     move: (ids, target) => guard(() => moveAll(drive, ids, target)),
     moveTo: setMoving,
+    exportFolder: (item) =>
+      busyWith(t("driveExporting"), () => exportFolder(drive, item)),
+    uploadInto,
     ...clipboard,
   };
 

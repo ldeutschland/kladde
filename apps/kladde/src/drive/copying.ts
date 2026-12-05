@@ -1,26 +1,21 @@
-import {
-  mayMove,
-  treeParent,
-  type Notebook,
-  type Page,
-} from "../notebook/notebook";
+import { mayMove, type Notebook, type Page } from "../notebook/notebook";
 import { command } from "../platform/native";
 import { FILE_ID } from "../files/attachments";
 import {
   FALLBACK_NAME,
+  childIndex,
   childPages,
   driveItem,
   driveName,
   listRevision,
+  type ChildIndex,
 } from "./drive";
 import { MAX_IMPORT_DEPTH, MAX_IMPORT_FILES, TOO_MANY } from "./importing";
 import { fileState, recordRevision } from "./revisions";
 
 const MAX_NUMBERED = 99;
 
-type ChildIndex = Map<string | null, Page[]>;
-
-function nameKey(name: string) {
+export function nameKey(name: string) {
   return name.normalize("NFC").toLocaleLowerCase();
 }
 
@@ -40,23 +35,44 @@ function split(name: string, folder: boolean) {
     : [name.slice(0, dot), name.slice(dot)];
 }
 
+function freeName(
+  name: string,
+  taken: ReadonlySet<string>,
+  folder: boolean,
+  suffix: (count: number) => string,
+) {
+  if (!taken.has(nameKey(name))) return name;
+  const [stem, extension] = split(name, folder);
+
+  for (let count = 1; count <= MAX_NUMBERED; count++) {
+    const candidate = driveName(stem + suffix(count) + extension);
+
+    if (!taken.has(nameKey(candidate))) return candidate;
+  }
+
+  return driveName(stem + suffix(1) + " " + crypto.randomUUID() + extension);
+}
+
 export function copyName(
   name: string,
   taken: ReadonlySet<string>,
   word: string,
   folder: boolean,
 ) {
-  if (!taken.has(nameKey(name))) return name;
-  const [stem, extension] = split(name, folder);
+  return freeName(
+    name,
+    taken,
+    folder,
+    (count) => " " + word + (count > 1 ? " " + count : ""),
+  );
+}
 
-  for (let count = 1; count <= MAX_NUMBERED; count++) {
-    const numbered = count > 1 ? " " + count : "";
-    const candidate = driveName(stem + " " + word + numbered + extension);
-
-    if (!taken.has(nameKey(candidate))) return candidate;
-  }
-
-  return driveName(stem + " " + word + " " + crypto.randomUUID() + extension);
+export function movedName(
+  name: string,
+  taken: ReadonlySet<string>,
+  folder: boolean,
+) {
+  return freeName(name, taken, folder, (count) => " " + (count + 1));
 }
 
 async function copiedParts(
@@ -109,21 +125,6 @@ async function copyFile(
     await drive.trashBranch(entry.id, Date.now());
     throw error;
   }
-}
-
-function childIndex(drive: Notebook): ChildIndex {
-  const index: ChildIndex = new Map();
-
-  for (const page of drive.pages.values()) {
-    if (page.archived) continue;
-    const parent = treeParent(drive.pages, page);
-    const siblings = index.get(parent);
-
-    if (siblings) siblings.push(page);
-    else index.set(parent, [page]);
-  }
-
-  return index;
 }
 
 function checkSize(index: ChildIndex, ids: string[]) {

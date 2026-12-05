@@ -35,6 +35,7 @@ type Thumbnail = Option<(usize, String)>;
 pub struct DriveStatus {
     local: Option<Uuid>,
     stray: Vec<Uuid>,
+    off: bool,
 }
 
 #[derive(Serialize)]
@@ -63,7 +64,11 @@ pub(super) fn choose(drives: &BTreeSet<Uuid>, remote: &BTreeSet<Uuid>) -> DriveS
         .copied()
         .collect();
 
-    DriveStatus { local, stray }
+    DriveStatus {
+        local,
+        stray,
+        off: false,
+    }
 }
 
 pub(super) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
@@ -74,7 +79,14 @@ pub(super) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, Stri
         .map(|(id, _, _)| id)
         .collect();
 
-    Ok(choose(&drives, &remote_spaces(app, vault)))
+    let off = vault
+        .access(app, |store| switch::switched_off(store))?
+        .is_some();
+
+    Ok(DriveStatus {
+        off,
+        ..choose(&drives, &remote_spaces(app, vault))
+    })
 }
 
 #[tauri::command]
@@ -84,7 +96,7 @@ pub fn drive_status(app: AppHandle, vault: State<Vault>) -> Result<DriveStatus, 
 
 #[tauri::command]
 pub fn adopt_drives(app: AppHandle, vault: State<Vault>) -> Result<Option<Adoption>, String> {
-    let DriveStatus { local, stray } = status(&app, &vault)?;
+    let DriveStatus { local, stray, .. } = status(&app, &vault)?;
     let Some(drive) = local else {
         return Ok(None);
     };
@@ -234,7 +246,11 @@ pub async fn drive_copy_part(
     .map_err(|_| UNAVAILABLE)?
 }
 
+pub mod file_states;
+pub mod folder_export;
+pub mod quick_look;
 pub mod storage;
+pub mod switch;
 
 #[cfg(test)]
 mod tests;

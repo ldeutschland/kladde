@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowDownUp, Pause, Play } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowDownUp, Pause, Play, RotateCcw, WifiOff } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import {
@@ -11,6 +11,7 @@ import {
 } from "../files/transferPace";
 import {
   pauseTransfers,
+  retryTransfers,
   useTransfers,
   type Transfers,
 } from "../files/useTransfers";
@@ -106,6 +107,54 @@ function TransferGroups(props: PanelProps) {
   });
 }
 
+function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+
+  useEffect(() => {
+    const changed = () => setOnline(navigator.onLine);
+
+    window.addEventListener("online", changed);
+    window.addEventListener("offline", changed);
+
+    return () => {
+      window.removeEventListener("online", changed);
+      window.removeEventListener("offline", changed);
+    };
+  }, []);
+
+  return online;
+}
+
+function Problems({ transfers, guard, t }: PanelProps) {
+  const online = useOnline();
+  const { problem } = transfers.overview;
+
+  if (!online)
+    return (
+      <p className="driveproblem" role="status">
+        <WifiOff />
+        {t("transfersOffline")}
+      </p>
+    );
+  if (problem === "full")
+    return (
+      <p className="driveproblem" role="alert">
+        {t("transfersServerFull")}
+      </p>
+    );
+  if (problem !== "files") return null;
+
+  return (
+    <div className="drivetransferproblem" role="alert">
+      <p className="driveproblem">{t("transfersFailed")}</p>
+      <button onClick={() => guard(retryTransfers)}>
+        <RotateCcw />
+        {t("transfersRetry")}
+      </button>
+    </div>
+  );
+}
+
 function TransfersPanel(props: PanelProps) {
   const { transfers, guard, t } = props;
   const { paused, files, more } = transfers.overview;
@@ -122,6 +171,7 @@ function TransfersPanel(props: PanelProps) {
           </button>
         )}
       </header>
+      <Problems {...props} />
       {paused && <p className="drivenote">{t("transfersPaused")}</p>}
       {!busy && <p className="drivenote">{t("transfersNone")}</p>}
       <TransferGroups {...props} />
@@ -137,7 +187,7 @@ function TransfersPanel(props: PanelProps) {
 export function TransfersButton(props: Omit<PanelProps, "transfers">) {
   const transfers = useTransfers();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const { files, more } = transfers.overview;
+  const { files, more, problem } = transfers.overview;
   const count = files.length + more;
   const title = props.t("transfers");
 
@@ -151,7 +201,11 @@ export function TransfersButton(props: Omit<PanelProps, "transfers">) {
         onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
       >
         <ArrowDownUp />
-        {count > 0 && <span className="drivebadge">{count}</span>}
+        {(count > 0 || problem) && (
+          <span className="drivebadge" data-problem={problem ?? undefined}>
+            {count || "!"}
+          </span>
+        )}
       </button>
       {anchor && (
         <Popover

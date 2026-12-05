@@ -31,6 +31,7 @@ describe("transfer progress", () => {
       done: 10,
       total: 1000,
       paused: true,
+      problem: "full",
     });
 
     expect(overview).toEqual({
@@ -39,7 +40,9 @@ describe("transfer progress", () => {
       done: 10,
       total: 1000,
       paused: true,
+      problem: "full",
     });
+    expect(checkedOverview({ problem: "<b>" }).problem).toBeNull();
     expect(checkedOverview("nonsense")).toEqual(NO_TRANSFERS);
     expect(checkedOverview({ files: "x", more: -2, paused: "yes" })).toEqual(
       NO_TRANSFERS,

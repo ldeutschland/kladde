@@ -10,7 +10,14 @@ import { HardDrive } from "lucide-react";
 import type { T } from "../locale/locale";
 import { treeParent, type Notebook } from "../notebook/notebook";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
-import { childPages, createFolder, driveItem, type DriveItem } from "./drive";
+import {
+  DRIVE_OFF,
+  childPages,
+  createFolder,
+  driveItem,
+  type DriveItem,
+} from "./drive";
+import { DriveOff } from "./DriveOff";
 import { useDriveActions, useImport, type DriveActions } from "./driveActions";
 import { DriveInspector } from "./DriveInspector";
 import {
@@ -23,7 +30,9 @@ import { DriveList, type Dropping } from "./DriveList";
 import { DrivePreview } from "./DrivePreview";
 import { MoveSheet } from "./MoveSheet";
 import { NOTHING, stillShown, type Selection } from "./driveSelection";
-import { DRIVE_TRASH, driveStep } from "./driveSteps";
+import { DRIVE_RECENT, DRIVE_TRASH, driveStep } from "./driveSteps";
+import { DriveRecent } from "./DriveRecent";
+import { useFileStates } from "./fileStates";
 import { DriveToolbar } from "./DriveToolbar";
 import { DriveTrash } from "./DriveTrash";
 import { useGuard } from "./guard";
@@ -126,11 +135,37 @@ function clipboardKeys(
   };
 }
 
+function useUploadInto(picked: (files: File[], target: string | null) => void) {
+  const input = useRef<HTMLInputElement | null>(null);
+  const target = useRef<string | null>(null);
+
+  return {
+    open: (folder: string) => {
+      target.current = folder;
+      input.current?.click();
+    },
+    input: (
+      <input
+        ref={input}
+        type="file"
+        multiple
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(e) => {
+          picked(Array.from(e.currentTarget.files ?? []), target.current);
+          e.currentTarget.value = "";
+        }}
+      />
+    ),
+  };
+}
+
 function useFocusOnArrival(
   folder: string | null,
   viewRef: RefObject<HTMLElement | null>,
 ) {
-  const arrived = useRef(folder);
+  const arrived = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     if (arrived.current === folder) return;
@@ -146,6 +181,7 @@ function useFocusOnArrival(
 export function DriveArea(props: DriveProps) {
   const { drive, adopted, error } = useDrive();
 
+  if (error.includes(DRIVE_OFF)) return <DriveOff t={props.t} />;
   if (error)
     return (
       <article className="driveview">
@@ -157,6 +193,8 @@ export function DriveArea(props: DriveProps) {
   if (!drive) return <article className="driveview" aria-busy="true" />;
   if (props.step === DRIVE_TRASH)
     return <DriveTrash {...props} drive={drive} />;
+  if (props.step === DRIVE_RECENT)
+    return <DriveRecent {...props} drive={drive} />;
 
   return <DriveView {...props} drive={drive} adopted={adopted} />;
 }
@@ -231,14 +269,16 @@ function DriveView({
     folder,
     items.map((item) => item.id),
   );
+  const importing = useImport(drive, t, guard);
+  const upload = useUploadInto(importing.picked);
   const { actions, ask, asking, shown, setShown, ...more } = useDriveActions(
     drive,
     folder,
     props.open,
+    upload.open,
     t,
     guard,
   );
-  const importing = useImport(drive, t, guard);
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
   const up = parentStep(drive, folder);
   const goUp = () => up !== null && props.open(up);
@@ -276,6 +316,7 @@ function DriveView({
         picked={importing.picked}
         newFolder={newFolder}
         {...settings}
+        ask={ask}
         guard={guard}
         t={t}
         lang={lang}
@@ -323,6 +364,7 @@ function DriveView({
           close={more.stopMoving}
         />
       )}
+      {upload.input}
       {asking}
     </article>
   );
@@ -343,6 +385,7 @@ interface BodyProps {
 
 function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
   const { view, changeView } = settings;
+  const states = useFileStates(drive, items);
 
   return (
     <div className="drivebody">
@@ -352,6 +395,7 @@ function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
             {...props}
             space={drive.id}
             items={items}
+            states={states}
             layout={view.layout}
             large={view.large}
             selection={selection}

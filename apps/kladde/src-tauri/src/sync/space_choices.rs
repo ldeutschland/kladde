@@ -18,7 +18,7 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 const MAX_TITLE_CHARS: usize = 200;
-const EXCLUDED_MARK: &[u8] = &[1];
+pub const EXCLUDED_MARK: &[u8] = &[1];
 const UNKNOWN_SPACE: &str = "Unknown workspace";
 const FIRST_SPACE_STAYS: &str = "The account's first notebook stays on the server";
 const NOT_ON_DEVICE: &str = "Workspace not on this device";

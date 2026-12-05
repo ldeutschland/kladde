@@ -58,6 +58,7 @@ pub struct Overview {
     pub done: u64,
     pub total: u64,
     pub paused: bool,
+    pub problem: Option<&'static str>,
 }
 
 type Key = (Direction, Uuid);
@@ -159,6 +160,7 @@ fn listed(mut files: Vec<FileTransfer>, paused: bool) -> Overview {
         done,
         total,
         paused,
+        problem: None,
     }
 }
 
@@ -167,6 +169,7 @@ static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
 });
 static EMITTED: Mutex<Option<Instant>> = Mutex::new(None);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static PROBLEM: Mutex<Option<(Uuid, &'static str)>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 pub fn attach(app: &AppHandle) {
@@ -190,11 +193,28 @@ fn record(force: bool, work: impl FnOnce(&mut Ledger)) {
     changed(force);
 }
 
+pub fn problem() -> Option<(Uuid, &'static str)> {
+    PROBLEM.lock().ok().and_then(|problem| *problem)
+}
+
+pub fn set_problem(space: Uuid, problem: Option<&'static str>) {
+    if let Ok(mut shown) = PROBLEM.lock() {
+        *shown = problem.map(|kind| (space, kind));
+    }
+
+    changed(true);
+}
+
 pub fn overview() -> Overview {
-    LEDGER
+    let overview = LEDGER
         .lock()
         .map(|ledger| ledger.overview(paused()))
-        .unwrap_or_default()
+        .unwrap_or_default();
+
+    Overview {
+        problem: problem().map(|(_, kind)| kind),
+        ..overview
+    }
 }
 
 fn due(force: bool) -> bool {

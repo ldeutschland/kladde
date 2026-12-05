@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { DriveItem } from "../../src/drive/drive";
 import {
   DEFAULT_VIEW,
+  jumpTarget,
   parsedView,
   sortedItems,
   stepped,
+  visibleRows,
 } from "../../src/drive/driveLayout";
+import { boxBetween, touching } from "../../src/drive/useMarquee";
 
 function item(
   name: string,
@@ -111,5 +114,44 @@ describe("drive layout", () => {
     expect(stepped(0, "ArrowLeft", "grid", 3, 8)).toBe(0);
     expect(stepped(0, "Tab", "grid", 3, 8)).toBeNull();
     expect(stepped(0, "ArrowDown", "grid", 3, 0)).toBeNull();
+  });
+
+  it("draws only the rows in view plus a few around them", () => {
+    expect(visibleRows(0, 700, 35, 1500)).toEqual({ first: 0, last: 28 });
+    expect(visibleRows(35_000, 700, 35, 1500)).toEqual({
+      first: 992,
+      last: 1028,
+    });
+    expect(visibleRows(60_000, 700, 35, 1500)).toEqual({
+      first: 1500,
+      last: 1500,
+    });
+    expect(visibleRows(-300, 700, 35, 1500)).toEqual({ first: 0, last: 20 });
+    expect(visibleRows(0, 700, 0, 12)).toEqual({ first: 0, last: 12 });
+  });
+
+  it("jumps to the first name that starts with what was typed", () => {
+    const names = ["Archiv", "Bilder", "brief.txt", "Äpfel.txt"];
+
+    expect(jumpTarget(names, "b", "de")).toBe(1);
+    expect(jumpTarget(names, "BR", "de")).toBe(2);
+    expect(jumpTarget(names, "ä", "de")).toBe(3);
+    expect(jumpTarget(names, "z", "de")).toBe(-1);
+    expect(jumpTarget(names, " ", "de")).toBe(-1);
+  });
+
+  it("selects what a drawn box touches", () => {
+    const box = boxBetween({ x: 120, y: 90 }, { x: 10, y: 10 });
+
+    expect(box).toEqual({ left: 10, top: 10, width: 110, height: 80 });
+    expect(touching(box, { left: 100, top: 80, width: 50, height: 50 })).toBe(
+      true,
+    );
+    expect(touching(box, { left: 121, top: 10, width: 50, height: 50 })).toBe(
+      false,
+    );
+    expect(touching(box, { left: 0, top: 91, width: 500, height: 5 })).toBe(
+      false,
+    );
   });
 });

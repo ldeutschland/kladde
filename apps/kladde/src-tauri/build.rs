@@ -15,7 +15,8 @@ const STORAGE_SOURCES: [&str; 2] = [
     "src/native/backup_exclusion.m",
     "src/native/available_space.m",
 ];
-const MACOS_SOURCES: [&str; 4] = [
+const MACOS_SOURCES: [&str; 5] = [
+    "src/native/quick_look.m",
     "src/native/quick_capture_shortcut.m",
     "src/native/navigation_gestures.m",
     "src/native/download_quarantine.m",
@@ -178,7 +179,14 @@ fn compile_native() {
 
     if target == "macos" {
         compile_objective_c(&MACOS_SOURCES, "kladde_macos");
-        link_frameworks(&["AppKit", "Carbon", "CoreServices"]);
+        link_frameworks(&[
+            "AppKit",
+            "Carbon",
+            "CoreServices",
+            "Quartz",
+            "QuickLookThumbnailing",
+            "UniformTypeIdentifiers",
+        ]);
     }
 }
 
@@ -265,9 +273,18 @@ fn build_tauri() {
         "transfers",
         "pause_transfers",
         "resume_transfers",
+        "retry_transfers",
         "drive_status",
         "drive_add_part",
         "adopt_drives",
+        "drive_thumbnail",
+        "drive_copy_part",
+        "drive_storage",
+        "drive_export_folder",
+        "drive_file_states",
+        "drive_quick_look",
+        "drive_quick_look_thumbnail",
+        "drive_switch",
         "save_download",
         "export_file",
         "audio_start",

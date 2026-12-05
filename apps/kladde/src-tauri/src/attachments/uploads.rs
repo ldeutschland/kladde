@@ -240,6 +240,7 @@ impl Uploads {
             return;
         }
         *shown = problem;
+        transfers::set_problem(space, problem);
         let _ = app.emit("sync-files", FileStatus { space, problem });
     }
 }
@@ -566,6 +567,16 @@ pub fn load_pause(app: &AppHandle) {
     let paused = vault.access(app, |store| store.has_state(PAUSED_KEY));
 
     transfers::set_paused(paused.unwrap_or(false));
+}
+
+#[tauri::command]
+pub fn retry_transfers(app: AppHandle) {
+    resume(&app);
+
+    if let Some((space, _)) = transfers::problem() {
+        transfers::set_problem(space, None);
+        start_upload(&app, space);
+    }
 }
 
 #[tauri::command]

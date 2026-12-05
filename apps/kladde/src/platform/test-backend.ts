@@ -21,6 +21,11 @@ interface SimulatedBooks {
 const SYNC_BOOKS = "kladde-test-sync-books";
 const TRANSFERS = "kladde-test-transfers";
 const STORAGE = "kladde-test-storage";
+const DRIVE_OFF = "kladde-test-drive-off";
+
+function driveSpace(data: Record<string, Stored>) {
+  return Object.values(data).find((note) => note.kind === "drive")?.id;
+}
 
 function simulatedStorage(data: Record<string, Stored>) {
   const stored = JSON.parse(localStorage.getItem(STORAGE) ?? "null");
@@ -637,6 +642,24 @@ export async function mock<T>(
       result = id;
       break;
     }
+    case "drive_export_folder":
+      localStorage.setItem(
+        "kladde-test-export",
+        JSON.stringify({ name: args.name, entries: args.entries }),
+      );
+      result = String(args.name);
+      break;
+    case "drive_file_states": {
+      const states = JSON.parse(
+        localStorage.getItem("kladde-test-file-states") ?? "{}",
+      );
+
+      result = (args.files as { doc: string }[]).map((file) => [
+        file.doc,
+        states[file.doc] ?? "local",
+      ]);
+      break;
+    }
     case "drive_storage":
       result = simulatedStorage(data);
       break;
@@ -650,8 +673,18 @@ export async function mock<T>(
       result = id;
       break;
     }
+    case "drive_switch":
+      if (args.enabled === false && !simulatedSync())
+        throw new Error("Drive not synced");
+      localStorage.setItem(DRIVE_OFF, args.enabled ? "" : "off");
+      if (!args.enabled)
+        for (const note of Object.values(data))
+          if (note.space === driveSpace(data)) delete data[note.id];
+      localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+      break;
     case "drive_status":
       result = {
+        off: localStorage.getItem(DRIVE_OFF) === "off",
         local:
           Object.values(data)
             .filter((n) => n.kind === "drive")
@@ -668,6 +701,12 @@ export async function mock<T>(
       break;
     case "transfers":
       result = simulatedTransfers();
+      break;
+    case "retry_transfers":
+      localStorage.setItem(
+        TRANSFERS,
+        JSON.stringify({ ...simulatedTransfers(), problem: null }),
+      );
       break;
     case "pause_transfers":
     case "resume_transfers":

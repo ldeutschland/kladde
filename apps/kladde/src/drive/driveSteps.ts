@@ -2,13 +2,19 @@ import { FILE_ID } from "../files/attachments";
 
 export const DRIVE_ROOT = "drive:";
 export const DRIVE_TRASH = "drive:trash";
+export const DRIVE_RECENT = "drive:recent";
 const PREFIX = "drive:";
 
 export function isDriveStep(step: string | null | undefined): step is string {
   if (!step?.startsWith(PREFIX)) return false;
   const folder = step.slice(PREFIX.length);
 
-  return step === DRIVE_TRASH || folder === "" || FILE_ID.test(folder);
+  return (
+    step === DRIVE_TRASH ||
+    step === DRIVE_RECENT ||
+    folder === "" ||
+    FILE_ID.test(folder)
+  );
 }
 
 export function driveStep(folder: string | null) {

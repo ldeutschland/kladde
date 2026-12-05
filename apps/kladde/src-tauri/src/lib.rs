@@ -74,6 +74,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(all(target_os = "macos", feature = "browser-extension"))]
     capture::browser_extension_setup::refresh();
     attachments::transfers::attach(app.handle());
+    drive::quick_look::sweep(app.handle());
     let handle = app.handle().clone();
 
     tauri::async_runtime::spawn(async move { attachments::uploads::load_pause(&handle) });
@@ -176,12 +177,18 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::transfers::transfers,
         attachments::uploads::pause_transfers,
         attachments::uploads::resume_transfers,
+        attachments::uploads::retry_transfers,
         drive::drive_status,
         drive::drive_add_part,
         drive::adopt_drives,
         drive::drive_thumbnail,
         drive::drive_copy_part,
         drive::storage::drive_storage,
+        drive::folder_export::drive_export_folder,
+        drive::file_states::drive_file_states,
+        drive::quick_look::drive_quick_look,
+        drive::quick_look::drive_quick_look_thumbnail,
+        drive::switch::drive_switch,
         attachments::downloads_folder::save_download,
         attachments::downloads_folder::export_file,
         capture::audio_notes::audio_start,

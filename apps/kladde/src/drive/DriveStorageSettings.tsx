@@ -10,6 +10,9 @@ import {
   type DriveStorage,
   type ServerUsage,
 } from "./storageUsage";
+import { SwitchItem } from "../ui/SwitchItem";
+import { driveSwitchedOff } from "./drive";
+import { switchDrive, switchProblem } from "./driveSwitch";
 import { useGuard } from "./guard";
 import { useDrive } from "./useDrive";
 
@@ -95,13 +98,18 @@ function TrashPart({ ask, t, lang }: StorageProps) {
 
 function useStorage() {
   const [storage, setStorage] = useState<DriveStorage | null | undefined>();
+  const [off, setOff] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
 
-    driveStorage().then(
-      (loaded) => live && setStorage(loaded),
+    Promise.all([driveSwitchedOff(), driveStorage()]).then(
+      ([switched, loaded]) => {
+        if (!live) return;
+        setOff(switched);
+        setStorage(loaded);
+      },
       () => live && setFailed(true),
     );
 
@@ -110,14 +118,68 @@ function useStorage() {
     };
   }, []);
 
-  return { storage, failed };
+  return { storage, off, failed };
+}
+
+function SwitchPart({
+  storage,
+  ask,
+  t,
+  lang,
+}: StorageProps & { storage: DriveStorage }) {
+  const { drive } = useDrive();
+  const [problem, setProblem] = useState("");
+  const turnOff = async () => {
+    const wanted = await ask(t("driveTurnOffQuestion"), undefined, {
+      detail: t("driveTurnOffDetail").replace(
+        "{size}",
+        formatBytes(storage.stored, lang),
+      ),
+      action: t("driveTurnOff"),
+      danger: true,
+    });
+
+    if (!wanted) return;
+    await drive?.flush();
+    await switchDrive(false).catch((error) =>
+      setProblem(switchProblem(error, t)),
+    );
+  };
+
+  return (
+    <>
+      <SwitchItem label={t("driveOnThisDevice")} pressed toggle={turnOff} />
+      {problem && <p role="alert">{problem}</p>}
+    </>
+  );
+}
+
+function OffPart({ t }: { t: T }) {
+  const [problem, setProblem] = useState("");
+
+  return (
+    <>
+      <SwitchItem
+        label={t("driveOnThisDevice")}
+        pressed={false}
+        toggle={() =>
+          switchDrive(true).catch((error) =>
+            setProblem(switchProblem(error, t)),
+          )
+        }
+      />
+      <p className="settinghint">{t("driveOffHint")}</p>
+      {problem && <p role="alert">{problem}</p>}
+    </>
+  );
 }
 
 export function DriveStorageSettings(props: StorageProps) {
   const { t, lang } = props;
-  const { storage, failed } = useStorage();
+  const { storage, off, failed } = useStorage();
 
   if (failed) return <p role="alert">{t("driveStorageFailed")}</p>;
+  if (off) return <OffPart t={t} />;
   if (storage === undefined)
     return <p className="settinghint">{t("loading")}</p>;
   if (storage === null)
@@ -125,6 +187,7 @@ export function DriveStorageSettings(props: StorageProps) {
 
   return (
     <div className="drivestorage">
+      <SwitchPart {...props} storage={storage} />
       <h3>{t("driveStorageServer")}</h3>
       <ServerPart storage={storage} t={t} lang={lang} />
       <h3>{t("driveStorageHere")}</h3>

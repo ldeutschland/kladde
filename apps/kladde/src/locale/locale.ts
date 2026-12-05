@@ -1653,6 +1653,28 @@ const copy = {
   driveLocation: ["Ort", "Where"],
   driveVersions: ["Versionen", "Versions"],
   driveCopying: ["Kopiere {count} …", "Copying {count} …"],
+  driveExport: ["Exportieren …", "Export …"],
+  driveExporting: ["Exportiere …", "Exporting …"],
+  driveUploadHere: ["Hierher hochladen …", "Upload here …"],
+  driveRecent: ["Zuletzt", "Recent"],
+  driveRecentEmpty: [
+    "Hier erscheinen Dateien, die du zuletzt hinzugefügt oder geändert hast.",
+    "Files you added or changed lately show up here.",
+  ],
+  driveShowInFolder: ["Im Ordner zeigen", "Show in folder"],
+  driveStateCloud: ["Nur auf dem Server", "Only on the server"],
+  driveStateWaiting: ["Wartet auf den Upload", "Waiting to upload"],
+  driveStateUploading: ["Wird hochgeladen", "Uploading"],
+  driveStateDownloading: ["Wird geladen", "Downloading"],
+  driveStateSynced: [
+    "Auf diesem Gerät und auf dem Server",
+    "On this device and on the server",
+  ],
+  driveSyncQuestion: ["Drive synchronisieren?", "Sync the Drive?"],
+  driveSyncDetail: [
+    "{size} werden Ende-zu-Ende-verschlüsselt hochgeladen und erscheinen auf deinen anderen Geräten.",
+    "{size} will be uploaded end-to-end encrypted and show up on your other devices.",
+  ],
   driveCopyWord: ["Kopie", "copy"],
   driveMoveTo: ["Verschieben nach …", "Move to …"],
   driveMoveHere: ["Hierher verschieben", "Move here"],
@@ -1680,6 +1702,41 @@ const copy = {
     "Dateien in der Drive sind Ende-zu-Ende-verschlüsselt. Schnappschüsse enthalten sie nicht; gelöschte Dateien bleiben im Papierkorb, bis du ihn leerst.",
     "Files in the Drive are end-to-end encrypted. Snapshots do not include them; deleted files stay in the trash until you empty it.",
   ],
+  driveOnThisDevice: ["Drive auf diesem Gerät", "Drive on this device"],
+  driveOffHere: [
+    "Die Drive ist auf diesem Gerät ausgeschaltet.",
+    "The Drive is switched off on this device.",
+  ],
+  driveOffHint: [
+    "Deine Dateien liegen weiter auf dem Server und deinen anderen Geräten.",
+    "Your files stay on the server and your other devices.",
+  ],
+  driveTurnOn: ["Drive einschalten", "Turn the Drive on"],
+  driveTurnOff: ["Ausschalten", "Turn off"],
+  driveTurnOffQuestion: [
+    "Drive auf diesem Gerät ausschalten?",
+    "Turn the Drive off on this device?",
+  ],
+  driveTurnOffDetail: [
+    "Die Dateien bleiben auf dem Server und deinen anderen Geräten. Auf diesem Gerät werden {size} gelöscht.",
+    "The files stay on the server and your other devices. {size} will be deleted from this device.",
+  ],
+  driveOffNotSynced: [
+    "Die Drive lässt sich erst ausschalten, wenn sie synchronisiert ist. Sonst gingen die Dateien verloren.",
+    "The Drive can only be turned off once it syncs. Otherwise the files would be lost.",
+  ],
+  driveOffWaiting: [
+    "Noch nicht alle Dateien sind hochgeladen. Warte, bis die Übertragungen fertig sind.",
+    "Not every file is uploaded yet. Wait until the transfers are done.",
+  ],
+  driveOffUnsynced: [
+    "Die Drive hat noch Änderungen, die nicht auf dem Server sind. Synchronisiere zuerst.",
+    "The Drive still has changes that are not on the server. Sync first.",
+  ],
+  driveSwitchFailed: [
+    "Die Drive ließ sich gerade nicht umschalten.",
+    "The Drive could not be switched right now.",
+  ],
   transfers: ["Übertragungen", "Transfers"],
   transfersPauseAll: ["Alle pausieren", "Pause all"],
   transfersResume: ["Fortsetzen", "Resume"],
@@ -1695,6 +1752,19 @@ const copy = {
   transferOf: ["{done} von {total}", "{done} of {total}"],
   transferLeft: ["noch {time}", "{time} left"],
   transferAttachment: ["Anhang einer Seite", "Attachment of a page"],
+  transfersOffline: [
+    "Wartet auf Netzwerk. Übertragungen gehen weiter, sobald du wieder online bist.",
+    "Waiting for the network. Transfers go on once you are back online.",
+  ],
+  transfersServerFull: [
+    "Der Speicher auf dem Server ist voll. Gib Platz frei, damit Uploads weitergehen.",
+    "The server's storage is full. Free some space so uploads can go on.",
+  ],
+  transfersFailed: [
+    "Einige Dateien ließen sich nicht hochladen. Kladde versucht es gleich wieder.",
+    "Some files could not be uploaded. Kladde will try again shortly.",
+  ],
+  transfersRetry: ["Jetzt erneut versuchen", "Try again now"],
   driveConflict: [
     "Auf zwei Geräten zugleich geändert. Beide Fassungen sind erhalten.",
     "Changed on two devices at once. Both versions are kept.",

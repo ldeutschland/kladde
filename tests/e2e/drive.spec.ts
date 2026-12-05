@@ -357,3 +357,274 @@ test("shows the Drive's storage and empties its trash from the settings", async 
     storage.getByRole("button", { name: "Papierkorb leeren" }),
   ).toBeHidden();
 });
+
+test("uploads into a folder and exports it from its menu", async ({ page }) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Belege");
+  await page.keyboard.press("Enter");
+  await rows.filter({ hasText: "Belege" }).click({ button: "right" });
+  const chooser = page.waitForEvent("filechooser");
+
+  await page.getByText("Hierher hochladen …", { exact: true }).click();
+  await (
+    await chooser
+  ).setFiles([
+    { name: "Quittung.txt", mimeType: "text/plain", buffer: Buffer.from("1") },
+  ]);
+  await rows.filter({ hasText: "Belege" }).dblclick();
+  await expect(rows).toHaveText([/Quittung\.txt/]);
+  await page.keyboard.press("Meta+ArrowUp");
+  await rows.filter({ hasText: "Belege" }).click({ button: "right" });
+  await page.getByText("Exportieren …", { exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("kladde-test-export") ?? ""),
+    )
+    .toContain("Quittung.txt");
+  const exported = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("kladde-test-export") ?? "{}"),
+  );
+
+  expect(exported.name).toBe("Belege");
+  expect(exported.entries).toEqual([
+    {
+      folders: [],
+      file: expect.objectContaining({ name: "Quittung.txt" }),
+    },
+  ]);
+});
+
+test("lists recent files across folders and keeps both on a name clash", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const recent = page.getByRole("list", { name: "Zuletzt" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Tief");
+  await page.keyboard.press("Enter");
+  await rows.filter({ hasText: "Tief" }).dblclick();
+  await filePicker(page).setInputFiles([
+    { name: "innen.txt", mimeType: "text/plain", buffer: Buffer.from("tief") },
+  ]);
+  await page.keyboard.press("Meta+ArrowUp");
+  await filePicker(page).setInputFiles([
+    { name: "innen.txt", mimeType: "text/plain", buffer: Buffer.from("oben") },
+  ]);
+  await page.getByRole("button", { name: "Zuletzt" }).click();
+  await expect(recent.getByRole("listitem")).toHaveCount(2);
+  await expect(recent.getByRole("listitem").last()).toContainText(
+    "Drive / Tief",
+  );
+  await recent
+    .getByRole("listitem")
+    .first()
+    .getByRole("button", { name: "innen.txt", exact: true })
+    .click();
+  await expect(page.locator(".drivetext")).toHaveText("oben");
+  await page.keyboard.press("Escape");
+  await recent
+    .getByRole("button", { name: "Im Ordner zeigen: innen.txt" })
+    .last()
+    .click();
+  await expect(page.locator(".drivecrumbs")).toContainText("Tief");
+  await page.keyboard.press("Meta+ArrowUp");
+  await rows
+    .filter({ hasText: "innen.txt" })
+    .dragTo(rows.filter({ hasText: "Tief" }));
+  await rows.filter({ hasText: "Tief" }).dblclick();
+  await expect(rows).toHaveText([/innen 2\.txt/, /innen\.txt/]);
+});
+
+test("asks before syncing the Drive and marks each file's state", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "Bild.txt", mimeType: "text/plain", buffer: Buffer.alloc(1500) },
+  ]);
+  await expect(rows).toHaveText([/Bild\.txt/]);
+  const doc = await rows.first().getAttribute("data-id");
+
+  await page.evaluate((doc) => {
+    const notes = Object.values(
+      JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}"),
+    ) as { id: string; kind: string }[];
+    const drive = notes.find((note) => note.kind === "drive")?.id;
+
+    localStorage.setItem("kladde-test-sync", "{}");
+    localStorage.setItem(
+      "kladde-test-sync-books",
+      JSON.stringify({ excluded: [drive] }),
+    );
+    localStorage.setItem(
+      "kladde-test-file-states",
+      JSON.stringify({ [doc ?? ""]: "waiting" }),
+    );
+  }, doc);
+  await page.reload();
+  await page.locator(".brand").waitFor();
+  await page.keyboard.press("Meta+Shift+D");
+  await expect(rows.first().getByRole("img")).toHaveAccessibleName(
+    "Wartet auf den Upload",
+  );
+  await page
+    .locator(".drivebar")
+    .getByRole("button", { name: "Synchronisieren" })
+    .click();
+  const ask = page.locator(".panel.ask");
+
+  await expect(ask).toContainText("Drive synchronisieren?");
+  await expect(ask).toContainText("2 kB werden Ende-zu-Ende-verschlüsselt");
+  await ask.getByRole("button", { name: "Synchronisieren" }).click();
+  await expect(page.locator(".drivebar .drivesync")).toHaveAttribute(
+    "title",
+    /.+/,
+  );
+  await expect(
+    page.locator(".drivebar").getByRole("button", { name: "Synchronisieren" }),
+  ).toBeHidden();
+  await page.evaluate((doc) => {
+    const notes = Object.values(
+      JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}"),
+    ) as { id: string; kind: string }[];
+    const space = notes.find((note) => note.kind === "drive")?.id;
+    const overview = {
+      files: [{ space, doc, direction: "up", done: 500, total: 1500 }],
+      more: 0,
+      done: 500,
+      total: 1500,
+      paused: false,
+    };
+
+    window.dispatchEvent(
+      new CustomEvent("kladde-transfers", { detail: overview }),
+    );
+  }, doc);
+  await expect(rows.first().getByRole("img")).toHaveAccessibleName(
+    "Wird hochgeladen",
+  );
+});
+
+test("jumps by typing and selects tiles with a drawn box", async ({ page }) => {
+  const entries = page
+    .getByRole("listbox", { name: "Drive" })
+    .getByRole("option");
+  const chosen = entries.and(page.locator("[aria-selected=true]"));
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles(
+    ["Apfel", "Birne", "Kirsche", "Kiwi", "Zitrone"].map((name) => ({
+      name: name + ".txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(name),
+    })),
+  );
+  await expect(entries).toHaveCount(5);
+  await entries.first().click();
+  await page.keyboard.type("kiw");
+  await expect(chosen).toHaveText([/Kiwi\.txt/]);
+  await page.getByRole("button", { name: "Raster" }).click();
+  const grid = page.locator(".drivegrid");
+  const box = (await grid.boundingBox())!;
+  const second = (await entries.nth(1).boundingBox())!;
+
+  await page.mouse.move(box.x + 2, box.y + box.height + 40);
+  await page.mouse.down();
+  await page.mouse.move(second.x + 20, second.y + 20, { steps: 4 });
+  await expect(page.locator(".drivemarquee")).toBeVisible();
+  await page.mouse.up();
+  await expect(chosen).toHaveText([/Apfel\.txt/, /Birne\.txt/]);
+  await expect(page.locator(".drivemarquee")).toBeHidden();
+});
+
+test("tells about failed uploads, retries them and waits offline", async ({
+  page,
+  context,
+}) => {
+  const panel = page.locator(".drivetransfers");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.evaluate(() => {
+    const overview = {
+      files: [],
+      more: 0,
+      done: 0,
+      total: 0,
+      problem: "files",
+    };
+
+    localStorage.setItem("kladde-test-transfers", JSON.stringify(overview));
+    window.dispatchEvent(
+      new CustomEvent("kladde-transfers", { detail: overview }),
+    );
+  });
+  await expect(page.locator(".drivebadge[data-problem]")).toHaveText("!");
+  await page.getByRole("button", { name: "Übertragungen" }).click();
+  await expect(panel).toContainText(
+    "Einige Dateien ließen sich nicht hochladen",
+  );
+  await panel.getByRole("button", { name: "Jetzt erneut versuchen" }).click();
+  await expect(panel).toContainText("Gerade wird nichts übertragen.");
+  await expect(panel).not.toContainText("nicht hochladen");
+  await context.setOffline(true);
+  await expect(panel).toContainText("Wartet auf Netzwerk");
+  await context.setOffline(false);
+  await expect(panel).not.toContainText("Wartet auf Netzwerk");
+});
+
+test("turns the Drive off on this device only once it syncs", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const openSettings = async () => {
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Einstellungen", exact: true })
+      .click();
+    await page
+      .locator(".settingspanel")
+      .getByRole("button", { name: "Drive", exact: true })
+      .click();
+  };
+  const turnOff = async () => {
+    await page.getByRole("button", { name: "Drive auf diesem Gerät" }).click();
+    await page
+      .locator(".panel.ask")
+      .getByRole("button", { name: "Ausschalten" })
+      .click();
+  };
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "wichtig.txt", mimeType: "text/plain", buffer: Buffer.from("!") },
+  ]);
+  await expect(rows).toHaveText([/wichtig\.txt/]);
+  await openSettings();
+  await turnOff();
+  await expect(page.getByRole("alert")).toContainText(
+    "erst ausschalten, wenn sie synchronisiert ist",
+  );
+  await page.evaluate(() => localStorage.setItem("kladde-test-sync", "{}"));
+  await page.reload();
+  await page.locator(".brand").waitFor();
+  await openSettings();
+  await turnOff();
+  await page.locator(".brand").waitFor();
+  await page.keyboard.press("Meta+Shift+D");
+  await expect(
+    page.getByText("Die Drive ist auf diesem Gerät ausgeschaltet."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Drive einschalten" }).click();
+  await page.locator(".brand").waitFor();
+  await page.keyboard.press("Meta+Shift+D");
+  await expect(
+    page.getByText("Dateien hierher ziehen oder hochladen"),
+  ).toBeVisible();
+});

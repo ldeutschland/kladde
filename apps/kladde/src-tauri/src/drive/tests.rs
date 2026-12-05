@@ -1,6 +1,12 @@
 use super::{
-    choose, is_drive_file, may_copy, small_enough_for_thumbnail,
+    choose,
+    file_states::{FileState, state_of},
+    folder_export::{ExportEntry, checked, folder_name, folder_path},
+    is_drive_file, may_copy,
+    quick_look::quick_lookable,
+    small_enough_for_thumbnail,
     storage::{RelayUsage, reported},
+    switch::may_switch_off,
 };
 
 use kladde_store::{DRIVE, FILE, FOLDER, NOTEBOOK, Note, Store};
@@ -168,4 +174,92 @@ fn server_usage_names_the_drive_share_and_refuses_nonsense() {
     let crowded = relay_usage(serde_json::json!({"used": 1, "quota": null, "spaces": many}));
 
     assert!(reported(crowded, drive).is_none());
+}
+
+#[test]
+fn exported_folders_stay_inside_and_never_become_bundles() {
+    let root = std::path::Path::new("/exports/Urlaub");
+    let folders: Vec<String> = ["..", "a/b", "Evil.app", "Plug.Bundle", "v1.2"]
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    let path = folder_path(root, &folders);
+
+    assert!(path.starts_with(root));
+    assert_eq!(
+        path.strip_prefix(root).unwrap(),
+        std::path::Path::new("Kladde/a_b/Evil.app_/Plug.Bundle_/v1.2")
+    );
+    assert_eq!(folder_name("Notizen"), "Notizen");
+}
+
+#[test]
+fn folder_exports_have_limits() {
+    let entry = |depth: usize, name: &str| -> ExportEntry {
+        serde_json::from_value(serde_json::json!({
+            "folders": vec!["x"; depth],
+            "file": {"name": name, "doc": Uuid::new_v4(), "revision": Uuid::new_v4()},
+        }))
+        .unwrap()
+    };
+
+    assert!(checked(&[entry(32, "a.txt")]).is_ok());
+    assert!(checked(&[entry(33, "a.txt")]).is_err());
+    assert!(checked(&[entry(1, &"n".repeat(2000))]).is_err());
+
+    let many: Vec<ExportEntry> = (0..10_001).map(|_| entry(0, "a")).collect();
+
+    assert!(checked(&many).is_err());
+}
+
+#[test]
+fn a_file_is_in_the_cloud_until_every_part_is_here() {
+    assert_eq!(
+        state_of(&[true, false], Some(&[true, true])),
+        FileState::Cloud
+    );
+    assert_eq!(
+        state_of(&[true, true], Some(&[true, false])),
+        FileState::Waiting
+    );
+    assert_eq!(
+        state_of(&[true, true], Some(&[true, true])),
+        FileState::Synced
+    );
+    assert_eq!(state_of(&[true], None), FileState::Local);
+    assert_eq!(state_of(&[], Some(&[])), FileState::Synced);
+}
+
+#[test]
+fn quick_look_shows_documents_but_never_markup_or_scripts() {
+    for name in [
+        "Bericht.DOCX",
+        "Zahlen.numbers",
+        "Foto.heic",
+        "Archiv.zip",
+        "Film.mov",
+    ] {
+        assert!(quick_lookable(name), "{name}");
+    }
+
+    for name in [
+        "seite.html",
+        "logo.svg",
+        "run.sh",
+        "App.app",
+        "kein-punkt",
+        "x.webarchive",
+    ] {
+        assert!(!quick_lookable(name), "{name}");
+    }
+
+    assert!(!quick_lookable(&format!("{}.docx", "a".repeat(2000))));
+}
+
+#[test]
+fn the_drive_turns_off_here_only_when_everything_is_on_the_server() {
+    assert!(may_switch_off(true, 0, false).is_ok());
+    assert!(may_switch_off(false, 0, false).is_err());
+    assert!(may_switch_off(true, 1, false).is_err());
+    assert!(may_switch_off(true, 0, true).is_err());
 }

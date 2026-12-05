@@ -582,3 +582,78 @@
 .drivestorage .settinghint {
   margin: 4px 0 0;
 }
+.driverecentrow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 170px 40px;
+}
+.driverecentrow button.drivename {
+  height: 100%;
+  padding: 0;
+  text-align: left;
+}
+.driveview .driverecentrow:hover {
+  background: transparent;
+}
+.drivestate {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  margin-left: 2px;
+  color: var(--light);
+}
+.drivename .drivestate svg.lucide,
+.drivetilename .drivestate svg.lucide {
+  width: 13px;
+  height: 13px;
+  color: inherit;
+}
+.drivestate[data-state="uploading"],
+.drivestate[data-state="downloading"] {
+  color: var(--accent);
+}
+.drivetilename .drivestate {
+  vertical-align: -2px;
+  margin-left: 4px;
+}
+.driveentries {
+  display: flex;
+  flex-direction: column;
+}
+.drivegrid {
+  position: relative;
+  user-select: none;
+}
+.drivespacer {
+  grid-column: 1 / -1;
+  flex: none;
+}
+.drivemarquee {
+  position: absolute;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+.drivegridbox {
+  min-height: 50vh;
+}
+.drivebadge[data-problem] {
+  background: var(--red);
+}
+.drivetransfers .driveproblem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+}
+.drivetransferproblem {
+  display: grid;
+  gap: 6px;
+}
+.drivetransferproblem button {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+}

@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { IMAGE, PLAYABLE } from "../files/attachments";
 import type { DriveItem } from "./drive";
 
@@ -22,4 +23,16 @@ export function previewKind(item: DriveItem): PreviewKind | null {
     return "text";
 
   return null;
+}
+
+const QUICK_LOOK =
+  /\.(docx?|heic|heif|key|mov|numbers|odp|ods|odt|pages|pptx?|psd|rtf|tiff?|xlsx?|zip)$/i;
+
+export function quickLookable(item: DriveItem) {
+  return (
+    item.kind === "file" &&
+    isTauri() &&
+    !previewKind(item) &&
+    QUICK_LOOK.test(item.name)
+  );
 }

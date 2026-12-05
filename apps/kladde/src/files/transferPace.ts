@@ -8,12 +8,15 @@ export interface FileTransfer {
   total: number;
 }
 
+export type TransferProblem = "full" | "files";
+
 export interface Overview {
   files: FileTransfer[];
   more: number;
   done: number;
   total: number;
   paused: boolean;
+  problem: TransferProblem | null;
 }
 
 export interface Pace {
@@ -30,6 +33,7 @@ export const NO_TRANSFERS: Overview = {
   done: 0,
   total: 0,
   paused: false,
+  problem: null,
 };
 
 const MAX_FILES = 200;
@@ -75,6 +79,8 @@ export function checkedOverview(value: unknown): Overview {
     done: count(raw.done) ?? 0,
     total: count(raw.total) ?? 0,
     paused: raw.paused === true,
+    problem:
+      raw.problem === "full" || raw.problem === "files" ? raw.problem : null,
   };
 }
 
