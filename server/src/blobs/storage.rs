@@ -26,6 +26,8 @@ pub trait BlobStorage {
 
     async fn exists(&self, account: Uuid, id: Uuid) -> io::Result<bool>;
 
+    async fn size(&self, account: Uuid, id: Uuid) -> io::Result<Option<u64>>;
+
     async fn stored(&self, account: Uuid) -> io::Result<HashSet<Uuid>>;
 
     async fn erase_file(&self, account: Uuid, id: Uuid) -> io::Result<()>;
@@ -88,6 +90,14 @@ impl BlobStorage for Volume {
 
     async fn exists(&self, account: Uuid, id: Uuid) -> io::Result<bool> {
         fs::try_exists(self.0.join(account.to_string()).join(id.to_string())).await
+    }
+
+    async fn size(&self, account: Uuid, id: Uuid) -> io::Result<Option<u64>> {
+        match fs::metadata(self.0.join(account.to_string()).join(id.to_string())).await {
+            Ok(metadata) => Ok(Some(metadata.len())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     async fn stored(&self, account: Uuid) -> io::Result<HashSet<Uuid>> {

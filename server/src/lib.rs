@@ -5,6 +5,10 @@ mod compat;
 mod space_documents;
 mod sync_socket;
 mod throttle;
+mod usage;
+
+#[cfg(test)]
+mod test_relay;
 
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
@@ -31,6 +35,7 @@ use sqlx_core::{
 use sqlx_postgres::{PgPool, PgPoolOptions};
 use std::{
     collections::HashMap,
+    ops::RangeInclusive,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
@@ -98,6 +103,7 @@ struct Shared {
         Mutex<HashMap<Uuid, tokio::sync::broadcast::Sender<sync_socket::change_feed::Change>>>,
     history: tokio::sync::Semaphore,
     quota: i64,
+    max_blobs: i64,
     registration: bool,
 }
 
@@ -120,12 +126,34 @@ const UNLIMITED_QUOTA: i64 = i64::MAX;
 const ROW_CHARGE: i64 = 256;
 const BLOB_CHARGE_FLOOR: i64 = 4096;
 const MIN_QUOTA: i64 = 1024 * 1024;
+const DEFAULT_BLOB_LIMIT: i64 = 524_288;
+const MIN_BLOB_LIMIT: i64 = 1024;
+const MAX_BLOB_LIMIT: i64 = 16_777_216;
+
+type Parse = fn(&str) -> std::result::Result<i64, &'static str>;
+
+fn configured(name: &str, unset: i64, parse: Parse) -> std::result::Result<i64, &'static str> {
+    match std::env::var(name) {
+        Ok(value) => parse(&value),
+        Err(std::env::VarError::NotPresent) => Ok(unset),
+        Err(std::env::VarError::NotUnicode(value)) => parse(&value.to_string_lossy()),
+    }
+}
 
 fn account_quota() -> std::result::Result<i64, &'static str> {
-    match std::env::var("ACCOUNT_QUOTA_BYTES") {
-        Ok(value) => parsed_quota(&value),
-        Err(_) => Ok(UNLIMITED_QUOTA),
-    }
+    configured("ACCOUNT_QUOTA_BYTES", UNLIMITED_QUOTA, parsed_quota)
+}
+
+fn account_blob_limit() -> std::result::Result<i64, &'static str> {
+    configured("ACCOUNT_MAX_BLOBS", DEFAULT_BLOB_LIMIT, parsed_blob_limit)
+}
+
+fn whole_number_in(value: &str, allowed: RangeInclusive<i64>) -> Option<i64> {
+    value
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|number| allowed.contains(number))
 }
 
 fn switch(name: &str, problem: &'static str) -> std::result::Result<bool, &'static str> {
@@ -174,10 +202,13 @@ async fn request_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uui
 }
 
 fn parsed_quota(value: &str) -> std::result::Result<i64, &'static str> {
-    match value.trim().parse::<i64>() {
-        Ok(quota) if quota >= MIN_QUOTA => Ok(quota),
-        _ => Err("ACCOUNT_QUOTA_BYTES must be a whole number of at least 1048576"),
-    }
+    whole_number_in(value, MIN_QUOTA..=i64::MAX)
+        .ok_or("ACCOUNT_QUOTA_BYTES must be a whole number of at least 1048576")
+}
+
+fn parsed_blob_limit(value: &str) -> std::result::Result<i64, &'static str> {
+    whole_number_in(value, MIN_BLOB_LIMIT..=MAX_BLOB_LIMIT)
+        .ok_or("ACCOUNT_MAX_BLOBS must be a whole number from 1024 to 16777216")
 }
 
 async fn session_owner(relay: &Shared, hash: &[u8]) -> Result<(Uuid, Uuid)> {
@@ -213,6 +244,16 @@ async fn require_member(relay: &Shared, account: Uuid, space: Uuid) -> Result<()
     }
 
     Ok(())
+}
+
+async fn space_owner(relay: &Shared, space: Uuid) -> Result<Uuid> {
+    let row = query("SELECT owner FROM workspaces WHERE id=$1")
+        .bind(space)
+        .fetch_optional(&relay.pool)
+        .await?
+        .ok_or_else(denied)?;
+
+    Ok(row.get(0))
 }
 
 pub type Startup<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -264,6 +305,7 @@ async fn open_blob_volume(pool: &PgPool) -> Startup<Volume> {
 
 async fn shared_state() -> Startup<App> {
     let quota = account_quota()?;
+    let max_blobs = account_blob_limit()?;
     let forwarded = trusts_forwarded_for()?;
     let registration = opens_registration()?;
     let pool = open_database().await?;
@@ -289,6 +331,7 @@ async fn shared_state() -> Startup<App> {
         watchers: Mutex::default(),
         history: tokio::sync::Semaphore::new(sync_socket::HISTORY_BUDGET_KIB),
         quota,
+        max_blobs,
         registration,
     }))
 }
@@ -325,6 +368,7 @@ fn account_routes() -> Router<App> {
         )
         .route("/v1/devices", get(auth::account::devices))
         .route("/v1/devices/formats", get(compat::device_formats))
+        .route("/v1/usage", get(usage::usage))
         .route("/v1/account", delete(auth::account::erase))
 }
 
@@ -350,6 +394,7 @@ fn sync_routes() -> Router<App> {
         .route(
             "/v1/spaces/{space}/blobs/{id}",
             get(blobs::get_blob)
+                .head(blobs::head_blob)
                 .put(blobs::put_blob)
                 .delete(blobs::erase_blob),
         )
@@ -388,7 +433,10 @@ pub async fn run() -> Startup<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_QUOTA, parsed_quota};
+    use super::{MAX_BLOB_LIMIT, MIN_BLOB_LIMIT, MIN_QUOTA, parsed_blob_limit, parsed_quota};
+    use crate::test_relay::{TEST_BLOB_LIMIT, TEST_QUOTA, apply_schema, start};
+    use sqlx_core::{query::query, raw_sql::raw_sql};
+    use uuid::Uuid;
 
     #[test]
     fn configured_quota_needs_a_whole_number_above_the_minimum() {
@@ -397,5 +445,52 @@ mod tests {
         assert!(parsed_quota("1048575").is_err());
         assert!(parsed_quota("unlimited").is_err());
         assert!(parsed_quota("").is_err());
+    }
+
+    #[test]
+    fn a_configured_blob_limit_stays_within_its_bounds() {
+        assert_eq!(parsed_blob_limit("524288"), Ok(524_288));
+        assert_eq!(parsed_blob_limit(" 1024\n"), Ok(MIN_BLOB_LIMIT));
+        assert_eq!(parsed_blob_limit("16777216"), Ok(MAX_BLOB_LIMIT));
+        assert!(parsed_blob_limit("1023").is_err());
+        assert!(parsed_blob_limit("16777217").is_err());
+        assert!(parsed_blob_limit("-1").is_err());
+        assert!(parsed_blob_limit("lots").is_err());
+        assert!(parsed_blob_limit("").is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn the_blob_counter_is_backfilled_once_from_the_stored_blobs() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let (first, second) = (relay.own_space(&owner).await, relay.own_space(&owner).await);
+        let other = relay.member().await;
+        let foreign = relay.own_space(&other).await;
+
+        for space in [first, second, second, foreign] {
+            query("INSERT INTO blobs(id,space,size) VALUES($1,$2,4096)")
+                .bind(Uuid::new_v4())
+                .bind(space)
+                .execute(&relay.app.pool)
+                .await
+                .unwrap();
+        }
+
+        raw_sql("ALTER TABLE accounts DROP COLUMN blobs")
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+        apply_schema(&relay.app.pool).await;
+        assert_eq!(relay.counters(owner.account).await.1, 3);
+        assert_eq!(relay.counters(other.account).await.1, 1);
+        query("UPDATE accounts SET blobs=0 WHERE id=$1")
+            .bind(owner.account)
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+        apply_schema(&relay.app.pool).await;
+        assert_eq!(relay.counters(owner.account).await.1, 0);
+        relay.finish().await;
     }
 }

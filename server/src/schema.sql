@@ -38,3 +38,10 @@ ALTER TABLE snapshots ADD PRIMARY KEY(space,doc,id),ADD FOREIGN KEY(space,doc) R
 ALTER TABLE blobs DROP CONSTRAINT blobs_pkey,ADD PRIMARY KEY(space,id);
 END IF;
 END $$;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS format SMALLINT NOT NULL DEFAULT 1 CHECK(format>=1);
+DO $$ BEGIN
+IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='accounts' AND column_name='blobs') THEN
+ALTER TABLE accounts ADD COLUMN blobs BIGINT NOT NULL DEFAULT 0 CHECK(blobs>=0);
+UPDATE accounts a SET blobs=(SELECT COUNT(*) FROM blobs b JOIN workspaces w ON w.id=b.space WHERE w.owner=a.id);
+END IF;
+END $$;

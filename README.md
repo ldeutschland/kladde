@@ -281,6 +281,7 @@ Variables of the `relay` service (set in `docker-compose.yml`, defaults come fro
 | `OPAQUE_SETUP_FILE` | `/data/opaque.setup` | OPAQUE server key |
 | `TRUST_FORWARDED_FOR` | `0` (`1` in Compose) | Use the last `X-Forwarded-For` entry as client IP for rate limiting. Only set to `1` behind a proxy that overwrites this header, like the included Caddy config |
 | `ACCOUNT_QUOTA_BYTES` | unlimited | Storage limit per account, at least `1048576` |
+| `ACCOUNT_MAX_BLOBS` | `524288` | Most encrypted file parts one account may store, from `1024` to `16777216` |
 | `OPEN_REGISTRATION` | `0` (from `.env` in Compose) | `1` allows creating new accounts. Logins, recovery and sync work either way |
 
 To set a quota of 5 GiB, add it to the `environment` of the `relay` service:

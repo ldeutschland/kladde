@@ -10,12 +10,12 @@ use crate::{
 };
 
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
 };
 
-use kladde_protocol::{account::*, decode};
+use kladde_protocol::{account::*, compat::Peer, decode};
 use sqlx_core::{query::query, row::Row};
 use sqlx_postgres::PgConnection;
 use uuid::Uuid;
@@ -168,10 +168,65 @@ pub async fn remove_space(
 
 pub async fn list_spaces(
     State(relay): State<App>,
+    Extension(peer): Extension<Peer>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<(Uuid, Option<Vec<u8>>)>>> {
     let (account, _) = request_owner(&relay, &headers).await?;
-    let rows=query("SELECT w.id,k.key_blob FROM workspaces w LEFT JOIN workspace_keys k ON k.space=w.id WHERE w.owner=$1 ORDER BY w.id").bind(account).fetch_all(&relay.pool).await?;
+    let rows = query("SELECT w.id,k.key_blob FROM workspaces w LEFT JOIN workspace_keys k ON k.space=w.id WHERE w.owner=$1 AND w.format<=$2 ORDER BY w.id")
+        .bind(account)
+        .bind(i16::from(peer.format))
+        .fetch_all(&relay.pool)
+        .await?;
 
     Ok(Json(rows.iter().map(|r| (r.get(0), r.get(1))).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_relay::{Member, Relay, TEST_BLOB_LIMIT, TEST_QUOTA, start};
+    use kladde_protocol::compat::FORMAT_HEADER;
+
+    async fn listed(relay: &Relay, headers: &[(&str, String)]) -> Vec<Uuid> {
+        let reply = relay.call("GET", "/v1/workspaces", headers, &[]).await;
+
+        assert_eq!(reply.status, 200);
+        reply
+            .json::<Vec<(Uuid, Option<Vec<u8>>)>>()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn with_format(member: &Member, format: &str) -> Vec<(&'static str, String)> {
+        vec![member.authorization(), (FORMAT_HEADER, format.to_owned())]
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn the_space_list_leaves_out_spaces_a_device_cannot_read() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let (notebook, drive) = (relay.own_space(&owner).await, relay.own_space(&owner).await);
+
+        query("UPDATE workspaces SET format=2 WHERE id=$1")
+            .bind(drive)
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+        let mut both = vec![notebook, drive];
+
+        both.sort();
+        assert_eq!(listed(&relay, &owner.headers()).await, both);
+        assert_eq!(listed(&relay, &with_format(&owner, "2")).await, both);
+        assert_eq!(
+            listed(&relay, &with_format(&owner, "1")).await,
+            vec![notebook]
+        );
+        assert_eq!(
+            listed(&relay, &[owner.authorization()]).await,
+            vec![notebook]
+        );
+        relay.finish().await;
+    }
 }
