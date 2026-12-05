@@ -1,4 +1,5 @@
 use kladde_files::office::{OfficeText, office_text};
+use kladde_store::drive_text::is_label;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
@@ -7,6 +8,9 @@ pub const THUMBNAIL_EDGE: usize = 256;
 pub(super) const TEXT_LIMIT: usize = 1_048_576;
 const MAX_FOUND_BOXES: usize = 64;
 const MAX_FILE_BOXES: usize = 1000;
+const MIN_LABEL_CONFIDENCE: f32 = 0.35;
+const MAX_IMAGE_LABELS: usize = 12;
+const LABEL_BUFFER_BYTES: usize = 4096;
 
 unsafe extern "C" {
     fn kladde_file_preview(
@@ -52,6 +56,15 @@ unsafe extern "C" {
     ) -> i32;
 
     fn kladde_restrict_image_types();
+
+    fn kladde_image_labels(
+        bytes: *const u8,
+        length: usize,
+        minimum: f32,
+        limit: usize,
+        buffer: *mut u8,
+        capacity: usize,
+    ) -> usize;
 }
 
 pub fn restrict_image_types() {
@@ -93,6 +106,37 @@ pub fn preview(bytes: &[u8], index: usize, edge: usize) -> Option<(usize, String
     }
 
     Some((pages, jpeg))
+}
+
+pub fn image_labels(bytes: &[u8]) -> Vec<String> {
+    let mut buffer = [0u8; LABEL_BUFFER_BYTES];
+    let written = unsafe {
+        kladde_image_labels(
+            bytes.as_ptr(),
+            bytes.len(),
+            MIN_LABEL_CONFIDENCE,
+            MAX_IMAGE_LABELS,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+        )
+    };
+
+    let Some(text) = buffer
+        .get(..written)
+        .and_then(|found| std::str::from_utf8(found).ok())
+    else {
+        return Vec::new();
+    };
+
+    let mut labels: Vec<String> = Vec::new();
+
+    for label in text.lines().filter(|label| is_label(label)) {
+        if labels.len() < MAX_IMAGE_LABELS && !labels.iter().any(|kept| kept == label) {
+            labels.push(label.to_string());
+        }
+    }
+
+    labels
 }
 
 pub type FoundBox = [f32; 4];
@@ -194,7 +238,7 @@ pub struct Extraction {
 }
 
 impl Extraction {
-    pub(super) fn new(status: &'static str, text: String) -> Self {
+    pub(crate) fn new(status: &'static str, text: String) -> Self {
         Self {
             status,
             text: Zeroizing::new(text.replace(['\0', '\u{1e}', '\u{1f}'], " ")),

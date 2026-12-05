@@ -401,6 +401,10 @@
   margin-left: 24px;
   padding: 4px 8px;
 }
+.results .drive-result {
+  min-height: 56px;
+  padding: 4px 8px;
+}
 .filethumb {
   flex: none;
   display: grid;

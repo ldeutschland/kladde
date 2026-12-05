@@ -4,7 +4,11 @@ mod backup;
 mod database_rows;
 mod deletions;
 mod drive_adoption;
+mod drive_derived;
 mod drive_files;
+mod drive_index;
+mod drive_search;
+pub mod drive_text;
 mod history;
 mod listing;
 mod local_parts;
@@ -33,6 +37,9 @@ pub use drive_files::{
     Revision, file_state, heads_of,
 };
 
+pub use drive_derived::{Derived, DerivedBlob, DerivedBlobs, DrivePlan, Role};
+pub use drive_index::{MAX_LABEL_TEXT_BYTES, Recognized, family_code};
+pub use drive_search::{DriveFilter, DriveHit};
 pub use history::Version;
 pub use local_parts::{PART_KEY_BYTES, PartKey};
 pub use merge::{Incoming, wire_form};

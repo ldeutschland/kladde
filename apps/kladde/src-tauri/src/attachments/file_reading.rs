@@ -1,16 +1,17 @@
 use super::{
-    encrypted_files::{Local, decrypt_local, is_stored, read_local},
+    encrypted_files::{Local, content_hash, decrypt_local, is_stored, read_local},
     ipc_file_data::file_response,
-    relay_blobs::{download_blob, keep_fetched},
+    relay_blobs::{SmallFetch, download_blob, fetch_small_blob, keep_fetched},
 };
 
 use crate::{notebook::vault::Vault, sync::stored_account::for_space};
-use kladde_store::Listing;
+use kladde_store::{DerivedBlob, Listing};
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const JOINED_LIMIT: usize = 256 * 1024 * 1024;
+const SEALED_OVERHEAD: usize = 64 * 1024;
 
 #[tauri::command]
 pub async fn read_file(
@@ -29,6 +30,12 @@ pub async fn read_file(
 pub enum FileReadError {
     Invalid,
     Unavailable(String),
+}
+
+pub enum DerivedError {
+    Missing,
+    Unavailable,
+    Invalid,
 }
 
 impl FileReadError {
@@ -188,4 +195,78 @@ pub async fn keep_offline(
     }
 
     Ok(())
+}
+
+pub fn local_revision_bytes(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    parts: &[Uuid],
+) -> Result<Option<Zeroizing<Vec<u8>>>, FileReadError> {
+    let mut whole = Zeroizing::new(Vec::new());
+
+    for part in parts {
+        let Some(local) = read_local(app, vault, space, *part)? else {
+            return Ok(None);
+        };
+
+        let bytes = decrypt_local(&local, doc, *part)?;
+
+        if bytes.len() > JOINED_LIMIT - whole.len() {
+            return Err(FileReadError::Invalid);
+        }
+
+        whole.extend_from_slice(&bytes);
+    }
+
+    Ok(Some(whole))
+}
+
+async fn fetch_derived(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    id: Uuid,
+    limit: usize,
+) -> Result<Local, DerivedError> {
+    let access = for_space(vault, app, space).map_err(|_| DerivedError::Unavailable)?;
+
+    if access.space != space {
+        return Err(DerivedError::Invalid);
+    }
+
+    let http = kladde_sync::http().map_err(|_| DerivedError::Unavailable)?;
+
+    fetch_small_blob(&http, &access, id, doc, limit + SEALED_OVERHEAD)
+        .await
+        .map_err(|problem| match problem {
+            SmallFetch::Missing => DerivedError::Missing,
+            SmallFetch::Failed => DerivedError::Unavailable,
+            SmallFetch::Invalid => DerivedError::Invalid,
+        })
+}
+
+pub async fn derived_bytes(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    blob: DerivedBlob,
+    limit: usize,
+) -> Result<Zeroizing<Vec<u8>>, DerivedError> {
+    let stored = read_local(app, vault, space, blob.id).map_err(|_| DerivedError::Unavailable)?;
+    let local = match stored {
+        Some(local) => local,
+        None => fetch_derived(app, vault, space, doc, blob.id, limit).await?,
+    };
+
+    let plain = decrypt_local(&local, doc, blob.id).map_err(|_| DerivedError::Invalid)?;
+
+    if plain.len() > limit || content_hash(&plain) != blob.hash {
+        return Err(DerivedError::Invalid);
+    }
+
+    Ok(plain)
 }

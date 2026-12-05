@@ -1,5 +1,7 @@
 use crate::{
-    Error, Store, listing, parts, roots,
+    Error, Store,
+    drive_derived::listed_derived,
+    listing, parts, roots,
     shared_versions::{self, LISTED_MAP},
     uuid_col,
 };
@@ -120,13 +122,23 @@ impl Store {
     ) -> Result<(), Error> {
         let files = parts::file_blobs(data).unwrap_or_default();
         let versions = parts::listed_ids(data, LISTED_MAP).unwrap_or_default();
+        let derived: Vec<Uuid> = listed_derived(data)
+            .unwrap_or_default()
+            .iter()
+            .map(|entry| entry.blob.id)
+            .collect();
         let (space, owner, doc) = (space.to_string(), owner.to_string(), doc.to_string());
 
         for (file, _) in &files {
             tx.execute(ERASE_TEXT, params![doc, file.to_string(), space, owner])?;
         }
 
-        for blob in files.iter().flat_map(|(_, blobs)| blobs).chain(&versions) {
+        for blob in files
+            .iter()
+            .flat_map(|(_, blobs)| blobs)
+            .chain(&versions)
+            .chain(&derived)
+        {
             Self::erase_blob(tx, &space, &owner, &doc, &blob.to_string())?;
         }
 

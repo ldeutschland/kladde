@@ -269,13 +269,17 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<(), String> {
         None
     };
 
-    let waiting = waiting_uploads(app, &vault, &access, remote.as_ref())?;
+    let derived = vault.access(app, |store| store.derived_parts(space))?;
+    let waiting = derived_last(
+        waiting_uploads(app, &vault, &access, remote.as_ref())?,
+        &derived,
+    );
 
     if due {
         job.uploads.note_verified(space);
     }
 
-    plan_uploads(app, &access, &waiting)?;
+    plan_uploads(app, &access, &waiting, &derived)?;
     let outcome = upload_parts(job, &vault, &access, &client, waiting).await;
 
     if outcome.as_ref().is_err_and(|problem| ends_job(problem)) {
@@ -316,14 +320,26 @@ async fn upload_parts(
     outcome
 }
 
+pub(super) fn derived_last(
+    waiting: Vec<(Uuid, Option<Uuid>)>,
+    derived: &BTreeSet<Uuid>,
+) -> Vec<(Uuid, Option<Uuid>)> {
+    let (later, first): (Vec<_>, Vec<_>) = waiting
+        .into_iter()
+        .partition(|(part, _)| derived.contains(part));
+
+    first.into_iter().chain(later).collect()
+}
+
 fn plan_uploads(
     app: &AppHandle,
     access: &Access,
     waiting: &[(Uuid, Option<Uuid>)],
+    derived: &BTreeSet<Uuid>,
 ) -> Result<(), String> {
     let dir = part_files::folder(app)?;
 
-    for (part, doc) in waiting {
+    for (part, doc) in waiting.iter().filter(|(part, _)| !derived.contains(part)) {
         if let (Some(doc), Some(size)) = (doc, part_files::size(&dir, *part)) {
             transfers::expect(Direction::Up, access.space, *doc, *part, size);
         }

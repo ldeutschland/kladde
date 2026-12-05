@@ -628,3 +628,127 @@ test("turns the Drive off on this device only once it syncs", async ({
     page.getByText("Dateien hierher ziehen oder hochladen"),
   ).toBeVisible();
 });
+
+async function recognize(page: Page, texts: Record<string, unknown>) {
+  await page.evaluate((known) => {
+    const notes = JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}");
+    const byTitle = Object.fromEntries(
+      Object.values(notes as Record<string, { id: string; title: string }>).map(
+        (note) => [note.title, note.id],
+      ),
+    );
+    const stored = Object.fromEntries(
+      Object.entries(known).map(([title, text]) => [byTitle[title], text]),
+    );
+
+    localStorage.setItem("kladde-test-drive-texts", JSON.stringify(stored));
+  }, texts);
+}
+
+test("finds files by name, recognized text and labels and narrows them with chips", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const found = page
+    .getByRole("list", { name: "Suchergebnisse" })
+    .getByRole("listitem");
+  const search = page.getByRole("searchbox", { name: "In Drive suchen" });
+  const inspector = page.getByRole("complementary", { name: "Informationen" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Urlaub");
+  await page.keyboard.press("Enter");
+  await rows.filter({ hasText: "Urlaub" }).dblclick();
+  await filePicker(page).setInputFiles([
+    { name: "IMG_0042.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(900) },
+  ]);
+  await page.keyboard.press("Meta+ArrowUp");
+  await filePicker(page).setInputFiles([
+    {
+      name: "Scan 12.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(2000),
+    },
+    { name: "Notiz.txt", mimeType: "text/plain", buffer: Buffer.from("Hallo") },
+  ]);
+  await expect(rows).toHaveText([/Urlaub/, /Notiz\.txt/, /Scan 12\.pdf/]);
+  await recognize(page, {
+    "Scan 12.pdf": {
+      status: "ready",
+      text: "Rechnung der Stadtwerke über 128,40 Euro",
+    },
+    "IMG_0042.jpg": { status: "unsupported", labels: ["Strand", "Meer"] },
+  });
+
+  await rows.filter({ hasText: "Notiz.txt" }).click();
+  await page.keyboard.press("Meta+F");
+  await expect(search).toBeFocused();
+  await search.fill("stadtwerke");
+  await expect(found).toHaveCount(1);
+  await expect(found.first()).toContainText("Scan 12.pdf");
+  await expect(found.first().locator("mark")).toHaveText("Stadtwerke");
+  await search.fill("strand");
+  await expect(found).toHaveCount(1);
+  await expect(found.first()).toContainText("IMG_0042.jpg");
+  await expect(found.first()).toContainText("Erkannt: Strand");
+  await expect(found.first()).toContainText("Drive / Urlaub");
+  await search.press("Escape");
+  await expect(rows).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("button", { name: "Bilder", exact: true }).click();
+  await expect(found).toHaveText([/IMG_0042\.jpg/]);
+  await page.getByRole("button", { name: "PDFs", exact: true }).click();
+  await expect(found).toHaveCount(2);
+  await search.fill("nirgends");
+  await expect(page.getByText("Keine Treffer")).toBeVisible();
+  await page.getByRole("button", { name: "Filter zurücksetzen" }).click();
+  await expect(search).toHaveValue("");
+  await expect(rows).toHaveCount(3);
+
+  await rows.filter({ hasText: "Urlaub" }).dblclick();
+  await rows.filter({ hasText: "IMG_0042.jpg" }).click();
+  await page.keyboard.press("Meta+I");
+  await expect(inspector).toContainText("Kein Text");
+  await expect(inspector).toContainText("Strand, Meer");
+});
+
+test("shows Drive files as their own group in the search palette", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const palette = page.getByRole("dialog", { name: "Suche" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Verträge");
+  await page.keyboard.press("Enter");
+  await rows.filter({ hasText: "Verträge" }).dblclick();
+  await filePicker(page).setInputFiles([
+    {
+      name: "Miete.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Kaution drei Monatsmieten"),
+    },
+  ]);
+  await expect(rows).toHaveText([/Miete\.txt/]);
+  await recognize(page, {
+    "Miete.txt": { status: "ready", text: "Kaution drei Monatsmieten" },
+  });
+  await page.keyboard.press("Meta+ArrowUp");
+
+  await page.keyboard.press("Meta+K");
+  await palette.getByRole("textbox", { name: "Suche" }).fill("kaution");
+  await expect(palette.getByRole("heading", { name: "Drive" })).toBeVisible();
+  const hit = palette.getByRole("button", { name: /Miete\.txt/ });
+
+  await expect(hit).toContainText("Drive / Verträge");
+  await expect(hit.locator("mark")).toHaveText("Kaution");
+  await hit.click();
+  await expect(palette).toBeHidden();
+  await expect(page.locator(".drivecrumbs")).toContainText("Verträge");
+  await expect(page.locator(".drivetext")).toHaveText(
+    "Kaution drei Monatsmieten",
+  );
+});

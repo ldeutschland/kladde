@@ -28,6 +28,7 @@ import {
   type ViewSettings,
 } from "./driveLayout";
 import { useDropTarget, type Dropping } from "./DriveList";
+import { DriveSearchField, type DriveSearchState } from "./DriveSearch";
 import { DRIVE_RECENT, DRIVE_ROOT, DRIVE_TRASH, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
@@ -45,6 +46,7 @@ export interface ToolbarProps {
   changeView: (next: Partial<ViewSettings>) => void;
   inspecting: boolean;
   inspect: () => void;
+  search: DriveSearchState;
   ask: Ask;
   guard: Guard;
   t: T;
@@ -325,6 +327,7 @@ export function DriveToolbar(props: ToolbarProps) {
   return (
     <div className="drivebar">
       <DriveCrumbs {...props} />
+      <DriveSearchField search={props.search} t={props.t} />
       <DriveTools {...props} />
     </div>
   );

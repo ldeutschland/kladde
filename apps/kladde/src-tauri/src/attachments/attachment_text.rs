@@ -1,4 +1,5 @@
 use crate::notebook::vault::Vault;
+use kladde_files::image_labels::shown_labels;
 use kladde_store::{Attachment, Passage};
 use std::time::Duration;
 use tauri::{AppHandle, State};
@@ -12,7 +13,13 @@ pub fn list_attachments(
     doc: Uuid,
     offset: u32,
 ) -> Result<Vec<Attachment>, String> {
-    vault.access(&app, |store| store.attachments(space, doc, offset))
+    let mut listed = vault.access(&app, |store| store.attachments(space, doc, offset))?;
+
+    for attachment in &mut listed {
+        attachment.labels = shown_labels(&attachment.labels);
+    }
+
+    Ok(listed)
 }
 
 #[tauri::command]

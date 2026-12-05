@@ -42,9 +42,9 @@ fn store_flag(app: &AppHandle, vault: &Vault, key: &str, on: bool) -> Result<(),
 }
 
 fn known_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String> {
-    let spaces = vault.access(app, |store| store.spaces())?;
+    let spaces = vault.access(app, |store| store.roots())?;
 
-    if spaces.iter().any(|(id, _)| *id == space) {
+    if spaces.iter().any(|(id, _, _)| *id == space) {
         Ok(())
     } else {
         Err(UNKNOWN_SPACE.into())

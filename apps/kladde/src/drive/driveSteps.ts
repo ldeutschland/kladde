@@ -26,3 +26,27 @@ export function folderOf(step: string) {
 
   return isDriveStep(step) && FILE_ID.test(folder) ? folder : null;
 }
+
+const revealers = new Set<() => void>();
+let revealed: string | null = null;
+
+export function revealInDrive(id: string) {
+  revealed = FILE_ID.test(id) ? id : null;
+  revealers.forEach((reveal) => reveal());
+}
+
+export function watchReveals(take: (id: string) => void) {
+  const reveal = () => {
+    const id = revealed;
+
+    revealed = null;
+    if (id) take(id);
+  };
+
+  reveal();
+  revealers.add(reveal);
+
+  return () => {
+    revealers.delete(reveal);
+  };
+}

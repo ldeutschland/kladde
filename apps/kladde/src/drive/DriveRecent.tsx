@@ -2,7 +2,7 @@ import { useState, type RefObject } from "react";
 import { Clock, FolderOpen, HardDrive } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
-import { driveItem, folderTrail, type DriveItem } from "./drive";
+import { driveItem, drivePlace, type DriveItem } from "./drive";
 import { useFileOpening } from "./driveActions";
 import { formatDate } from "./driveFormat";
 import { iconOf } from "./driveIcons";
@@ -38,14 +38,6 @@ export function recentFiles(drive: Notebook): Recent[] {
     });
 }
 
-function placeOf(drive: Notebook, item: DriveItem, t: T) {
-  const trail = folderTrail(drive, item.parent).flatMap(
-    (page) => driveItem(page)?.name ?? [],
-  );
-
-  return [t("drive"), ...trail].join(" / ");
-}
-
 function RecentRow({
   entry,
   props,
@@ -65,7 +57,9 @@ function RecentRow({
         <Icon />
         <span>{item.name}</span>
       </button>
-      <span className="drivemeta">{placeOf(drive, item, t)}</span>
+      <span className="drivemeta">
+        {drivePlace(drive, item.parent, t("drive"))}
+      </span>
       <span className="drivemeta">{formatDate(entry.changed, lang)}</span>
       <span className="driverowactions">
         <button

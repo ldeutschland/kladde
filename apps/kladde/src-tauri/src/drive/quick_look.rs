@@ -1,7 +1,7 @@
 use super::checked_file;
 use crate::{
     attachments::{
-        file_reading::{self, FileReadError, parts_of},
+        file_reading::{self, FileReadError, is_offline, parts_of},
         text_and_previews::THUMBNAIL_EDGE,
     },
     notebook::vault::Vault,
@@ -183,6 +183,10 @@ pub async fn drive_quick_look_thumbnail(
         return Ok(None);
     }
 
+    if !is_offline(&app, &vault, space, doc, file).map_err(FileReadError::reason)? {
+        return Ok(None);
+    }
+
     let copy = plain_copy(&app, &vault, space, doc, file, &name).await?;
     let thumbnail = tauri::async_runtime::spawn_blocking(move || {
         let made = native::thumbnail(&copy.path, THUMBNAIL_EDGE);
@@ -194,6 +198,51 @@ pub async fn drive_quick_look_thumbnail(
     .map_err(|_| UNAVAILABLE)?;
 
     Ok(thumbnail.map(|jpeg| (1, jpeg)))
+}
+
+fn written_copy(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PlainCopy, String> {
+    use std::io::Write;
+
+    let root = previews_folder(app)?;
+
+    private_folder(&root)?;
+    exclude_from_backup(&root);
+    let folder = root.join(Uuid::new_v4().to_string());
+
+    private_folder(&folder)?;
+    let path = folder.join(clean_name(name));
+    let written = private_file(&path).and_then(|mut out| {
+        out.write_all(bytes)
+            .and_then(|()| out.flush())
+            .map_err(|_| UNAVAILABLE.to_string())
+    });
+
+    if let Err(problem) = written {
+        let _ = std::fs::remove_dir_all(&folder);
+
+        return Err(problem);
+    }
+
+    Ok(PlainCopy { folder, path })
+}
+
+pub(super) fn thumbnail_of_bytes(
+    app: &AppHandle,
+    name: &str,
+    bytes: &[u8],
+    edge: usize,
+) -> Option<Vec<u8>> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    if !native::AVAILABLE || !quick_lookable(name) {
+        return None;
+    }
+
+    let copy = written_copy(app, name, bytes).ok()?;
+    let made = native::thumbnail(&copy.path, edge);
+    let _ = std::fs::remove_dir_all(&copy.folder);
+
+    STANDARD.decode(made?).ok()
 }
 
 #[cfg(target_os = "macos")]

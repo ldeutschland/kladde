@@ -1,9 +1,9 @@
-use crate::{Error, Store, backup, history, listing, search};
+use crate::{Error, Store, backup, drive_index, history, listing, search};
 use rusqlite::Connection;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-pub(crate) const SCHEMA_VERSION: i64 = 8;
+pub(crate) const SCHEMA_VERSION: i64 = 9;
 const FULL_AUTO_VACUUM: i64 = 1;
 const MAX_REBUILT_BYTES: i64 = 256 * 1024 * 1024;
 const USED_BYTES: &str = "SELECT (c.page_count-f.freelist_count)*s.page_size FROM pragma_page_count() c,pragma_freelist_count() f,pragma_page_size() s";
@@ -23,6 +23,20 @@ fn release_free_pages(db: &Connection) -> Result<(), Error> {
     }
 
     let _ = db.execute_batch("VACUUM");
+
+    Ok(())
+}
+
+fn add_part_flag(db: &Connection) -> Result<(), Error> {
+    let present: bool = db.query_row(
+        "SELECT exists(SELECT 1 FROM pragma_table_info('local_parts') WHERE name='derived')",
+        [],
+        |r| r.get(0),
+    )?;
+
+    if !present {
+        db.execute_batch("ALTER TABLE local_parts ADD COLUMN derived INTEGER NOT NULL DEFAULT 0")?;
+    }
 
     Ok(())
 }
@@ -56,6 +70,7 @@ impl Store {
         conn.execute_batch("BEGIN IMMEDIATE")?;
         conn.execute_batch(include_str!("schema.sql"))?;
         history::add_columns(&conn)?;
+        add_part_flag(&conn)?;
 
         if version == 1 {
             search::backfill(&conn)?;
@@ -78,6 +93,10 @@ impl Store {
                 "UPDATE page_files SET status='pending',retry_at=0 WHERE status='unsupported'",
                 [],
             )?;
+        }
+
+        if version < 9 {
+            drive_index::start_backfill(&conn)?;
         }
 
         backup::abandon_all(&conn)?;

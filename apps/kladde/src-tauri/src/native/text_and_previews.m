@@ -11,6 +11,7 @@
 #endif
 
 static const size_t imageEdge = 2400;
+static const size_t labelEdge = 768;
 static const NSUInteger pageLimit = 200;
 static const NSUInteger searchPageLimit = 5000;
 static const NSStringCompareOptions findOptions = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
@@ -218,6 +219,44 @@ int kladde_recognize(const uint8_t *bytes, size_t length, bool pdf, uint8_t *buf
             return rest.length ? 1 : status;
         } @catch (NSException *exception) {
             return -1;
+        }
+    }
+}
+
+static NSString *rankedLabels(CGImageRef image, float minimum, size_t limit) {
+    VNClassifyImageRequest *request = [VNClassifyImageRequest new];
+    VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
+    if (![handler performRequests:@[request] error:nil]) return nil;
+    NSSortDescriptor *byConfidence = [NSSortDescriptor sortDescriptorWithKey:@"confidence" ascending:NO];
+    NSArray<VNClassificationObservation *> *ranked = [request.results sortedArrayUsingDescriptors:@[byConfidence]];
+    NSMutableString *labels = [NSMutableString new];
+    size_t count = 0;
+    for (VNClassificationObservation *observation in ranked) {
+        if (observation.confidence < minimum || count == limit) break;
+        [labels appendFormat:@"%@\n", observation.identifier];
+        count++;
+    }
+    return labels;
+}
+
+size_t kladde_image_labels(const uint8_t *bytes, size_t length, float minimum, size_t limit, uint8_t *buffer,
+                           size_t capacity) {
+    @autoreleasepool {
+        @try {
+            NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
+            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+            if (!source) return 0;
+            CGImageRef image = isPreviewImage(source) ? imageThumbnail(source, 0, labelEdge) : NULL;
+            CFRelease(source);
+            if (!image) return 0;
+            NSString *labels = rankedLabels(image, minimum, limit);
+            CGImageRelease(image);
+            NSUInteger written = 0;
+            [labels getBytes:buffer maxLength:capacity usedLength:&written encoding:NSUTF8StringEncoding
+                     options:0 range:NSMakeRange(0, labels.length) remainingRange:NULL];
+            return written;
+        } @catch (NSException *exception) {
+            return 0;
         }
     }
 }

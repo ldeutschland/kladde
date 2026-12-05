@@ -35,6 +35,7 @@ export interface DriveActions {
   copied: number;
   exportFolder: (item: DriveItem) => void;
   uploadInto: (folder: string) => void;
+  excludeFromAi: (item: DriveItem) => void;
 }
 
 export async function moveAll(
@@ -189,6 +190,11 @@ export function useDriveActions(
     exportFolder: (item) =>
       busyWith(t("driveExporting"), () => exportFolder(drive, item)),
     uploadInto,
+    excludeFromAi: (item) =>
+      guard(async () => {
+        await drive.change(item.id, { aiExcluded: !item.aiExcluded });
+        await drive.flush();
+      }),
     ...clipboard,
   };
 

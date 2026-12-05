@@ -22,6 +22,121 @@ const SYNC_BOOKS = "kladde-test-sync-books";
 const TRANSFERS = "kladde-test-transfers";
 const STORAGE = "kladde-test-storage";
 const DRIVE_OFF = "kladde-test-drive-off";
+const DRIVE_TEXTS = "kladde-test-drive-texts";
+const DRIVE_PAGE = 50;
+const DRIVE_DEPTH = 64;
+const DRIVE_FAMILIES: [string, RegExp][] = [
+  ["image", /\.(jpe?g|png|gif|heic|webp)$/i],
+  ["pdf", /\.pdf$/i],
+  ["document", /\.(docx?|odt|rtf|pages)$/i],
+  ["spreadsheet", /\.(xlsx?|ods|numbers|csv)$/i],
+  ["presentation", /\.(pptx?|odp|key)$/i],
+  ["audio", /\.(m4a|mp3|wav)$/i],
+  ["video", /\.(mp4|mov|m4v)$/i],
+  ["text", /\.(txt|md)$/i],
+  ["archive", /\.zip$/i],
+];
+
+interface DriveText {
+  status: string;
+  text?: string;
+  labels?: string[];
+}
+
+interface DriveFilter {
+  folder?: string | null;
+  families?: string[];
+}
+
+function driveTexts(): Record<string, DriveText> {
+  return JSON.parse(localStorage.getItem(DRIVE_TEXTS) ?? "{}");
+}
+
+function driveFamily(note: Stored) {
+  if (note.kind === "folder") return "folder";
+
+  return (
+    DRIVE_FAMILIES.find(([, name]) => name.test(note.title))?.[0] ?? "other"
+  );
+}
+
+function inDriveScope(
+  data: Record<string, Stored>,
+  note: Stored,
+  folder: string | null,
+) {
+  let step: Stored | undefined = note;
+
+  for (let depth = 0; step && depth < DRIVE_DEPTH; depth++) {
+    if (step.archived) return false;
+    if (folder && step.parent === folder) return true;
+    step = step.parent ? data[step.parent] : undefined;
+  }
+
+  return !folder;
+}
+
+function driveHit(note: Stored, terms: string[], known: DriveText) {
+  const text = known.text ?? "";
+  const label = (known.labels ?? []).find((word) =>
+    terms.some((term) => word.toLowerCase().includes(term)),
+  );
+  const inText = terms.find((term) => text.toLowerCase().includes(term));
+  const at = inText ? text.toLowerCase().indexOf(inText) : -1;
+
+  return {
+    doc: note.id,
+    file: null,
+    name: note.title,
+    snippet: at >= 0 ? text.replace(/\s+/g, " ") : "",
+    offset: Math.max(0, at),
+    page: 0,
+    matched: at >= 0 ? text.slice(at, at + inText!.length) : (label ?? ""),
+    label: at < 0 && !!label,
+  };
+}
+
+function simulatedDriveSearch(
+  data: Record<string, Stored>,
+  args: Record<string, unknown>,
+) {
+  const filter = (args.filter ?? {}) as DriveFilter;
+  const families = filter.families ?? [];
+  const terms = String(args.query).toLowerCase().split(/\s+/).filter(Boolean);
+  const texts = driveTexts();
+  const hits = Object.values(data).flatMap((note) => {
+    const known = texts[note.id] ?? { status: "pending" };
+    const words = [note.title, known.text ?? "", ...(known.labels ?? [])]
+      .join(" ")
+      .toLowerCase();
+    const fits =
+      note.space === args.space &&
+      (note.kind === "file" || note.kind === "folder") &&
+      inDriveScope(data, note, filter.folder ?? null) &&
+      (!families.length || families.includes(driveFamily(note))) &&
+      terms.every((term) => words.includes(term));
+
+    return fits ? [driveHit(note, terms, known)] : [];
+  });
+  const offset = Number(args.offset) || 0;
+
+  return { hits: hits.slice(offset, offset + DRIVE_PAGE), pending: 0 };
+}
+
+function simulatedRecognition(id: string) {
+  const known = driveTexts()[id];
+
+  return known
+    ? [
+        {
+          file: crypto.randomUUID(),
+          name: "",
+          status: known.status,
+          labels: known.labels ?? [],
+        },
+      ]
+    : [];
+}
 
 function driveSpace(data: Record<string, Stored>) {
   return Object.values(data).find((note) => note.kind === "drive")?.id;
@@ -752,7 +867,10 @@ export async function mock<T>(
       result = String(args.name);
       break;
     case "list_attachments":
-      result = [];
+      result = simulatedRecognition(String(args.doc));
+      break;
+    case "drive_search":
+      result = simulatedDriveSearch(data, args);
       break;
     case "rows": {
       const listed = Object.values(data).filter(

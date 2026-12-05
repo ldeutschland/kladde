@@ -15,6 +15,7 @@ import {
   childPages,
   createFolder,
   driveItem,
+  isInTrash,
   type DriveItem,
 } from "./drive";
 import { DriveOff } from "./DriveOff";
@@ -30,10 +31,20 @@ import { DriveList, type Dropping } from "./DriveList";
 import { DrivePreview } from "./DrivePreview";
 import { MoveSheet } from "./MoveSheet";
 import { NOTHING, stillShown, type Selection } from "./driveSelection";
-import { DRIVE_RECENT, DRIVE_TRASH, driveStep } from "./driveSteps";
+import {
+  DRIVE_RECENT,
+  DRIVE_TRASH,
+  driveStep,
+  watchReveals,
+} from "./driveSteps";
 import { DriveRecent } from "./DriveRecent";
 import { useFileStates } from "./fileStates";
 import { DriveToolbar } from "./DriveToolbar";
+import {
+  DriveFilterBar,
+  DriveSearchResults,
+  useDriveSearch,
+} from "./DriveSearch";
 import { DriveTrash } from "./DriveTrash";
 import { useGuard } from "./guard";
 import { useDrive } from "./useDrive";
@@ -178,6 +189,19 @@ function useFocusOnArrival(
   }, [folder, viewRef]);
 }
 
+function useReveals(drive: Notebook, actions: DriveActions) {
+  useEffect(
+    () =>
+      watchReveals((id) => {
+        const page = drive.pages.get(id);
+        const item = page && driveItem(page);
+
+        if (item && !isInTrash(drive, item)) actions.open(item);
+      }),
+    [drive, actions],
+  );
+}
+
 export function DriveArea(props: DriveProps) {
   const { drive, adopted, error } = useDrive();
 
@@ -280,15 +304,18 @@ function DriveView({
     guard,
   );
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
+  const search = useDriveSearch(drive, folder, t("drive"));
   const up = parentStep(drive, folder);
   const goUp = () => up !== null && props.open(up);
   const keys = {
     i: settings.inspect,
+    f: () => search.field.current?.focus(),
     arrowup: goUp,
     ...clipboardKeys(actions, selection.ids, folder),
   };
 
   useFocusOnArrival(folder, viewRef);
+  useReveals(drive, actions);
   const newFolder = () =>
     guard(async () => {
       const name = await ask(t("newFolder"), "");
@@ -316,29 +343,44 @@ function DriveView({
         picked={importing.picked}
         newFolder={newFolder}
         {...settings}
+        search={search}
         ask={ask}
         guard={guard}
         t={t}
         lang={lang}
       />
+      {search.filtering && (
+        <DriveFilterBar search={search} folder={folder} t={t} />
+      )}
       <Notes
         adopted={adopted}
         busy={importing.busy || more.busy}
         problem={problem}
         t={t}
       />
-      <DriveBody
-        drive={drive}
-        folder={folder}
-        items={items}
-        settings={settings}
-        selection={selection}
-        select={select}
-        actions={actions}
-        receive={importing.dropped}
-        t={t}
-        lang={lang}
-      />
+      {search.active ? (
+        <DriveSearchResults
+          search={search}
+          drive={drive}
+          openItem={actions.open}
+          open={props.open}
+          t={t}
+          lang={lang}
+        />
+      ) : (
+        <DriveBody
+          drive={drive}
+          folder={folder}
+          items={items}
+          settings={settings}
+          selection={selection}
+          select={select}
+          actions={actions}
+          receive={importing.dropped}
+          t={t}
+          lang={lang}
+        />
+      )}
       {shown && (
         <DrivePreview
           drive={drive}

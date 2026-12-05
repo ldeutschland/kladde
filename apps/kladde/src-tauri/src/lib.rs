@@ -188,6 +188,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         drive::file_states::drive_file_states,
         drive::quick_look::drive_quick_look,
         drive::quick_look::drive_quick_look_thumbnail,
+        drive::search::drive_search,
         drive::switch::drive_switch,
         attachments::downloads_folder::save_download,
         attachments::downloads_folder::export_file,

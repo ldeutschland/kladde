@@ -17,6 +17,8 @@ import { Panel, listKeys } from "../ui/dialog";
 import { PageIcon } from "./tree";
 import { Highlight } from "../search/Highlight";
 import { FileResult } from "../search/FileResult";
+import { DriveResult } from "../search/DriveResult";
+import type { DriveItem } from "../drive/drive";
 import { hitKey, searchTerms, type SearchHit } from "../search/search";
 import {
   meaningAvailable,
@@ -60,6 +62,7 @@ type OpenFound = (
 
 export interface PaletteActions {
   openFound: OpenFound;
+  openInDrive: (item: DriveItem) => void;
   askAi: (text: string) => void;
   createPage: () => void;
   createDatabase: () => void;
@@ -330,6 +333,7 @@ export function SearchPalette({
   const found = searching
     ? groupHits(book, search.hits, search.similar)
     : recentFound(book, all);
+  const inDrive = searching ? search.drive.hits : [];
 
   return (
     <Panel
@@ -396,7 +400,22 @@ export function SearchPalette({
               openFound={actions.openFound}
             />
           ))}
-          <SearchStatus search={search} empty={found.length === 0} t={t} />
+          {inDrive.length > 0 && <h4>{t("drive")}</h4>}
+          {inDrive.map((item) => (
+            <DriveResult
+              key={item.item.id}
+              space={search.drive.space}
+              found={item}
+              query={query.trim().toLowerCase()}
+              t={t}
+              open={() => actions.openInDrive(item.item)}
+            />
+          ))}
+          <SearchStatus
+            search={search}
+            empty={found.length === 0 && inDrive.length === 0}
+            t={t}
+          />
           <SearchActions query={query} t={t} actions={actions} />
         </div>
         {!mobile && <PaletteHints t={t} />}

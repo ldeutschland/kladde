@@ -20,13 +20,14 @@ const MOVED: &str = "SELECT id FROM notes WHERE space=?1 AND id!=?1 AND kind!=?2
 const STALE_STATE: &str =
     "DELETE FROM private_state WHERE substr(id,1,length(?2))=?2 AND instr(id,':'||?1||':')>0";
 const STALE_KINDS: [&str; 5] = ["head:", "wire:", "relay:", "rescue:", "uploaded:"];
-const MOVE_SPACE: [&str; 7] = [
+const MOVE_SPACE: [&str; 8] = [
     "UPDATE notes SET parent=?2 WHERE space=?1 AND kind='index' AND parent=?1",
     "UPDATE notes SET space=?2 WHERE space=?1 AND id!=?1",
     "UPDATE listing SET space=?2 WHERE space=?1 AND shard!=?1",
     "UPDATE words SET space=?2 WHERE space=?1 AND id!=?1",
     "UPDATE file_owners SET space=?2 WHERE space=?1",
     "UPDATE local_parts SET space=?2 WHERE space=?1",
+    "UPDATE drive_meta SET space=?2 WHERE space=?1",
     "UPDATE deletions SET space=?2,confirmed=1 WHERE space=?1",
 ];
 const CLEAR_SPACE: [&str; 7] = [

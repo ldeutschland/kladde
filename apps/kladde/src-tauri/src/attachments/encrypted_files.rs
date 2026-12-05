@@ -148,7 +148,7 @@ pub fn read_local(
     vault.with(app, |store| local_in(store, &dir, space, id))
 }
 
-pub(super) fn stored_in(store: &Store, dir: &Path, space: Uuid, id: Uuid) -> Result<bool, String> {
+pub(crate) fn stored_in(store: &Store, dir: &Path, space: Uuid, id: Uuid) -> Result<bool, String> {
     if store.has_part(space, id).map_err(text)? && part_files::exists(dir, id) {
         return Ok(true);
     }

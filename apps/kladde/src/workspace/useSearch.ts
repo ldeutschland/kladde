@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DRIVE_TITLE } from "../drive/drive";
+import {
+  NO_FILTERS,
+  fusedFound,
+  meaningFound,
+  searchDrive,
+  type DriveFound,
+} from "../drive/searching";
+import { existingDrive } from "../drive/useDrive";
 import type { Notebook } from "../notebook/notebook";
 import type { Reveal } from "../search/reveal";
 import {
@@ -10,6 +19,7 @@ import {
 } from "../search/search";
 import {
   defaultSearchMode,
+  meaningAvailable,
   searchMode,
   useSemanticStatus,
   type SearchMode,
@@ -18,6 +28,7 @@ import {
 const SEARCH_DELAY_MS = 80;
 const MEANING_DELAY_MS = 250;
 const PENDING_RETRY_MS = 1200;
+const DRIVE_GROUP = 5;
 
 interface Found {
   hits: SearchHit[];
@@ -30,7 +41,14 @@ interface SearchReturn {
   from: string;
 }
 
+interface DriveHits {
+  hits: DriveFound[];
+  space: string;
+  query: string;
+}
+
 const NOTHING_FOUND: Found = { hits: [], pending: 0, query: "" };
+const NO_DRIVE: DriveHits = { hits: [], space: "", query: "" };
 
 export function resultKey(query: string, mode: SearchMode) {
   return mode + "\n" + query.trim();
@@ -111,6 +129,53 @@ function useMeaningHits(book: Notebook, query: string, enabled: boolean) {
   return enabled ? found : { ...NOTHING_FOUND, query: query.trim() };
 }
 
+async function driveFound(wanted: string, meaning: boolean) {
+  const drive = await existingDrive().catch(() => null);
+
+  if (!drive) return { hits: [], space: "" };
+  const words = searchDrive(
+    drive,
+    wanted,
+    NO_FILTERS,
+    null,
+    0,
+    DRIVE_TITLE,
+  ).then(
+    (found) => found.found,
+    () => [],
+  );
+  const similar = meaning
+    ? semanticContent(drive.id, wanted).then((hits) =>
+        meaningFound(drive, hits, DRIVE_TITLE),
+      )
+    : Promise.resolve([]);
+  const fused = fusedFound(await Promise.all([words, similar]));
+
+  return { hits: fused.slice(0, DRIVE_GROUP), space: drive.id };
+}
+
+function useDriveHits(query: string, enabled: boolean, meaning: boolean) {
+  const [found, setFound] = useState(NO_DRIVE);
+  const wanted = query.trim();
+
+  useEffect(() => {
+    if (!enabled || !wanted) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const result = await driveFound(wanted, meaning);
+
+      if (current) setFound({ ...result, query: wanted });
+    }, SEARCH_DELAY_MS);
+
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [enabled, wanted, meaning]);
+
+  return enabled && found.query === wanted ? found : NO_DRIVE;
+}
+
 export function useSearch(book: Notebook, active: boolean) {
   const [query, setQuery] = useState(""),
     [reveal, setReveal] = useState<Reveal | null>(null),
@@ -126,6 +191,11 @@ export function useSearch(book: Notebook, active: boolean) {
   }, [setMode]);
   const words = useWordHits(book, query, active && mode !== "meaning");
   const meaning = useMeaningHits(book, query, active && mode !== "words");
+  const drive = useDriveHits(
+    query,
+    active,
+    mode !== "words" || !meaningAvailable(semantic),
+  );
   const hits = useMemo(
     () => fusedHits([words.hits, meaning.hits]),
     [words.hits, meaning.hits],
@@ -142,6 +212,7 @@ export function useSearch(book: Notebook, active: boolean) {
     setQuery,
     hits,
     similar,
+    drive,
     hitsFor: complete ? resultKey(query, mode) : "",
     mode,
     setMode,

@@ -1,6 +1,7 @@
 use super::{
     encrypted_files::{Local, is_intact},
-    uploads::{ACCESS_CHANGED, Uploads},
+    text_and_previews::image_labels,
+    uploads::{ACCESS_CHANGED, Uploads, derived_last},
 };
 
 use kladde_crypto as c;
@@ -94,4 +95,28 @@ fn an_attachment_of_another_page_is_not_intact_here() {
 
     assert!(!is_intact(&bytes, Uuid::new_v4(), id));
     assert!(!is_intact(&bytes, doc, Uuid::new_v4()));
+}
+
+#[test]
+fn derived_blobs_upload_after_the_file_contents() {
+    let (card, first, second, legacy) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let doc = Some(Uuid::new_v4());
+    let waiting = vec![(card, doc), (first, doc), (legacy, None), (second, doc)];
+    let ordered = derived_last(waiting, &std::collections::BTreeSet::from([card]));
+
+    assert_eq!(
+        ordered,
+        vec![(first, doc), (legacy, None), (second, doc), (card, doc)]
+    );
+}
+
+#[test]
+fn only_images_get_labels() {
+    assert!(image_labels(b"%PDF-1.7 keine Bilddaten").is_empty());
+    assert!(image_labels(&[]).is_empty());
 }

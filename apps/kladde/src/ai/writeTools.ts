@@ -21,6 +21,7 @@ import {
   setAutomation,
 } from "./fieldTools";
 import { upsertRows } from "./upsertRows";
+import { driveWrite, isDriveTarget } from "./driveTools";
 import type { AgentRun, Draft } from "./AgentRun";
 
 const NAME_LENGTH = 200;
@@ -232,6 +233,7 @@ export async function writeTool(
   args: ToolArgs,
   pages: Map<string, Page>,
 ) {
+  if (isDriveTarget(run, args.id)) return driveWrite(run, name, args);
   const outcome: WriteOutcome = {
     target: String(args.id ?? ""),
     rows: [],

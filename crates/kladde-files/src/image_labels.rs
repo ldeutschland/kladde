@@ -1,0 +1,291 @@
+const MAX_LABELS: usize = 32;
+const WORD_SEPARATOR: char = '_';
+
+const GERMAN: [(&str, &str); 234] = [
+    ("adult", "Erwachsener"),
+    ("aircraft", "Flugzeug"),
+    ("airplane", "Flugzeug"),
+    ("airport", "Flughafen"),
+    ("animal", "Tier"),
+    ("apartment", "Wohnung"),
+    ("apple", "Apfel"),
+    ("art", "Kunst"),
+    ("automobile", "Auto"),
+    ("baby", "Baby"),
+    ("backpack", "Rucksack"),
+    ("bag", "Tasche"),
+    ("balloon", "Luftballon"),
+    ("banana", "Banane"),
+    ("barn", "Scheune"),
+    ("bathroom", "Badezimmer"),
+    ("beach", "Strand"),
+    ("bear", "Bär"),
+    ("bed", "Bett"),
+    ("bedroom", "Schlafzimmer"),
+    ("bee", "Biene"),
+    ("beer", "Bier"),
+    ("bicycle", "Fahrrad"),
+    ("bird", "Vogel"),
+    ("birthday_cake", "Geburtstagstorte"),
+    ("blue_sky", "Himmel"),
+    ("boat", "Boot"),
+    ("book", "Buch"),
+    ("bread", "Brot"),
+    ("bride", "Braut"),
+    ("bridge", "Brücke"),
+    ("building", "Gebäude"),
+    ("bus", "Bus"),
+    ("butterfly", "Schmetterling"),
+    ("cake", "Kuchen"),
+    ("calendar", "Kalender"),
+    ("camera", "Kamera"),
+    ("camping", "Camping"),
+    ("canine", "Hund"),
+    ("canyon", "Schlucht"),
+    ("car", "Auto"),
+    ("castle", "Burg"),
+    ("cat", "Katze"),
+    ("cave", "Höhle"),
+    ("celebration", "Feier"),
+    ("chair", "Stuhl"),
+    ("chart", "Diagramm"),
+    ("cheese", "Käse"),
+    ("child", "Kind"),
+    ("christmas_decoration", "Weihnachten"),
+    ("christmas_tree", "Weihnachtsbaum"),
+    ("cityscape", "Stadt"),
+    ("cliff", "Klippe"),
+    ("clock", "Uhr"),
+    ("clothing", "Kleidung"),
+    ("cloudy", "Wolken"),
+    ("cocktail", "Cocktail"),
+    ("coffee", "Kaffee"),
+    ("computer", "Computer"),
+    ("concert", "Konzert"),
+    ("cow", "Kuh"),
+    ("credit_card", "Kreditkarte"),
+    ("crowd", "Menschenmenge"),
+    ("cruise_ship", "Schiff"),
+    ("currency", "Geld"),
+    ("cycling", "Radfahren"),
+    ("deer", "Hirsch"),
+    ("desert", "Wüste"),
+    ("desk", "Schreibtisch"),
+    ("dessert", "Nachtisch"),
+    ("diagram", "Diagramm"),
+    ("document", "Dokument"),
+    ("dog", "Hund"),
+    ("dolphin", "Delfin"),
+    ("door", "Tür"),
+    ("drink", "Getränk"),
+    ("eagle", "Adler"),
+    ("easter_egg", "Osterei"),
+    ("elephant", "Elefant"),
+    ("envelope", "Briefumschlag"),
+    ("eyeglasses", "Brille"),
+    ("farm", "Bauernhof"),
+    ("feline", "Katze"),
+    ("fire", "Feuer"),
+    ("fireworks", "Feuerwerk"),
+    ("fish", "Fisch"),
+    ("flower", "Blume"),
+    ("food", "Essen"),
+    ("football", "Football"),
+    ("forest", "Wald"),
+    ("fountain", "Brunnen"),
+    ("frog", "Frosch"),
+    ("fruit", "Obst"),
+    ("furniture", "Möbel"),
+    ("games", "Spiele"),
+    ("garage", "Garage"),
+    ("garden", "Garten"),
+    ("gift", "Geschenk"),
+    ("giraffe", "Giraffe"),
+    ("glacier", "Gletscher"),
+    ("goat", "Ziege"),
+    ("golf", "Golf"),
+    ("graduation", "Abschlussfeier"),
+    ("grass", "Gras"),
+    ("groom", "Bräutigam"),
+    ("guitar", "Gitarre"),
+    ("gull", "Möwe"),
+    ("hamburger", "Burger"),
+    ("handwriting", "Handschrift"),
+    ("harbour", "Hafen"),
+    ("hat", "Hut"),
+    ("helicopter", "Hubschrauber"),
+    ("hiking", "Wandern"),
+    ("hill", "Hügel"),
+    ("horse", "Pferd"),
+    ("hospital", "Krankenhaus"),
+    ("house_single", "Haus"),
+    ("ice_cream", "Eis"),
+    ("illustrations", "Illustration"),
+    ("insect", "Insekt"),
+    ("interior_room", "Innenraum"),
+    ("island", "Insel"),
+    ("kitchen", "Küche"),
+    ("kitten", "Kätzchen"),
+    ("lake", "See"),
+    ("lamp", "Lampe"),
+    ("laptop", "Laptop"),
+    ("library", "Bibliothek"),
+    ("lighthouse", "Leuchtturm"),
+    ("lightning", "Blitz"),
+    ("lion", "Löwe"),
+    ("living_room", "Wohnzimmer"),
+    ("magazine", "Zeitschrift"),
+    ("map", "Karte"),
+    ("meat", "Fleisch"),
+    ("money", "Geld"),
+    ("monument", "Denkmal"),
+    ("moon", "Mond"),
+    ("motorcycle", "Motorrad"),
+    ("mountain", "Berg"),
+    ("museum", "Museum"),
+    ("music", "Musik"),
+    ("musical_instrument", "Musikinstrument"),
+    ("newspaper", "Zeitung"),
+    ("night_sky", "Nachthimmel"),
+    ("ocean", "Meer"),
+    ("outdoor", "Draußen"),
+    ("owl", "Eule"),
+    ("painting", "Gemälde"),
+    ("park", "Park"),
+    ("passport", "Reisepass"),
+    ("pasta", "Nudeln"),
+    ("penguin", "Pinguin"),
+    ("people", "Menschen"),
+    ("phone", "Telefon"),
+    ("piano", "Klavier"),
+    ("pig", "Schwein"),
+    ("pigeon", "Taube"),
+    ("pizza", "Pizza"),
+    ("plant", "Pflanze"),
+    ("playground", "Spielplatz"),
+    ("pool", "Schwimmbecken"),
+    ("poultry", "Geflügel"),
+    ("printed_page", "Druckseite"),
+    ("rabbit", "Kaninchen"),
+    ("rainbow", "Regenbogen"),
+    ("receipt", "Kassenbon"),
+    ("restaurant", "Restaurant"),
+    ("river", "Fluss"),
+    ("road", "Straße"),
+    ("ruins", "Ruine"),
+    ("sailboat", "Segelboot"),
+    ("salad", "Salat"),
+    ("sand", "Sand"),
+    ("screenshot", "Bildschirmfoto"),
+    ("sheep", "Schaf"),
+    ("shoes", "Schuhe"),
+    ("shore", "Ufer"),
+    ("sign", "Schild"),
+    ("skiing", "Skifahren"),
+    ("sky", "Himmel"),
+    ("skyscraper", "Hochhaus"),
+    ("snake", "Schlange"),
+    ("snow", "Schnee"),
+    ("soccer", "Fußball"),
+    ("sofa", "Sofa"),
+    ("soup", "Suppe"),
+    ("spider", "Spinne"),
+    ("sport", "Sport"),
+    ("squirrel", "Eichhörnchen"),
+    ("stadium", "Stadion"),
+    ("stairs", "Treppe"),
+    ("statue", "Statue"),
+    ("storm", "Sturm"),
+    ("strawberry", "Erdbeere"),
+    ("street", "Straße"),
+    ("sun", "Sonne"),
+    ("sunglasses", "Sonnenbrille"),
+    ("sunset_sunrise", "Sonnenuntergang"),
+    ("surfing", "Surfen"),
+    ("sushi", "Sushi"),
+    ("swan", "Schwan"),
+    ("swimming", "Schwimmen"),
+    ("table", "Tisch"),
+    ("tea_drink", "Tee"),
+    ("teen", "Jugendlicher"),
+    ("television", "Fernseher"),
+    ("tennis", "Tennis"),
+    ("tent", "Zelt"),
+    ("ticket", "Ticket"),
+    ("tool", "Werkzeug"),
+    ("tower", "Turm"),
+    ("toy", "Spielzeug"),
+    ("tractor", "Traktor"),
+    ("train", "Zug"),
+    ("train_station", "Bahnhof"),
+    ("tree", "Baum"),
+    ("truck", "Lastwagen"),
+    ("turtle", "Schildkröte"),
+    ("umbrella", "Regenschirm"),
+    ("vegetable", "Gemüse"),
+    ("vehicle", "Fahrzeug"),
+    ("volcano", "Vulkan"),
+    ("watch", "Armbanduhr"),
+    ("water_body", "Gewässer"),
+    ("waterfall", "Wasserfall"),
+    ("wedding", "Hochzeit"),
+    ("whale", "Wal"),
+    ("whiteboard", "Whiteboard"),
+    ("window", "Fenster"),
+    ("wine", "Wein"),
+    ("yoga", "Yoga"),
+    ("zebra", "Zebra"),
+    ("zoo", "Zoo"),
+];
+
+fn is_identifier(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == WORD_SEPARATOR as u8)
+}
+
+fn spelled(id: &str) -> String {
+    id.replace(WORD_SEPARATOR, " ")
+}
+
+pub fn german(id: &str) -> Option<&'static str> {
+    GERMAN
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, word)| *word)
+}
+
+pub fn shown(id: &str) -> String {
+    german(id).map_or_else(|| spelled(id), str::to_string)
+}
+
+pub fn shown_labels(ids: &[String]) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+
+    for id in ids.iter().filter(|id| is_identifier(id)).take(MAX_LABELS) {
+        let word = shown(id);
+
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+
+    words
+}
+
+pub fn searchable(ids: &[String]) -> String {
+    let mut words: Vec<String> = Vec::new();
+
+    for id in ids.iter().filter(|id| is_identifier(id)).take(MAX_LABELS) {
+        let found = german(id).map(str::to_string);
+
+        for word in found.into_iter().chain([spelled(id)]) {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+    }
+
+    words.join(" ")
+}

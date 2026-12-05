@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Notebook } from "../notebook/notebook";
 import { command } from "../platform/native";
-import { openDrive, type OpenedDrive } from "./drive";
+import { localDriveId, openDrive, type OpenedDrive } from "./drive";
 
 interface DriveState {
   drive: Notebook | null;
@@ -18,6 +18,12 @@ function driveSession() {
   });
 
   return opening;
+}
+
+export async function existingDrive() {
+  if (!(await localDriveId())) return null;
+
+  return (await driveSession()).drive;
 }
 
 const idle = () => () => {};

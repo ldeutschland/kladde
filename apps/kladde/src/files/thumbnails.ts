@@ -48,13 +48,23 @@ function remember(key: string, loaded: Promise<Thumbnail>) {
   if (cache.size > CACHE_LIMIT && oldest) cache.delete(oldest);
 }
 
-export function loadThumbnail(name: string, source: ThumbnailSource) {
+export function loadThumbnail(
+  name: string,
+  source: ThumbnailSource,
+  forgetEmpty = false,
+) {
   const key = [name, source.space, source.file].join(":");
   const known = cache.get(key);
 
   if (known) return known;
   const loaded = inTurn(() => command<unknown>(name, { ...source })).then(
-    checkedThumbnail,
+    (answer) => {
+      const checked = checkedThumbnail(answer);
+
+      if (!checked && forgetEmpty) cache.delete(key);
+
+      return checked;
+    },
     () => {
       cache.delete(key);
 

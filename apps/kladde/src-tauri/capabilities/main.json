@@ -97,6 +97,7 @@
     "allow-drive-file-states",
     "allow-drive-quick-look",
     "allow-drive-quick-look-thumbnail",
+    "allow-drive-search",
     "allow-drive-switch",
     "allow-save-download",
     "allow-export-file",

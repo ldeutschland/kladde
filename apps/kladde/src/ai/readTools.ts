@@ -19,6 +19,15 @@ import { fields, views } from "../database/fields";
 import { databaseGuide } from "../database/databaseGuide";
 import { textArg, type ToolArgs } from "./toolArguments";
 import { queryDatabase } from "./queryDatabase";
+import { DRIVE_TITLE } from "../drive/drive";
+import {
+  driveAttachments,
+  driveCitation,
+  driveMatches,
+  driveTree,
+  isDriveTarget,
+  readDriveFile,
+} from "./driveTools";
 import type { AgentRun } from "./AgentRun";
 
 const TREE_PAGE_SIZE = 50;
@@ -33,6 +42,8 @@ const QUOTE_LENGTH = 320;
 const PAGE_BLOCKS = 40;
 const BLOCK_TEXT = 8000;
 const PAGE_TEXT = 32000;
+const SCOPES = ["notebook", "drive", "all"];
+const DRIVE_SHARE = 15;
 
 export interface ToolRequest {
   name: string;
@@ -59,6 +70,7 @@ function context(run: AgentRun) {
       id: key,
       title: run.page(key)?.title ?? "",
     })),
+    ...(run.drive ? { drive: { id: run.drive.id, title: DRIVE_TITLE } } : {}),
   };
 }
 
@@ -77,6 +89,7 @@ function withinDepth(page: Page, pages: Map<string, Page>, depth: number) {
 }
 
 function workspaceTree(run: AgentRun, { args, pages, visible }: ToolRequest) {
+  if (isDriveTarget(run, args.parent)) return driveTree(run, args);
   const depth = Math.min(TREE_MAX_DEPTH, Number(args.depth ?? 0));
   const offset = Number(args.offset ?? 0);
   const tree = visible
@@ -189,11 +202,51 @@ async function shownSnippet(
   return terms.every((term) => visible.includes(folded(term))) ? "" : null;
 }
 
+function searchScope(run: AgentRun, args: ToolArgs) {
+  const scope = textArg(args.scope ?? (run.drive ? "all" : "notebook"), 16);
+
+  if (!SCOPES.includes(scope)) throw Error("scope is notebook, drive or all");
+  if (scope !== "notebook" && !run.drive) throw Error("Drive unavailable");
+  const inDrive = isDriveTarget(run, args.parent);
+  const narrowed =
+    !!args.database || !!args.since || (!!args.parent && !inDrive);
+
+  return {
+    notebook: scope !== "drive" && !inDrive,
+    drive: scope !== "notebook" && !narrowed,
+  };
+}
+
 async function search(run: AgentRun, request: ToolRequest) {
-  const { args, pages } = request;
-  const query = textArg(args.query, SEARCH_QUERY).trim();
+  const query = textArg(request.args.query, SEARCH_QUERY).trim();
 
   if (!query) throw Error("Enter search terms");
+  const scope = searchScope(run, request.args);
+  const found = scope.notebook
+    ? await notebookSearch(run, request, query)
+    : { matches: [], pending_attachments: 0 };
+  const inDrive = scope.drive
+    ? await driveMatches(run, query, request.args.parent)
+    : [];
+
+  const room = MAX_MATCHES - Math.min(inDrive.length, DRIVE_SHARE);
+
+  return {
+    matches: [...found.matches.slice(0, room), ...inDrive].slice(
+      0,
+      MAX_MATCHES,
+    ),
+    pending_attachments: found.pending_attachments,
+  };
+}
+
+async function notebookSearch(
+  run: AgentRun,
+  request: ToolRequest,
+  query: string,
+) {
+  const { args, pages } = request;
+
   await run.book.flush();
   const scope = args.database || args.parent;
   const parent = scope ? textArg(scope, ID_LENGTH) : undefined;
@@ -238,10 +291,15 @@ function openedPage(run: AgentRun, { id, args }: ToolRequest) {
 }
 
 function listAttachments(run: AgentRun, request: ToolRequest) {
+  if (isDriveTarget(run, request.id))
+    return driveAttachments(run, request.id, request.args);
+
   return command("list_attachments", openedPage(run, request));
 }
 
 function readAttachment(run: AgentRun, request: ToolRequest) {
+  if (isDriveTarget(run, request.id))
+    return readDriveFile(run, request.id, request.args);
   const opened = openedPage(run, request);
 
   return readPassage(
@@ -284,6 +342,8 @@ async function backlinks(run: AgentRun, request: ToolRequest) {
 }
 
 async function readPage(run: AgentRun, { id, args, excluded }: ToolRequest) {
+  if (isDriveTarget(run, id))
+    throw Error("This is a Drive item: use read_attachment for a file");
   const entry = await run.entry(id, false);
   const offset = Number(args.offset ?? 0);
   const shown = (block: ReturnType<typeof blocks>[number]) =>
@@ -324,17 +384,48 @@ async function citedText(run: AgentRun, request: ToolRequest, title: string) {
   };
 }
 
-async function cite(run: AgentRun, request: ToolRequest) {
+async function citeDrive(run: AgentRun, request: ToolRequest, quote: string) {
   const { id, args } = request;
-  const page = run.book.pages.get(id);
+  const offset = Number(args.offset ?? 0);
+  const passage = await readDriveFile(run, id, args);
+  const start = passage.text.indexOf(quote);
 
-  if (!page || page.archived || page.kind === "chat")
-    throw Error("Source unavailable");
+  if (start < 0) throw Error("Quote not found in source");
+  const prefix = passage.text.slice(0, start);
+
+  run.citations.push(
+    driveCitation(run, id, {
+      name: passage.name,
+      snippet: quote,
+      matched: quote,
+      page: (passage.page ?? 0) + prefix.split("\f").length - 1,
+      offset: offset + Array.from(prefix).length,
+    }),
+  );
+
+  return { quote, link: "source:" + run.citations.length, title: passage.name };
+}
+
+function checkedQuote(run: AgentRun, args: ToolArgs) {
   if (run.citations.length >= MAX_CITATIONS) throw Error("Source unavailable");
   const quote = textArg(args.quote, QUOTE_LENGTH).trim();
 
   if (!quote || quote.includes("\0") || quote.includes("\f"))
     throw Error("Invalid quote");
+
+  return quote;
+}
+
+async function cite(run: AgentRun, request: ToolRequest) {
+  const { id, args } = request;
+
+  if (isDriveTarget(run, id))
+    return citeDrive(run, request, checkedQuote(run, args));
+  const page = run.book.pages.get(id);
+
+  if (!page || page.archived || page.kind === "chat")
+    throw Error("Source unavailable");
+  const quote = checkedQuote(run, args);
   const source = await citedText(run, request, page.title);
   const start = source.text.indexOf(quote);
 

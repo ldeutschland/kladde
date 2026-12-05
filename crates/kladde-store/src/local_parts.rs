@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 
 pub const PART_KEY_BYTES: usize = 32;
 
-const KEEP_PART: &str = "INSERT INTO local_parts VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET key=excluded.key WHERE local_parts.doc=excluded.doc AND local_parts.space=excluded.space";
+const KEEP_PART: &str = "INSERT INTO local_parts(id,space,doc,key) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET key=excluded.key WHERE local_parts.doc=excluded.doc AND local_parts.space=excluded.space";
 const PART_KEY: &str = "SELECT doc,key FROM local_parts WHERE id=?1 AND space=?2";
 const HAS_PART: &str = "SELECT exists(SELECT 1 FROM local_parts WHERE id=?1 AND space=?2)";
 const PARTS_IN_SPACE: &str = "SELECT id,doc FROM local_parts WHERE space=?1";

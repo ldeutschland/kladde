@@ -1,5 +1,8 @@
 use super::{
-    encrypted_files::{Blob, Local, content_hash, decrypt_local, store_locally, unwrap_file_key},
+    encrypted_files::{
+        Blob, Local, content_hash, decrypt_local, store_locally, stored_in, unwrap_file_key,
+    },
+    part_files, search_index,
     transfers::{Direction, Watched},
     uploads::upload_marker,
 };
@@ -28,6 +31,12 @@ pub fn endpoint(access: &Access, id: Uuid) -> Result<url::Url, String> {
         .map_err(|_| "Invalid sync address".into())
 }
 
+pub enum SmallFetch {
+    Missing,
+    Failed,
+    Invalid,
+}
+
 pub fn keep_fetched(
     app: &AppHandle,
     vault: &Vault,
@@ -38,7 +47,47 @@ pub fn keep_fetched(
 
     vault.access(app, |store| {
         store.set_state(&upload_marker(access, &item.id.to_string()), &[1])
-    })
+    })?;
+    wake_complete_file(app, vault, access.space, item.doc);
+
+    Ok(())
+}
+
+fn complete_remote_file(
+    store: &kladde_store::Store,
+    dir: &std::path::Path,
+    space: Uuid,
+    doc: Uuid,
+) -> Result<bool, String> {
+    let Some(revision) = store.remote_revision(doc).map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+
+    let parts = store
+        .file_parts(space, doc, revision)
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+
+    for part in &parts {
+        if !stored_in(store, dir, space, *part)? {
+            return Ok(false);
+        }
+    }
+
+    Ok(!parts.is_empty() && store.requeue_remote(doc).map_err(|e| e.to_string())?)
+}
+
+fn wake_complete_file(app: &AppHandle, vault: &Vault, space: Uuid, doc: Uuid) {
+    let Ok(dir) = part_files::folder(app) else {
+        return;
+    };
+
+    if vault
+        .with(app, |store| complete_remote_file(store, &dir, space, doc))
+        .unwrap_or(false)
+    {
+        search_index::wake();
+    }
 }
 
 async fn request(
@@ -58,6 +107,14 @@ async fn request(
 }
 
 async fn receive(response: reqwest::Response, received: impl Fn(usize)) -> Result<Vec<u8>, String> {
+    receive_up_to(response, MAX_ENCODED_ATTACHMENT, received).await
+}
+
+async fn receive_up_to(
+    response: reqwest::Response,
+    limit: usize,
+    received: impl Fn(usize),
+) -> Result<Vec<u8>, String> {
     use futures_util::StreamExt;
 
     let mut stream = response.bytes_stream();
@@ -69,7 +126,7 @@ async fn receive(response: reqwest::Response, received: impl Fn(usize)) -> Resul
     {
         let c = c.map_err(|_| "Download failed")?;
 
-        if c.len() > MAX_ENCODED_ATTACHMENT - bytes.len() {
+        if c.len() > limit - bytes.len() {
             return Err("Blob too large".into());
         }
 
@@ -115,7 +172,42 @@ pub async fn fetch_blob(
     doc: Uuid,
 ) -> Result<Local, String> {
     let bytes = fetch_part_bytes(client, access, id, doc).await?;
-    let blob: Blob = decode_attachment(&bytes).map_err(|_| "Invalid blob")?;
+
+    opened_blob(access, id, doc, &bytes)
+}
+
+pub async fn fetch_small_blob(
+    client: &reqwest::Client,
+    access: &Access,
+    id: Uuid,
+    doc: Uuid,
+    limit: usize,
+) -> Result<Local, SmallFetch> {
+    let response = client
+        .get(endpoint(access, id).map_err(|_| SmallFetch::Failed)?)
+        .bearer_auth(&access.token)
+        .timeout(transfer_time(limit))
+        .send()
+        .await
+        .map_err(|_| SmallFetch::Failed)?;
+
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(SmallFetch::Missing);
+    }
+
+    if !response.status().is_success() {
+        return Err(SmallFetch::Failed);
+    }
+
+    let bytes = receive_up_to(response, limit, |_| {})
+        .await
+        .map_err(|_| SmallFetch::Failed)?;
+
+    opened_blob(access, id, doc, &bytes).map_err(|_| SmallFetch::Invalid)
+}
+
+fn opened_blob(access: &Access, id: Uuid, doc: Uuid, bytes: &[u8]) -> Result<Local, String> {
+    let blob: Blob = decode_attachment(bytes).map_err(|_| "Invalid blob")?;
 
     if blob.id != id || blob.doc != doc || blob.version != 1 {
         return Err("Invalid blob context".into());

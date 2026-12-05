@@ -4,6 +4,7 @@ import {
   CopyPlus,
   Download,
   Eye,
+  EyeOff,
   FolderInput,
   FolderOpen,
   Pencil,
@@ -98,6 +99,11 @@ export function itemMenu(
     "separator",
     ...organizeEntries([item.id], actions, t),
     ...pasteEntries(item, actions, t),
+    {
+      label: t(item.aiExcluded ? "driveShowToAi" : "aiExclude"),
+      icon: item.aiExcluded ? Eye : EyeOff,
+      run: () => actions.excludeFromAi(item),
+    },
     "separator",
     {
       label: t("toTrash"),

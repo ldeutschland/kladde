@@ -40,6 +40,7 @@ export interface DriveItem {
   modified: number;
   archived: number | null;
   revision?: string | null;
+  aiExcluded?: boolean;
 }
 
 export function driveName(raw: string) {
@@ -85,6 +86,7 @@ export function driveItem(page: Page): DriveItem | null {
       page.kind === "file" && page.revision && FILE_ID.test(page.revision)
         ? page.revision
         : null,
+    aiExcluded: page.aiExcluded === true,
   };
 }
 
@@ -100,6 +102,15 @@ export async function driveSwitchedOff() {
   const status = await command<DriveStatus>("drive_status");
 
   return status.off === true;
+}
+
+export async function localDriveId() {
+  const status = await command<DriveStatus | null>("drive_status");
+  const local = status?.local;
+
+  if (status?.off === true || typeof local !== "string") return null;
+
+  return FILE_ID.test(local) ? local : null;
 }
 
 interface Adoption {
@@ -336,4 +347,23 @@ export function folderTrail(drive: Notebook, folder: string | null) {
   }
 
   return trail;
+}
+
+export function drivePlace(
+  drive: Notebook,
+  parent: string | null,
+  root: string,
+) {
+  const trail = folderTrail(drive, parent).flatMap(
+    (page) => driveItem(page)?.name ?? [],
+  );
+
+  return [root, ...trail].join(" / ");
+}
+
+export function isInTrash(drive: Notebook, item: DriveItem) {
+  return (
+    Boolean(item.archived) ||
+    folderTrail(drive, item.parent).some((page) => Boolean(page.archived))
+  );
 }

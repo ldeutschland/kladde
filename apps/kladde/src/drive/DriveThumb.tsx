@@ -1,22 +1,13 @@
 import { useEffect, useState } from "react";
 import { FILE_PART_BYTES } from "../files/attachments";
-import { useThumbnail } from "../files/thumbnails";
+import { loadThumbnail, type Thumbnail } from "../files/thumbnails";
 import type { DriveItem } from "./drive";
 import { iconOf } from "./driveIcons";
-import { previewKind, quickLookable } from "./previewKinds";
+import { quickLookable } from "./previewKinds";
 
 const MAX_THUMBNAIL_BYTES = 8 * FILE_PART_BYTES;
 const NEARBY = "200px";
-
-function hasThumbnail(item: DriveItem) {
-  const kind = previewKind(item);
-
-  return (
-    (kind === "image" || kind === "pdf") &&
-    Boolean(item.revision) &&
-    item.size <= MAX_THUMBNAIL_BYTES
-  );
-}
+const FORGET_EMPTY = true;
 
 function useSeen() {
   const [element, setElement] = useState<HTMLElement | null>(null);
@@ -38,6 +29,42 @@ function useSeen() {
   return { ref: setElement, seen };
 }
 
+async function driveThumbnail(space: string, item: DriveItem) {
+  const source = { space, doc: item.id, file: item.revision ?? "" };
+  const found = await loadThumbnail("drive_thumbnail", source, FORGET_EMPTY);
+  const looked = quickLookable(item) && item.size <= MAX_THUMBNAIL_BYTES;
+
+  if (found || !looked) return found;
+
+  return loadThumbnail(
+    "drive_quick_look_thumbnail",
+    { ...source, name: item.name },
+    FORGET_EMPTY,
+  );
+}
+
+function useDriveThumbnail(space: string, item: DriveItem, wanted: boolean) {
+  const [preview, setPreview] = useState<Thumbnail>(null);
+  const { id, revision, name, size, type, kind, parent, modified } = item;
+
+  useEffect(() => {
+    let current = true;
+    const shown = { id, revision, name, size, type, kind, parent, modified };
+
+    setPreview(null);
+    if (wanted && kind === "file" && revision)
+      void driveThumbnail(space, { ...shown, archived: null }).then(
+        (found) => current && setPreview(found),
+      );
+
+    return () => {
+      current = false;
+    };
+  }, [space, id, revision, name, size, type, kind, parent, modified, wanted]);
+
+  return preview;
+}
+
 export function DriveThumb({
   space,
   item,
@@ -48,13 +75,7 @@ export function DriveThumb({
   className: string;
 }) {
   const { ref, seen } = useSeen();
-  const looked = quickLookable(item) && item.size <= MAX_THUMBNAIL_BYTES;
-  const wanted = seen && (hasThumbnail(item) || looked);
-  const source = { space, doc: item.id, file: item.revision ?? "" };
-  const preview = useThumbnail(
-    looked ? "drive_quick_look_thumbnail" : "drive_thumbnail",
-    wanted ? (looked ? { ...source, name: item.name } : source) : null,
-  );
+  const preview = useDriveThumbnail(space, item, seen);
   const Icon = iconOf(item);
 
   return (

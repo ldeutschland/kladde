@@ -57,6 +57,12 @@ test=false
 doc=false
 bench=false
 [[bin]]
+name="drive_text"
+path="fuzz_targets/drive_text.rs"
+test=false
+doc=false
+bench=false
+[[bin]]
 name="envelope"
 path="fuzz_targets/envelope.rs"
 test=false

@@ -284,6 +284,7 @@ fn build_tauri() {
         "drive_file_states",
         "drive_quick_look",
         "drive_quick_look_thumbnail",
+        "drive_search",
         "drive_switch",
         "save_download",
         "export_file",

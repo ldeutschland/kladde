@@ -1,7 +1,7 @@
 use crate::{
     attachments::{
         encrypted_files::{FILE_PART_BYTES, store_new},
-        file_reading::{FileReadError, file_bytes, part_bytes, parts_of},
+        file_reading::{FileReadError, local_revision_bytes, part_bytes, parts_of},
         search_index, text_and_previews,
     },
     notebook::vault::Vault,
@@ -198,16 +198,27 @@ pub async fn drive_thumbnail(
     doc: Uuid,
     file: Uuid,
 ) -> Result<Thumbnail, String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
     checked_file(&app, &vault, space, doc)?;
+    let derived = vault.access(&app, |store| store.derived_of(space, doc, file))?;
+
+    if let Some(card) = derived.card {
+        let thumb = derive::derived_thumbnail(&app, &vault, space, doc, card).await;
+
+        return Ok(thumb.map(|jpeg| (1, STANDARD.encode(jpeg))));
+    }
+
     let parts = parts_of(&app, &vault, space, doc, file).map_err(FileReadError::reason)?;
 
     if !small_enough_for_thumbnail(parts.len()) {
         return Ok(None);
     }
 
-    let bytes = file_bytes(&app, &vault, space, doc, file)
-        .await
-        .map_err(FileReadError::reason)?;
+    let local = local_revision_bytes(&app, &vault, space, doc, &parts);
+    let Some(bytes) = local.map_err(FileReadError::reason)? else {
+        return Ok(None);
+    };
 
     tauri::async_runtime::spawn_blocking(move || {
         text_and_previews::preview(&bytes, 0, text_and_previews::THUMBNAIL_EDGE)
@@ -246,9 +257,11 @@ pub async fn drive_copy_part(
     .map_err(|_| UNAVAILABLE)?
 }
 
+pub mod derive;
 pub mod file_states;
 pub mod folder_export;
 pub mod quick_look;
+pub mod search;
 pub mod storage;
 pub mod switch;
 

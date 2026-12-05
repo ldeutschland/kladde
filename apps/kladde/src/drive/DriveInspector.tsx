@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { TriangleAlert, X } from "lucide-react";
-import type { T } from "../locale/locale";
+import type { T, Word } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
-import { childPages, driveItem, folderTrail, type DriveItem } from "./drive";
+import { childPages, drivePlace, type DriveItem } from "./drive";
 import { formatBytes, formatDate } from "./driveFormat";
 import { extensionOf } from "./driveLayout";
 import { DriveThumb } from "./DriveThumb";
 import { fileState } from "./revisions";
+import { recognized, type Recognition, type TextState } from "./searching";
 
 interface InspectorProps {
   drive: Notebook;
@@ -54,12 +55,32 @@ function kindOf(item: DriveItem, t: T) {
   return extensionOf(item.name).toUpperCase() || item.type || "—";
 }
 
-function placeOf(drive: Notebook, item: DriveItem, t: T) {
-  const trail = folderTrail(drive, item.parent).flatMap(
-    (page) => driveItem(page)?.name ?? [],
-  );
+const TEXT_WORDS: Record<TextState, Word> = {
+  found: "driveTextFound",
+  none: "driveTextNone",
+  reading: "driveTextReading",
+  waiting: "driveTextWaiting",
+};
 
-  return [t("drive"), ...trail].join(" / ");
+function useRecognition(drive: Notebook, item: DriveItem) {
+  const [found, setFound] = useState<Recognition | null>(null);
+
+  useEffect(() => {
+    let live = true;
+
+    setFound(null);
+    if (item.kind === "file")
+      recognized(drive, item).then(
+        (recognition) => live && setFound(recognition),
+        () => live && setFound(null),
+      );
+
+    return () => {
+      live = false;
+    };
+  }, [drive, item.id, item.kind, item.revision]);
+
+  return found;
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -78,6 +99,7 @@ function OneItem({
   lang,
 }: Omit<InspectorProps, "chosen" | "close"> & { item: DriveItem }) {
   const facts = useFileFacts(drive, item);
+  const recognition = useRecognition(drive, item);
   const size =
     item.kind === "file"
       ? formatBytes(item.size, lang)
@@ -103,9 +125,24 @@ function OneItem({
           label={t("driveModified")}
           value={formatDate(item.modified, lang)}
         />
-        <Fact label={t("driveLocation")} value={placeOf(drive, item, t)} />
+        <Fact
+          label={t("driveLocation")}
+          value={drivePlace(drive, item.parent, t("drive"))}
+        />
         {facts && (
           <Fact label={t("driveVersions")} value={String(facts.versions)} />
+        )}
+        {recognition && (
+          <Fact
+            label={t("driveTextStatus")}
+            value={t(TEXT_WORDS[recognition.text])}
+          />
+        )}
+        {recognition && recognition.labels.length > 0 && (
+          <Fact
+            label={t("driveLabels")}
+            value={recognition.labels.join(", ")}
+          />
         )}
       </dl>
     </>

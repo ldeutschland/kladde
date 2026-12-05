@@ -182,6 +182,8 @@ The relay **cannot** see page content, titles, database entries, file names, att
 
 To work, it **does** see: your username and IP address, public keys, device, workspace, page and file IDs, approximate sizes, when and how often something changes, and how much storage an account uses. When you remove a notebook from the server, the relay deletes what it stored for it, but it sees which workspace ID was removed and when. A notebook that is uploaded again keeps its ID, so the relay can tell it is the same one.
 
+For the Drive, the relay can also tell the Drive apart from a notebook and sees how many 8 MiB parts each file has. The device that holds a file's parts derives its search data once (recognized text, image labels and a small thumbnail) and uploads it encrypted like the file itself, padded to a rounded size. The relay therefore sees one or two extra blobs per file, never the text, the labels or the picture.
+
 ## Self-hosting the relay server
 
 You only need a relay if you want to sync between devices. One relay can serve any number of accounts.
@@ -384,7 +386,7 @@ cargo test --locked --workspace
 python3 scripts/licenses.py --check
 ```
 
-The fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, envelopes and sync cursors, encrypted files and backups, web pages and addresses for clips, Yjs updates, notebook restores and searches, office documents and download names. They need a nightly toolchain and cargo-fuzz:
+The fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, envelopes and sync cursors, encrypted files and backups, web pages and addresses for clips, Yjs updates, notebook restores and searches, office documents, download names, and the texts, image labels and thumbnails that one device derives from a Drive file for the others. They need a nightly toolchain and cargo-fuzz:
 
 ```sh
 rustup toolchain install nightly

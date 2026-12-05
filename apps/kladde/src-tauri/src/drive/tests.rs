@@ -1,5 +1,6 @@
 use super::{
     choose,
+    derive::{Found, Made, sealed},
     file_states::{FileState, state_of},
     folder_export::{ExportEntry, checked, folder_name, folder_path},
     is_drive_file, may_copy,
@@ -262,4 +263,52 @@ fn the_drive_turns_off_here_only_when_everything_is_on_the_server() {
     assert!(may_switch_off(false, 0, false).is_err());
     assert!(may_switch_off(true, 1, false).is_err());
     assert!(may_switch_off(true, 0, true).is_err());
+}
+
+fn made(status: &'static str, text: &str, labels: &[&str]) -> Made {
+    Made {
+        found: Found {
+            extraction: crate::attachments::text_and_previews::Extraction::new(status, text.into()),
+            labels: labels.iter().map(|label| label.to_string()).collect(),
+        },
+        thumb: vec![0xFF, 0xD8, 0xFF, 0xE0],
+    }
+}
+
+#[test]
+fn a_short_text_travels_inside_the_card() {
+    let (card, text) = sealed(&made("ready", "Rechnung 4711", &["receipt"])).unwrap();
+    let opened = kladde_store::drive_text::open_card(&card).unwrap();
+
+    assert!(text.is_none());
+    assert_eq!(opened.text, "Rechnung 4711");
+    assert_eq!(opened.labels, vec!["receipt".to_string()]);
+    assert_eq!(opened.status, "ready");
+    assert!(!opened.pad.is_empty());
+}
+
+#[test]
+fn a_long_text_gets_its_own_blob() {
+    let long = "Seite\u{c}".repeat(10_000);
+    let (card, text) = sealed(&made("partial", &long, &[])).unwrap();
+    let opened = kladde_store::drive_text::open_card(&card).unwrap();
+    let text = kladde_store::drive_text::open_text(&text.unwrap()).unwrap();
+
+    assert!(opened.text.is_empty());
+    assert_eq!(opened.status, "partial");
+    assert_eq!(text.text, long);
+}
+
+#[test]
+fn padding_hides_the_exact_text_length() {
+    let sizes: BTreeSet<usize> = (1000..1100)
+        .map(|length| {
+            sealed(&made("ready", &"a".repeat(length), &[]))
+                .unwrap()
+                .0
+                .len()
+        })
+        .collect();
+
+    assert!(sizes.len() <= 8, "{sizes:?}");
 }

@@ -10,4 +10,7 @@ pub use controls::forget;
 pub use controls::{come_back, leave};
 pub use indexer::{index, wake};
 
+#[cfg(test)]
+mod tests;
+
 const INDEX_KEY: &str = "embeddinggemma-2-270m/3";

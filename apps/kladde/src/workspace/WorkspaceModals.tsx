@@ -91,6 +91,7 @@ function paletteActionsFor(workspace: WorkspaceScope): ModalActions["palette"] {
 
   return {
     openFound: workspace.openFound,
+    openInDrive: (item) => leave(() => workspace.openInDrive(item)),
     askAi: (text) => leave(() => workspace.openAi("chat", text)),
     createPage: () => leave(workspace.quick.page),
     createDatabase: () => leave(workspace.quick.database),

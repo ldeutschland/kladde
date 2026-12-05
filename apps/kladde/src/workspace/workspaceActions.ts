@@ -1,3 +1,6 @@
+import { driveItem, type DriveItem } from "../drive/drive";
+import { existingDrive } from "../drive/useDrive";
+import { driveStep, revealInDrive } from "../drive/driveSteps";
 import type { Reveal } from "../search/reveal";
 import type { SearchHit } from "../search/search";
 import { selectedQuery } from "../search/FindBar";
@@ -37,6 +40,13 @@ function pageActionsFor(model: WorkspaceModel) {
       search.setReveal({ page: target, ...found });
     if (mobile) search.setReturnTo({ page: target, from: navigation.step });
     go(target, inNewTab);
+  }
+
+  function openInDrive(item: DriveItem) {
+    overlays.setModal(null);
+    if (item.kind === "folder") return go(driveStep(item.id));
+    revealInDrive(item.id);
+    go(driveStep(item.parent));
   }
 
   function showSearch() {
@@ -86,6 +96,7 @@ function pageActionsFor(model: WorkspaceModel) {
     openTab,
     go,
     openFound,
+    openInDrive,
     showSearch,
     goBack,
     findInPage,
@@ -123,7 +134,19 @@ function aiActionsFor(model: WorkspaceModel, pages: PageActions) {
     else void navigation.open(target);
   }
 
+  async function openDriveSource(id: string) {
+    const drive = await existingDrive().catch(() => null);
+    const page = drive?.pages.get(id);
+    const item = page && driveItem(page);
+
+    if (!item) return toasts.notify(t("pageUnavailable"));
+    if (mobile) ai.close();
+    pages.openInDrive(item);
+  }
+
   function openSource(hit: SearchHit) {
+    if (hit.space && hit.space !== book.id)
+      return void openDriveSource(hit.doc);
     const source = book.pages.get(hit.doc);
     const quote = hit.matched || hit.snippet;
 

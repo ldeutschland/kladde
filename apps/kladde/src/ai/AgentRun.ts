@@ -67,6 +67,7 @@ export class AgentRun {
   stopped = false;
   calls = 0;
   attached: string[] = [];
+  drive: Notebook | null = null;
   constructor(
     public book: Notebook,
     public current: Entry | null,
@@ -83,7 +84,34 @@ export class AgentRun {
     return this.exclusions()(id);
   }
   exclusions() {
-    return sharingChecker({ get: this.listed });
+    const notebook = sharingChecker({ get: this.listed });
+    const drive = this.drive;
+
+    if (!drive) return notebook;
+    const inDrive = sharingChecker({
+      get: (id: string) => drive.pages.get(id),
+    });
+
+    return (id: unknown) => {
+      if (typeof id !== "string" || this.listed(id)) return notebook(id);
+      if (id === drive.id) return false;
+
+      return drive.pages.has(id) ? inDrive(id) : notebook(id);
+    };
+  }
+  recordDriveChange(id: string) {
+    const page = this.drive?.pages.get(id);
+
+    if (!page || this.applied.has(id)) return;
+    this.applied.set(id, {
+      id,
+      title: page.title,
+      created: false,
+      rev: null,
+      after: 0,
+      before: placementOf(page),
+      drive: true,
+    });
   }
   page(id: string) {
     return this.excluded(id) ? undefined : this.listed(id);
@@ -226,7 +254,10 @@ export class AgentRun {
     return args;
   }
   private confirm(name: string, args: ToolArgs) {
-    const title = String(this.page(String(args.id))?.title ?? args.id);
+    const id = String(args.id);
+    const title = String(
+      this.page(id)?.title ?? this.drive?.pages.get(id)?.title ?? args.id,
+    );
 
     return this.ask(name + " · " + title + "?");
   }

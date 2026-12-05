@@ -1,12 +1,18 @@
 use super::{
-    file_reading::{FileReadError, file_bytes, is_offline, keep_offline},
-    shared_texts,
+    file_reading::{DerivedError, FileReadError, file_bytes, is_offline, keep_offline},
+    part_files, shared_texts,
     text_and_previews::{self, Extraction},
     uploads::start_upload,
 };
 
-use crate::{notebook::vault::Vault, sync::stored_account::for_space};
-use kladde_store::{AttachmentJob, SearchHit, Store};
+use crate::{
+    drive::derive::{self, Found},
+    notebook::vault::Vault,
+    sync::stored_account::for_space,
+};
+
+use kladde_files::image_labels::searchable;
+use kladde_store::{AttachmentJob, DRIVE, DrivePlan, Recognized, SearchHit, Store};
 use serde::Serialize;
 use std::{collections::BTreeSet, time::Duration};
 use tauri::{AppHandle, Manager, State};
@@ -14,6 +20,9 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 static WORK: Notify = Notify::const_new();
+const BACKFILL_ROUND: u32 = 200;
+const OFFLINE_RETRY_SECONDS: u32 = 60;
+const MISSING_RETRY_SECONDS: u32 = 900;
 
 pub fn wake() {
     WORK.notify_one();
@@ -83,6 +92,67 @@ fn record(
     }
 }
 
+enum DriveIndexed {
+    Done(Found),
+    Later(u32),
+}
+
+fn drive_plan(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Result<DrivePlan, String> {
+    let dir = part_files::folder(app)?;
+
+    vault.with(app, |store| derive::plan(store, &dir, job))
+}
+
+async fn index_drive_file(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> DriveIndexed {
+    let Ok(plan) = drive_plan(app, vault, job) else {
+        return DriveIndexed::Later(OFFLINE_RETRY_SECONDS);
+    };
+
+    match plan {
+        DrivePlan::Remote => DriveIndexed::Done(Found::empty("remote")),
+        DrivePlan::Derive(parts) => {
+            DriveIndexed::Done(derive::derive_locally(app, vault, job, &parts).await)
+        }
+        DrivePlan::Read(blobs) => match derive::read(app, vault, job, blobs).await {
+            Ok(found) => DriveIndexed::Done(found),
+            Err(DerivedError::Missing) => DriveIndexed::Later(MISSING_RETRY_SECONDS),
+            Err(DerivedError::Unavailable) => DriveIndexed::Later(OFFLINE_RETRY_SECONDS),
+            Err(DerivedError::Invalid) => DriveIndexed::Done(Found::empty("unreadable")),
+        },
+    }
+}
+
+fn record_drive(
+    store: &mut Store,
+    job: &AttachmentJob,
+    indexed: DriveIndexed,
+) -> Result<(), kladde_store::Error> {
+    match indexed {
+        DriveIndexed::Done(found) => {
+            let words = searchable(&found.labels);
+            let recognized = Recognized {
+                status: found.extraction.status,
+                text: &found.extraction.text,
+                labels: &found.labels,
+                words: &words,
+            };
+
+            store.finish_drive_file(job, &recognized)
+        }
+        DriveIndexed::Later(seconds) => store.defer_drive_file(job, seconds),
+    }
+}
+
+fn is_drive_job(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> bool {
+    vault
+        .access(app, |store| store.root_kind(job.space))
+        .is_ok_and(|kind| kind.as_deref() == Some(DRIVE))
+}
+
+fn backfill_drive(app: &AppHandle, vault: &Vault) {
+    while let Ok(true) = vault.access(app, |store| store.backfill_drive(BACKFILL_ROUND)) {}
+}
+
 pub async fn index_files(app: AppHandle) {
     WORK.notified().await;
     let vault = app.state::<Vault>();
@@ -90,7 +160,23 @@ pub async fn index_files(app: AppHandle) {
     loop {
         let mut shareable = BTreeSet::new();
 
+        backfill_drive(&app, &vault);
+
         while let Ok(Some(job)) = vault.access(&app, |store| store.next_attachment()) {
+            if is_drive_job(&app, &vault, &job) {
+                let indexed = index_drive_file(&app, &vault, &job).await;
+
+                if vault
+                    .access(&app, |store| record_drive(store, &job, indexed))
+                    .is_err()
+                {
+                    break;
+                }
+
+                crate::local_ai::semantic::wake();
+                continue;
+            }
+
             let indexed = if plays_media(&job.name) {
                 index_media(&app, &vault, &job).await
             } else {
