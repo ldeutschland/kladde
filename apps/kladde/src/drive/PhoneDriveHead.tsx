@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
@@ -23,6 +24,22 @@ interface HeadProps {
   lang: string;
 }
 
+const NEXT_KEYS = ["ArrowRight", "ArrowDown"];
+const PREVIOUS_KEYS = ["ArrowLeft", "ArrowUp"];
+
+function steppedSegment(step: string | null, key: string) {
+  const index = SEGMENTS.findIndex(([target]) => target === step);
+  const delta = NEXT_KEYS.includes(key)
+    ? 1
+    : PREVIOUS_KEYS.includes(key)
+      ? -1
+      : 0;
+
+  if (!delta || index < 0) return null;
+
+  return SEGMENTS[(index + delta + SEGMENTS.length) % SEGMENTS.length][0];
+}
+
 function DriveSegments({
   step,
   open,
@@ -33,12 +50,20 @@ function DriveSegments({
       className="segmented drivesegments"
       role="radiogroup"
       aria-label={t("drive")}
+      onKeyDown={(e) => {
+        const next = steppedSegment(step, e.key);
+
+        if (!next) return;
+        e.preventDefault();
+        open(next);
+      }}
     >
       {SEGMENTS.map(([target, word]) => (
         <button
           key={target}
           role="radio"
           aria-checked={step === target}
+          tabIndex={step === target ? 0 : -1}
           onClick={() => step !== target && open(target)}
         >
           {t(word)}
@@ -86,9 +111,15 @@ export function sheetEntries(entries: ContextEntry[]): SheetEntry[] {
   );
 }
 
-export function DriveToolBar({ entries }: { entries: SheetEntry[] }) {
+export function DriveToolBar({
+  entries,
+  label,
+}: {
+  entries: SheetEntry[];
+  label: string;
+}) {
   return (
-    <div className="drivephonetools" role="toolbar">
+    <div className="drivephonetools" role="toolbar" aria-label={label}>
       {entries.map((entry) => (
         <button
           key={entry.id}
@@ -101,6 +132,19 @@ export function DriveToolBar({ entries }: { entries: SheetEntry[] }) {
       ))}
     </div>
   );
+}
+
+function sheetKeys(e: KeyboardEvent<HTMLElement>) {
+  const delta = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+
+  if (!delta) return;
+  const items = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"),
+  );
+  const at = items.indexOf(document.activeElement as HTMLButtonElement);
+
+  e.preventDefault();
+  items[(at + delta + items.length) % items.length]?.focus();
 }
 
 export function DriveActionSheet({
@@ -116,7 +160,12 @@ export function DriveActionSheet({
 }) {
   return (
     <Panel title={title} close={close} t={t} className="driveactions">
-      <div className="driveactionlist" role="menu" aria-label={title}>
+      <div
+        className="driveactionlist"
+        role="menu"
+        aria-label={title}
+        onKeyDown={sheetKeys}
+      >
         {entries.map((entry) => (
           <button
             key={entry.id}
@@ -129,7 +178,12 @@ export function DriveActionSheet({
             }}
           >
             <span>{entry.title}</span>
-            {entry.checked && <Check />}
+            {entry.checked && (
+              <>
+                <Check aria-hidden="true" />
+                <span className="hidden">{t("driveChosen")}</span>
+              </>
+            )}
           </button>
         ))}
       </div>

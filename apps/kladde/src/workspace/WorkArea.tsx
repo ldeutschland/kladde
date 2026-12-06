@@ -38,6 +38,7 @@ function WorkContent({
   if (step || (driveTab && !page))
     return (
       <DriveArea
+        notebook={workspace.book.id}
         step={step ?? DRIVE_ROOT}
         view={step ? undefined : "root:drive"}
         folder={step ? folderOf(step) : null}

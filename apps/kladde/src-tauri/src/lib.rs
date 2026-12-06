@@ -84,6 +84,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     ));
     tauri::async_runtime::spawn(attachments::search_index::index_files(app.handle().clone()));
     tauri::async_runtime::spawn(attachments::downloads::run(app.handle().clone()));
+    tauri::async_runtime::spawn(drive::versions::run(app.handle().clone()));
     tauri::async_runtime::spawn(local_ai::semantic::index(app.handle().clone()));
     platform::app_lifecycle::start(app.handle().clone());
     capture::audio_notes::start(app.handle().clone());
@@ -210,6 +211,12 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         drive::offline::drive_offline_usage,
         drive::folder_export::drive_export_folder,
         drive::file_states::drive_file_states,
+        drive::reuse::drive_reuse_part,
+        drive::versions::drive_prune_file,
+        drive::versions::drive_delete_versions,
+        drive::versions::drive_fetch_revision,
+        drive::versions::drive_heads,
+        drive::links::drive_linked_in,
         drive::quick_look::drive_quick_look,
         drive::quick_look::drive_quick_look_thumbnail,
         drive::search::drive_search,

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { TriangleAlert, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { T, Word } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import { childPages, drivePlace, type DriveItem } from "./drive";
 import { formatBytes, formatDate } from "./driveFormat";
 import { extensionOf } from "./driveLayout";
 import { DriveThumb } from "./DriveThumb";
-import { fileState } from "./revisions";
+import { ConflictBanner } from "./ConflictBanner";
+import { useFileState } from "./useFileState";
+import { linkedIn, type LinkedPage } from "./driveLinkCopy";
 import { recognized, type Recognition, type TextState } from "./searching";
 
 interface InspectorProps {
@@ -15,38 +17,77 @@ interface InspectorProps {
   t: T;
   lang: string;
   close: () => void;
-}
-
-interface FileFacts {
-  versions: number;
-  conflict: boolean;
+  versions?: (item: DriveItem) => void;
+  notebook?: string;
+  openPage?: (id: string) => void;
 }
 
 function useFileFacts(drive: Notebook, item: DriveItem) {
-  const [facts, setFacts] = useState<FileFacts | null>(null);
+  const loaded = useFileState(drive, item.id);
+
+  if (item.kind !== "file" || !loaded) return null;
+  const { state } = loaded;
+
+  return {
+    state,
+    versions: state.revisions.filter((revision) => !revision.dropped).length,
+  };
+}
+
+function useLinkedIn(drive: Notebook, item: DriveItem) {
+  const [links, setLinks] = useState<LinkedPage[]>([]);
 
   useEffect(() => {
     let live = true;
 
-    setFacts(null);
-    if (item.kind === "file")
-      drive.load(item.id).then(
-        (entry) => {
-          const state = fileState(entry);
-          const kept = state.revisions.filter((revision) => !revision.dropped);
-
-          if (live)
-            setFacts({ versions: kept.length, conflict: state.conflict });
-        },
-        () => live && setFacts(null),
-      );
+    setLinks([]);
+    linkedIn(drive.id, item.id).then(
+      (found) => live && setLinks(found),
+      () => live && setLinks([]),
+    );
 
     return () => {
       live = false;
     };
-  }, [drive, item.id, item.kind, item.revision]);
+  }, [drive, item.id]);
 
-  return facts;
+  return links;
+}
+
+function LinkedIn({
+  links,
+  notebook,
+  openPage,
+  t,
+}: {
+  links: LinkedPage[];
+  notebook?: string;
+  openPage?: (id: string) => void;
+  t: T;
+}) {
+  if (!links.length) return null;
+
+  return (
+    <section className="drivelinkedin" aria-label={t("driveLinkedIn")}>
+      <h3>{t("driveLinkedIn")}</h3>
+      <ul>
+        {links.map((link) => (
+          <li key={link.id}>
+            {link.space === notebook && openPage ? (
+              <button onClick={() => openPage(link.id)}>
+                {link.title || t("untitled")}
+              </button>
+            ) : (
+              <span>
+                {link.title || t("untitled")}{" "}
+                <small>({t("driveOtherNotebook")})</small>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function kindOf(item: DriveItem, t: T) {
@@ -97,8 +138,12 @@ function OneItem({
   item,
   t,
   lang,
+  versions,
+  notebook,
+  openPage,
 }: Omit<InspectorProps, "chosen" | "close"> & { item: DriveItem }) {
   const facts = useFileFacts(drive, item);
+  const links = useLinkedIn(drive, item);
   const recognition = useRecognition(drive, item);
   const size =
     item.kind === "file"
@@ -112,11 +157,14 @@ function OneItem({
     <>
       <DriveThumb space={drive.id} item={item} className="driveinspectthumb" />
       <h2>{item.name}</h2>
-      {facts?.conflict && (
-        <p className="driveconflict" role="note">
-          <TriangleAlert />
-          {t("driveConflict")}
-        </p>
+      {facts && (
+        <ConflictBanner
+          drive={drive}
+          id={item.id}
+          state={facts.state}
+          t={t}
+          lang={lang}
+        />
       )}
       <dl>
         <Fact label={t("driveKind")} value={kindOf(item, t)} />
@@ -129,8 +177,21 @@ function OneItem({
           label={t("driveLocation")}
           value={drivePlace(drive, item.parent, t("drive"))}
         />
-        {facts && (
+        {facts && !versions && (
           <Fact label={t("driveVersions")} value={String(facts.versions)} />
+        )}
+        {facts && versions && (
+          <>
+            <dt>{t("driveVersions")}</dt>
+            <dd>
+              <button
+                className="driveversionslink"
+                onClick={() => versions(item)}
+              >
+                {facts.versions}
+              </button>
+            </dd>
+          </>
         )}
         {recognition && (
           <Fact
@@ -145,6 +206,7 @@ function OneItem({
           />
         )}
       </dl>
+      <LinkedIn links={links} notebook={notebook} openPage={openPage} t={t} />
     </>
   );
 }

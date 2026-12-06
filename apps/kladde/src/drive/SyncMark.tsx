@@ -1,5 +1,6 @@
 import {
   Check,
+  TriangleAlert,
   Cloud,
   CloudDownload,
   CloudUpload,
@@ -16,6 +17,12 @@ const MARKS: Partial<Record<FileSync, [LucideIcon, Word]>> = {
   downloading: [CloudDownload, "driveStateDownloading"],
   synced: [Check, "driveStateSynced"],
 };
+
+export function syncWord(state: FileSync | undefined, t: T) {
+  const mark = state && MARKS[state];
+
+  return mark ? t(mark[1]) : "";
+}
 
 export function SyncMark({ state, t }: { state?: FileSync; t: T }) {
   const mark = state && MARKS[state];
@@ -47,6 +54,21 @@ export function PinMark({ pinned, t }: { pinned: boolean; t: T }) {
       title={t("driveOffline")}
     >
       <Pin />
+    </span>
+  );
+}
+
+export function ConflictMark({ conflict, t }: { conflict?: boolean; t: T }) {
+  if (!conflict) return null;
+
+  return (
+    <span
+      className="drivestate driveconflictmark"
+      role="img"
+      aria-label={t("driveConflictMark")}
+      title={t("driveConflictMark")}
+    >
+      <TriangleAlert />
     </span>
   );
 }

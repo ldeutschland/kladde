@@ -185,7 +185,7 @@ fn write_note(tx: &Connection, note: &Note, id: &str, rev: i64, now: i64) -> Res
     search::refresh_files(tx, note)?;
     listing::refresh(tx, note)?;
     listing::mark_row(tx, note)?;
-    search::index_words(tx, id)?;
+    search::index_words(tx, note.id)?;
 
     replace_backlinks(tx, id, &note.links)
 }

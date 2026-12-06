@@ -1,12 +1,17 @@
-use super::is_drive_file;
+use super::{
+    is_drive_file,
+    reuse::{Reuser, after_reuse, base_parts},
+};
+
 use crate::{
-    attachments::encrypted_files::{Saved, store_parts},
+    attachments::encrypted_files::{Saved, store_parts, store_parts_reusing},
     notebook::vault::Vault,
 };
 
 use kladde_store::{MAX_REVISION_PARTS, PART_BYTES};
 use serde::Serialize;
 use std::{
+    cell::Cell,
     collections::BTreeMap,
     fs::{File, Metadata},
     os::unix::fs::MetadataExt,
@@ -227,12 +232,39 @@ fn extension_media(name: &str) -> String {
     }
 }
 
+fn store_reusing(
+    app: &AppHandle,
+    vault: &Vault,
+    file: &mut File,
+    (space, doc): (Uuid, Uuid),
+    base: Uuid,
+) -> Result<Saved, String> {
+    let listed = base_parts(app, vault, space, doc, base)?;
+    let reuser = Reuser {
+        app,
+        vault,
+        space,
+        doc,
+        base: &listed,
+        reused: Cell::new(Vec::new()),
+    };
+
+    let saved = reuser.with(|reuse| store_parts_reusing(app, vault, space, doc, file, reuse))?;
+    let reused = reuser.reused.take();
+
+    if !reused.is_empty() {
+        after_reuse(app, vault, space, &reused);
+    }
+
+    Ok(saved)
+}
+
 fn import_from(
     app: &AppHandle,
     vault: &Vault,
     source: &Source,
-    space: Uuid,
-    doc: Uuid,
+    (space, doc): (Uuid, Uuid),
+    base: Option<Uuid>,
 ) -> Result<Saved, String> {
     if !vault.access(app, |store| is_drive_file(store, space, doc))? {
         return Err(NOT_A_FILE.into());
@@ -240,13 +272,21 @@ fn import_from(
 
     let mut file = opened(source)?;
 
-    store_parts(app, vault, space, doc, &mut file)
+    match base {
+        Some(base) => store_reusing(app, vault, &mut file, (space, doc), base),
+        None => store_parts(app, vault, space, doc, &mut file),
+    }
 }
 
-fn import(app: &AppHandle, token: Uuid, space: Uuid, doc: Uuid) -> Result<Saved, String> {
+fn import(
+    app: &AppHandle,
+    token: Uuid,
+    (space, doc): (Uuid, Uuid),
+    base: Option<Uuid>,
+) -> Result<Saved, String> {
     let vault = app.state::<Vault>();
     let source = take(token)?;
-    let outcome = import_from(app, &vault, &source, space, doc);
+    let outcome = import_from(app, &vault, &source, (space, doc), base);
 
     discard(&source);
 
@@ -386,8 +426,9 @@ pub async fn drive_import(
     token: Uuid,
     space: Uuid,
     doc: Uuid,
+    base: Option<Uuid>,
 ) -> Result<Saved, String> {
-    tauri::async_runtime::spawn_blocking(move || import(&app, token, space, doc))
+    tauri::async_runtime::spawn_blocking(move || import(&app, token, (space, doc), base))
         .await
         .map_err(|_| UNAVAILABLE)?
 }

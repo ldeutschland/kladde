@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownUp,
   HardDrive,
@@ -144,6 +144,7 @@ const ACTION_LOOKS: Record<FileAction, [Word, typeof Pause]> = {
 
 function RowActions({ row, props }: { row: Row; props: PanelProps }) {
   const { guard, t } = props;
+  const name = nameOf(props.drive, row, t);
   const action = fileAction(row);
   const cancellable = row.direction === "down";
 
@@ -155,6 +156,7 @@ function RowActions({ row, props }: { row: Row; props: PanelProps }) {
         <RowButton
           word={ACTION_LOOKS[action][0]}
           Icon={ACTION_LOOKS[action][1]}
+          name={name}
           t={t}
           run={() =>
             guard(() => changeFileTransfer(action, row.doc, row.direction))
@@ -165,6 +167,7 @@ function RowActions({ row, props }: { row: Row; props: PanelProps }) {
         <RowButton
           word="cancel"
           Icon={X}
+          name={name}
           t={t}
           run={() => guard(() => cancelFileTransfer(row.doc))}
         />
@@ -176,16 +179,18 @@ function RowActions({ row, props }: { row: Row; props: PanelProps }) {
 function RowButton({
   word,
   Icon,
+  name,
   t,
   run,
 }: {
   word: Word;
   Icon: typeof Pause;
+  name: string;
   t: T;
   run: () => void;
 }) {
   return (
-    <button aria-label={t(word)} title={t(word)} onClick={run}>
+    <button aria-label={`${t(word)}: ${name}`} title={t(word)} onClick={run}>
       <Icon />
     </button>
   );
@@ -196,6 +201,9 @@ function TransferRow({ row, props }: { row: Row; props: PanelProps }) {
   const name = nameOf(drive, row, t);
   const { running, job } = row;
   const pace = running ? transfers.paces.get(row.key) : undefined;
+  const text = running
+    ? progressText(running, pace, transfers.overview.paused, t, lang)
+    : job && stateText(job, t);
 
   return (
     <li data-state={job?.state ?? "running"}>
@@ -208,13 +216,10 @@ function TransferRow({ row, props }: { row: Row; props: PanelProps }) {
           max={running.total || 1}
           value={running.done}
           aria-label={name}
+          aria-valuetext={text || undefined}
         />
       )}
-      <small>
-        {running
-          ? progressText(running, pace, transfers.overview.paused, t, lang)
-          : job && stateText(job, t)}
-      </small>
+      <small>{text}</small>
     </li>
   );
 }
@@ -322,18 +327,43 @@ function TransfersPanel(props: PanelProps) {
   );
 }
 
+function useTransferNews(count: number, problem: string | null, t: T) {
+  const [news, setNews] = useState("");
+  const before = useRef({ count, problem });
+
+  useEffect(() => {
+    const was = before.current;
+
+    before.current = { count, problem };
+    if (problem && problem !== was.problem) setNews(t("driveTransfersProblem"));
+    else if (!count && was.count) setNews(t("driveTransfersDone"));
+  }, [count, problem, t]);
+
+  return news;
+}
+
+function buttonLabel(title: string, count: number, problem: boolean, t: T) {
+  const counted = count ? title + " (" + count + ")" : title;
+
+  return problem ? counted + ", " + t("driveTransfersProblem") : counted;
+}
+
 export function TransfersButton(props: Omit<PanelProps, "transfers">) {
   const transfers = useTransfers();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const { problem } = transfers.overview;
   const count = pendingCount(transfers);
   const title = props.t("transfers");
+  const news = useTransferNews(count, problem ?? null, props.t);
 
   return (
     <>
+      <span className="hidden" role="status">
+        {news}
+      </span>
       <button
         className="drivetransfersbutton"
-        aria-label={count ? title + " (" + count + ")" : title}
+        aria-label={buttonLabel(title, count, !!problem, props.t)}
         title={title}
         aria-haspopup="dialog"
         onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
@@ -374,6 +404,17 @@ function capsuleText(transfers: Transfers, count: number, t: T) {
     .replace("{percent}", String(percent));
 }
 
+function capsuleLabel(transfers: Transfers, count: number, t: T) {
+  const { overview } = transfers;
+  const percent = overview.total
+    ? Math.floor((overview.done * 100) / overview.total)
+    : 0;
+
+  return t("driveCapsuleLabel")
+    .replace("{count}", String(count))
+    .replace("{percent}", String(percent));
+}
+
 export function TransfersCapsule(props: Omit<PanelProps, "transfers">) {
   const transfers = useTransfers();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -386,6 +427,7 @@ export function TransfersCapsule(props: Omit<PanelProps, "transfers">) {
     <>
       <button
         className="drivecapsule"
+        aria-label={capsuleLabel(transfers, count, props.t)}
         aria-haspopup="dialog"
         data-problem={transfers.overview.problem ?? undefined}
         onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}

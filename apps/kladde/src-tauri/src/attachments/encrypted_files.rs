@@ -125,7 +125,7 @@ fn legacy_asset(store: &Store, space: Uuid, id: Uuid) -> Result<Option<Local>, S
         .map_err(|_| "Invalid local file".into())
 }
 
-pub(super) fn local_in(
+pub(crate) fn local_in(
     store: &Store,
     dir: &Path,
     space: Uuid,
@@ -233,35 +233,85 @@ fn forget_parts(app: &AppHandle, vault: &Vault, space: Uuid, parts: &[Uuid]) {
     }
 }
 
+pub type Reuse<'a> = &'a dyn Fn(usize, &str) -> Option<Uuid>;
+
+fn next_part(source: &mut impl std::io::Read) -> Result<Zeroizing<Vec<u8>>, String> {
+    use std::io::Read;
+
+    let mut part = Zeroizing::new(Vec::new());
+
+    source
+        .by_ref()
+        .take(FILE_PART_BYTES as u64)
+        .read_to_end(&mut part)
+        .map_err(|_| "File could not be read")?;
+
+    Ok(part)
+}
+
+#[derive(Default)]
+struct Storing {
+    saved: Saved,
+    fresh: Vec<Uuid>,
+}
+
 fn store_all_parts(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
     doc: Uuid,
     source: &mut impl std::io::Read,
-    saved: &mut Saved,
+    storing: &mut Storing,
+    reuse: Reuse,
 ) -> Result<(), String> {
-    use std::io::Read;
-
     loop {
-        let mut part = Zeroizing::new(Vec::new());
+        let part = next_part(source)?;
 
-        source
-            .by_ref()
-            .take(FILE_PART_BYTES as u64)
-            .read_to_end(&mut part)
-            .map_err(|_| "File could not be read")?;
         if part.is_empty() {
             return Ok(());
         }
+
+        let saved = &mut storing.saved;
 
         if saved.parts.len() == kladde_store::MAX_FILE_PARTS {
             return Err("File has too many parts".into());
         }
 
+        let hash = hex::encode(content_hash(&part));
+        let id = match reuse(saved.parts.len(), &hash) {
+            Some(reused) => reused,
+            None => {
+                let stored = store_new(app, vault, space, doc, &part)?;
+
+                storing.fresh.push(stored);
+
+                stored
+            }
+        };
+
         saved.size += part.len() as u64;
-        saved.sha256.push(hex::encode(content_hash(&part)));
-        saved.parts.push(store_new(app, vault, space, doc, &part)?);
+        saved.sha256.push(hash);
+        saved.parts.push(id);
+    }
+}
+
+pub fn store_parts_reusing(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    source: &mut impl std::io::Read,
+    reuse: Reuse,
+) -> Result<Saved, String> {
+    let mut storing = Storing::default();
+
+    match store_all_parts(app, vault, space, doc, source, &mut storing, reuse) {
+        Ok(()) => Ok(storing.saved),
+        Err(problem) => {
+            forget_parts(app, vault, space, &storing.fresh);
+
+            Err(problem)
+        }
     }
 }
 
@@ -272,16 +322,7 @@ pub fn store_parts(
     doc: Uuid,
     source: &mut impl std::io::Read,
 ) -> Result<Saved, String> {
-    let mut saved = Saved::default();
-
-    match store_all_parts(app, vault, space, doc, source, &mut saved) {
-        Ok(()) => Ok(saved),
-        Err(problem) => {
-            forget_parts(app, vault, space, &saved.parts);
-
-            Err(problem)
-        }
-    }
+    store_parts_reusing(app, vault, space, doc, source, &|_, _| None)
 }
 
 pub fn store_new(

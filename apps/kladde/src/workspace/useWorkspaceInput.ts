@@ -79,6 +79,7 @@ function nativeMenuEntries(
 
   if (!mobile) return { add: [], page: [], tool: [] };
   if (drive) return { add: drive.add, page: drive.more, tool: drive.tools };
+  if (inDrive(model)) return { add: [], page: [], tool: [] };
   const add = addMenuEntries(t, quickActionsFor(model, actions));
 
   if (!page) return { add, page: [], tool: [] };
@@ -135,6 +136,7 @@ function runChromeAction(
   if (runMenuPick(menus, action)) return;
   if (drive && action === "add") return drive.showAdd();
   if (drive && action === "more") return drive.showMore();
+  if (inDrive(model) && (action === "add" || action === "more")) return;
   if (action === "home" || action === "pages" || action === "drive")
     navigation.showTab(action);
   if (action === "search") actions.showSearch();

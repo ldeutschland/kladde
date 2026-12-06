@@ -22,19 +22,19 @@ const PINNED_FILES: &str = "WITH RECURSIVE pinned(id,depth) AS (
     SELECT n.id,0 FROM drive_pins p JOIN notes n ON n.id=p.doc
      WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file')
     UNION
-    SELECT n.id,s.depth+1 FROM notes n JOIN pinned s ON n.parent=s.id
+    SELECT n.id,s.depth+1 FROM pinned s CROSS JOIN notes n ON n.parent=s.id
      WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file') AND s.depth<:depth
  ) SELECT DISTINCT n.id FROM pinned s JOIN notes n ON n.id=s.id WHERE n.kind='file' ORDER BY n.id";
 const IS_PINNED: &str = "WITH RECURSIVE up(id,depth) AS (
     SELECT id,0 FROM notes WHERE id=:doc AND space=:space AND archived=0 AND kind='file'
     UNION
-    SELECT n.parent,u.depth+1 FROM notes n JOIN up u ON n.id=u.id
+    SELECT n.parent,u.depth+1 FROM up u CROSS JOIN notes n ON n.id=u.id
      WHERE n.space=:space AND n.parent IS NOT NULL AND n.parent!=:space AND u.depth<:depth
  ) SELECT exists(SELECT 1 FROM up JOIN drive_pins p ON p.doc=up.id)";
 const FILES_BELOW: &str = "WITH RECURSIVE below(id,depth) AS (
     SELECT id,0 FROM notes WHERE id=:doc AND space=:space AND archived=0 AND kind IN ('folder','file')
     UNION
-    SELECT n.id,b.depth+1 FROM notes n JOIN below b ON n.parent=b.id
+    SELECT n.id,b.depth+1 FROM below b CROSS JOIN notes n ON n.parent=b.id
      WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file') AND b.depth<:depth
  ) SELECT DISTINCT n.id FROM below b JOIN notes n ON n.id=b.id WHERE n.kind='file'";
 const DRIVE_SIZE: &str = "SELECT size FROM drive_meta WHERE doc=?1";

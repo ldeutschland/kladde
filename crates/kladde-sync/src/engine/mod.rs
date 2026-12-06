@@ -23,6 +23,9 @@ mod format_tests;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, feature = "loopback-test"))]
+mod pruned_deletion_tests;
+
 pub use closings::remember_fresh_sign_in;
 pub use deletions::{erase_blob, remove_space};
 pub use relay_features::{Relay, handshake};

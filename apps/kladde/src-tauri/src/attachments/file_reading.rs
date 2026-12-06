@@ -12,11 +12,13 @@ use crate::{
 };
 
 use kladde_store::{DerivedBlob, Listing};
+use kladde_sync::account::Access;
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const JOINED_LIMIT: usize = 256 * 1024 * 1024;
+const DEVICE_FULL: &str = "Device full";
 const SEALED_OVERHEAD: usize = 64 * 1024;
 
 #[tauri::command]
@@ -129,13 +131,13 @@ async fn joined(
     Ok(whole)
 }
 
-async fn fetch_part(
+async fn fetched(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
     doc: Uuid,
     id: Uuid,
-) -> Result<Local, FileReadError> {
+) -> Result<(Access, Local), FileReadError> {
     let access = for_space(vault, app, space)?;
 
     if access.space != space {
@@ -151,11 +153,48 @@ async fn fetch_part(
     let http = kladde_sync::http().map_err(|e| e.to_string())?;
     let item = fetch_opened(&http, &access, id, doc, listing).await?;
 
+    Ok((access, item))
+}
+
+async fn fetch_part(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    id: Uuid,
+) -> Result<Local, FileReadError> {
+    let (access, item) = fetched(app, vault, space, doc, id).await?;
+
     if make_room(app, vault, space, doc, Need::Open) == Fit::Keep {
         keep_fetched(app, vault, &access, &item)?;
     }
 
     Ok(item)
+}
+
+pub async fn hold_revision(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    revision: Uuid,
+) -> Result<(), FileReadError> {
+    for part in parts_of(app, vault, space, doc, revision)? {
+        if is_stored(app, vault, space, part)? {
+            touch(app, vault, part);
+            continue;
+        }
+
+        let (access, item) = fetched(app, vault, space, doc, part).await?;
+
+        if make_room(app, vault, space, doc, Need::Hold) != Fit::Keep {
+            return Err(FileReadError::Unavailable(DEVICE_FULL.into()));
+        }
+
+        keep_fetched(app, vault, &access, &item)?;
+    }
+
+    Ok(())
 }
 
 fn touch(app: &AppHandle, vault: &Vault, id: Uuid) {

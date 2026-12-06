@@ -6,7 +6,13 @@ import {
   type Page,
 } from "../notebook/notebook";
 import type { SyncChoice } from "../sync/useSyncBooks";
-import { importPickedFile, type PickedFile } from "./nativePicking";
+import { applyRemote } from "../sync/sync";
+import {
+  discardPicked,
+  importPickedFile,
+  type PickedFile,
+} from "./nativePicking";
+import { deviceKind } from "./deviceKind";
 import { command, rawCommand } from "../platform/native";
 import {
   FILE_ID,
@@ -17,8 +23,11 @@ import {
 import {
   MAX_FILE_BYTES,
   MAX_NAME_CHARS,
+  type Revision,
   type RevisionMeta,
   fileState,
+  hasRoom,
+  partCount,
   recordRevision,
   validType,
 } from "./revisions";
@@ -98,6 +107,7 @@ interface DriveStatus {
 }
 
 export const DRIVE_OFF = "Drive switched off here";
+export const TOO_MANY_VERSIONS = "Too many versions";
 
 export async function driveSwitchedOff() {
   const status = await command<DriveStatus>("drive_status");
@@ -201,10 +211,46 @@ export function createFolder(
   return drive.add(driveName(name), "folder", parent);
 }
 
-async function storeDriveParts(drive: Notebook, doc: string, file: Blob) {
+interface PartSlot {
+  drive: Notebook;
+  doc: string;
+  base: Revision | null;
+  index: number;
+}
+
+async function reusedPart(slot: PartSlot, hash: string) {
+  const { drive, doc, base, index } = slot;
+  const part = base?.parts[index];
+
+  if (!part || base?.sha256[index] !== hash) return null;
+  const reused = await command<unknown>("drive_reuse_part", {
+    space: drive.id,
+    doc,
+    part,
+    sha256: hash,
+  }).catch(() => false);
+
+  return reused === true ? part : null;
+}
+
+async function uploadedPart(slot: PartSlot, part: Blob) {
+  const headers = { "kladde-space": slot.drive.id, "kladde-doc": slot.doc };
+  const bytes = new Uint8Array(await part.arrayBuffer());
+  const id = await rawCommand<string>("drive_add_part", bytes, headers);
+
+  if (typeof id !== "string" || !FILE_ID.test(id)) throw Error("Invalid file");
+
+  return id;
+}
+
+async function storeDriveParts(
+  drive: Notebook,
+  doc: string,
+  file: Blob,
+  base: Revision | null,
+) {
   if (file.size > MAX_FILE_BYTES) throw Error("File too large");
   const stored: StoredParts = { parts: [], sha256: [] };
-  const headers = { "kladde-space": drive.id, "kladde-doc": doc };
 
   for (
     let offset = 0;
@@ -212,13 +258,13 @@ async function storeDriveParts(drive: Notebook, doc: string, file: Blob) {
     offset += FILE_PART_BYTES
   ) {
     const part = file.slice(offset, offset + FILE_PART_BYTES);
-    const bytes = new Uint8Array(await part.arrayBuffer());
-    const id = await rawCommand<string>("drive_add_part", bytes, headers);
+    const hash = await contentHash(part);
+    const slot = { drive, doc, base, index: stored.parts.length };
 
-    if (typeof id !== "string" || !FILE_ID.test(id))
-      throw Error("Invalid file");
-    stored.parts.push(id);
-    stored.sha256.push(await contentHash(part));
+    stored.parts.push(
+      (await reusedPart(slot, hash)) ?? (await uploadedPart(slot, part)),
+    );
+    stored.sha256.push(hash);
   }
 
   return stored;
@@ -257,12 +303,13 @@ export function listRevision(
 async function storeRevision(
   drive: Notebook,
   entry: Entry,
+  meta: RevisionMeta,
   file: File,
-  base: string | null,
+  base: Revision | null,
 ) {
-  const meta = describe(file);
-  const stored = await storeDriveParts(drive, entry.id, file);
-  const revision = recordRevision(entry, stored, meta, base);
+  const stored = await storeDriveParts(drive, entry.id, file, base);
+  const by = await deviceKind();
+  const revision = recordRevision(entry, stored, meta, base?.id ?? null, by);
 
   listRevision(drive, entry, meta, revision.id);
   await drive.flush();
@@ -278,7 +325,7 @@ export async function addFile(
   const entry = drive.add(driveName(file.name), "file", parent);
 
   await drive.flush();
-  await storeRevision(drive, entry, file, null);
+  await storeRevision(drive, entry, describe(file), file, null);
 
   return entry;
 }
@@ -301,7 +348,13 @@ export async function addPicked(
       size: saved.size,
       modified: boundedTime(picked.modified),
     };
-    const revision = recordRevision(entry, saved, meta, null);
+    const revision = recordRevision(
+      entry,
+      saved,
+      meta,
+      null,
+      await deviceKind(),
+    );
 
     listRevision(drive, entry, meta, revision.id);
     await drive.flush();
@@ -313,17 +366,155 @@ export async function addPicked(
   return entry;
 }
 
-export async function replaceFile(drive: Notebook, id: string, file: File) {
+async function fileEntry(drive: Notebook, id: string) {
   const entry = await drive.load(id);
 
   if (entry.kind !== "file") throw Error("Not a file");
 
-  return storeRevision(
-    drive,
-    entry,
-    file,
-    fileState(entry).current?.id ?? null,
+  return entry;
+}
+
+async function roomFor(drive: Notebook, entry: Entry, size: number) {
+  const parts = partCount(size);
+
+  await drive.flush();
+  const fits = await command<unknown>("drive_prune_file", {
+    space: drive.id,
+    doc: entry.id,
+    parts,
+  });
+
+  await applyRemote(drive, entry.id);
+  const state = fileState(entry);
+
+  if (fits === false || !hasRoom(state, parts)) throw Error(TOO_MANY_VERSIONS);
+
+  return state.current;
+}
+
+function versionMeta(drive: Notebook, entry: Entry, meta: RevisionMeta) {
+  const title = drive.pages.get(entry.id)?.title ?? meta.name;
+
+  return { ...meta, name: driveName(title) };
+}
+
+export async function addVersion(drive: Notebook, id: string, file: File) {
+  const entry = await fileEntry(drive, id);
+  const base = await roomFor(drive, entry, file.size);
+  const meta = versionMeta(drive, entry, describe(file));
+
+  return storeRevision(drive, entry, meta, file, base);
+}
+
+export function replaceFile(drive: Notebook, id: string, file: File) {
+  return addVersion(drive, id, file);
+}
+
+async function pickedVersion(
+  drive: Notebook,
+  entry: Entry,
+  picked: PickedFile,
+) {
+  const base = await roomFor(drive, entry, picked.size);
+  const saved = await importPickedFile(
+    picked.token,
+    drive.id,
+    entry.id,
+    base?.id ?? null,
   );
+  const meta = versionMeta(drive, entry, {
+    name: picked.name,
+    type: validType(picked.type) ? picked.type : "",
+    size: saved.size,
+    modified: boundedTime(picked.modified),
+  });
+  const revision = recordRevision(
+    entry,
+    saved,
+    meta,
+    base?.id ?? null,
+    await deviceKind(),
+  );
+
+  listRevision(drive, entry, meta, revision.id);
+  await drive.flush();
+
+  return revision;
+}
+
+export async function restoredVersion(
+  drive: Notebook,
+  id: string,
+  revision: Revision,
+) {
+  const entry = await fileEntry(drive, id);
+  const base = await roomFor(drive, entry, revision.size);
+  const meta = versionMeta(drive, entry, {
+    name: revision.name,
+    type: revision.type,
+    size: revision.size,
+    modified: revision.modified,
+  });
+  const stored = { parts: revision.parts, sha256: revision.sha256 };
+  const by = await deviceKind();
+  const restored = recordRevision(entry, stored, meta, base?.id ?? null, by);
+
+  listRevision(drive, entry, meta, restored.id);
+  await drive.flush();
+
+  return restored;
+}
+
+function dropOthers(entry: Entry, heads: string[], kept: string) {
+  const files = entry.doc.getMap<Record<string, unknown>>("files");
+
+  for (const id of heads.filter((head) => head !== kept)) {
+    const listed = files.get(id);
+
+    if (listed) files.set(id, { ...listed, dropped: true });
+  }
+}
+
+export async function keepVersion(
+  drive: Notebook,
+  id: string,
+  chosen: Revision,
+) {
+  const entry = await fileEntry(drive, id);
+
+  await roomFor(drive, entry, chosen.size);
+  const { heads } = fileState(entry);
+
+  if (heads.length < 2 || !heads.includes(chosen.id)) return null;
+  const { name, type, size, modified } = chosen;
+  const meta = versionMeta(drive, entry, { name, type, size, modified });
+  const stored = { parts: chosen.parts, sha256: chosen.sha256 };
+  const kept = recordRevision(
+    entry,
+    stored,
+    meta,
+    chosen.id,
+    await deviceKind(),
+  );
+
+  dropOthers(entry, heads, chosen.id);
+  listRevision(drive, entry, meta, kept.id);
+  await drive.flush();
+
+  return kept;
+}
+
+export async function addPickedVersion(
+  drive: Notebook,
+  id: string,
+  picked: PickedFile,
+) {
+  try {
+    return await pickedVersion(drive, await fileEntry(drive, id), picked);
+  } catch (error) {
+    await discardPicked([picked.token]).catch(() => undefined);
+    throw error;
+  }
 }
 
 export function moveItem(drive: Notebook, id: string, parent: string | null) {

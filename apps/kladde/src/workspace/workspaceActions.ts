@@ -171,6 +171,7 @@ function aiActionsFor(model: WorkspaceModel, pages: PageActions) {
 
   return {
     openAi,
+    openDriveItem: (id: string) => void openDriveSource(id),
     toggleAi: () => (ai.open ? ai.close() : openAi()),
     openFromAi,
     openSource,

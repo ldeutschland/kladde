@@ -10,6 +10,8 @@ import { DrivePreview } from "./DrivePreview";
 import { DRIVE_ROOT, driveStep } from "./driveSteps";
 import { useGuard } from "./guard";
 import { PhoneDriveHead } from "./PhoneDriveHead";
+import { useViewMenus } from "./useViewMenus";
+import { useFocusOnArrival } from "./useFocusOnArrival";
 
 const RECENT_LIMIT = 100;
 
@@ -97,11 +99,21 @@ export function DriveRecent(props: RecentProps) {
   const { drive, step, t, viewRef } = props;
   const [problem, setProblem] = useState("");
   const guard = useGuard(setProblem);
+
+  useFocusOnArrival(step, viewRef);
   const files = useFileOpening(drive, guard);
   const entries = recentFiles(drive);
+  const menus = useViewMenus({
+    drive,
+    mobile: !!props.mobile,
+    title: t("driveRecent"),
+    more: [],
+    t,
+    guard,
+  });
 
   return (
-    <article className="driveview" ref={viewRef} data-view={step}>
+    <article className="driveview" ref={viewRef} data-view={step} tabIndex={-1}>
       {props.mobile ? (
         <PhoneDriveHead
           drive={drive}
@@ -118,6 +130,11 @@ export function DriveRecent(props: RecentProps) {
       {problem && (
         <p className="driveproblem" role="alert">
           {problem}
+        </p>
+      )}
+      {menus.busy && (
+        <p className="drivenote" role="status">
+          {menus.busy}
         </p>
       )}
       {entries.length ? (
@@ -152,6 +169,7 @@ export function DriveRecent(props: RecentProps) {
           close={() => files.setShown(null)}
         />
       )}
+      {menus.nodes}
     </article>
   );
 }

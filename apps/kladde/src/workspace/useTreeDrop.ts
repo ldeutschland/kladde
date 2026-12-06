@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { carriesDrive } from "../drive/driveDrag";
+import { useSpringOpen } from "../ui/useSpringOpen";
 import { command } from "../platform/native";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
@@ -30,6 +32,7 @@ interface TreeDropOptions {
   t: T;
   notify: (text: string) => void;
   importInto: (files: File[], parent: string | null) => void;
+  open?: (id: string) => void;
 }
 
 const OPEN_DELAY_MS = 600;
@@ -145,8 +148,18 @@ export function useTreeDrop(options: TreeDropOptions) {
   const { moved, movePage } = usePageMove(options);
   const delayedOpen = useDelayedOpen(book, options.closed);
   const { hint, showHint } = useDropHint(delayedOpen);
+  const spring = useSpringOpen();
 
   function dragOverRow(event: DragEvent<HTMLElement>, page: Page) {
+    if (carriesDrive(event) && options.open) {
+      const open = options.open;
+
+      event.stopPropagation();
+      spring.start(page.id, () => open(page.id));
+
+      return;
+    }
+
     if (!carriesDrop(event)) return;
     event.stopPropagation();
     scrollTree(event);
@@ -216,8 +229,10 @@ export function useTreeDrop(options: TreeDropOptions) {
   }
 
   function leaveTree(event: DragEvent<HTMLElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-      showHint(null);
+    if (event.currentTarget.contains(event.relatedTarget as Node | null))
+      return;
+    showHint(null);
+    spring.stop();
   }
 
   return { hint, moved, showHint, dragOverRow, drop, dragOverTree, leaveTree };

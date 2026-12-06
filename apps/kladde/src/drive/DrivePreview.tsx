@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Entry, Notebook } from "../notebook/notebook";
 import { fileBlob, localFile, streamedFile } from "../files/attachments";
@@ -7,6 +8,8 @@ import { Panel } from "../ui/dialog";
 import type { PreviewKind } from "./previewKinds";
 import type { Revision } from "./revisions";
 import { useSwipeStep } from "./useSwipeStep";
+import { ConflictBanner } from "./ConflictBanner";
+import { useFileState } from "./useFileState";
 
 const TEXT_TYPE = "text/plain";
 
@@ -23,6 +26,7 @@ interface PreviewProps {
   mobile?: boolean;
   step?: ((direction: 1 | -1) => void) | null;
   t: T;
+  lang?: string;
   notify: (text: string) => void;
   close: () => void;
 }
@@ -83,6 +87,48 @@ function TextPreview({ drive, shown, t }: PreviewProps) {
   return <pre className="drivetext">{value}</pre>;
 }
 
+function PreviewConflict({ drive, shown, t, lang }: PreviewProps) {
+  const loaded = useFileState(drive, shown.entry.id);
+
+  if (!loaded || !lang) return null;
+
+  return (
+    <ConflictBanner
+      drive={drive}
+      id={shown.entry.id}
+      state={loaded.state}
+      t={t}
+      lang={lang}
+    />
+  );
+}
+
+function PreviewSteps({ step, t }: PreviewProps) {
+  if (!step) return null;
+
+  return (
+    <div className="drivepreviewsteps">
+      <button aria-label={t("drivePreviousFile")} onClick={() => step(-1)}>
+        <ChevronLeft />
+      </button>
+      <button aria-label={t("driveNextFile")} onClick={() => step(1)}>
+        <ChevronRight />
+      </button>
+    </div>
+  );
+}
+
+function stepKeys(step: PreviewProps["step"]) {
+  return (e: KeyboardEvent<HTMLElement>) => {
+    const direction =
+      e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+
+    if (!step || !direction || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    step(direction);
+  };
+}
+
 export function DrivePreview(props: PreviewProps) {
   const { drive, shown, t, close } = props;
 
@@ -110,11 +156,15 @@ export function DrivePreview(props: PreviewProps) {
 
   return (
     <Panel title={shown.name} t={t} close={close} className="drivepreview">
-      {shown.kind === "media" ? (
-        <MediaPreview {...props} />
-      ) : (
-        <TextPreview {...props} />
-      )}
+      <div className="drivepreviewbody" onKeyDown={stepKeys(props.step)}>
+        <PreviewConflict {...props} />
+        {shown.kind === "media" ? (
+          <MediaPreview {...props} />
+        ) : (
+          <TextPreview {...props} />
+        )}
+        <PreviewSteps {...props} />
+      </div>
     </Panel>
   );
 }

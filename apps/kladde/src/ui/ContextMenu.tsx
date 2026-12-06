@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from "react";
 import {
   ClipboardPaste,
@@ -235,10 +236,32 @@ function choose(action: MenuAction) {
   action.run();
 }
 
+function itemId(menu: OpenMenu, index: number) {
+  return `contextmenu-${menu.serial}-${index}`;
+}
+
+function useMenuFocus(box: RefObject<HTMLDivElement | null>, serial: number) {
+  useEffect(() => {
+    const before = document.activeElement;
+
+    box.current?.focus({ preventScroll: true });
+
+    return () => {
+      const lost =
+        !document.activeElement || document.activeElement === document.body;
+
+      if (lost && before instanceof HTMLElement)
+        before.focus({ preventScroll: true });
+    };
+  }, [box, serial]);
+}
+
 function FloatingMenu({ menu }: { menu: OpenMenu }) {
   const box = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(-1);
   const [position, setPosition] = useState({ x: menu.x, y: menu.y });
+
+  useMenuFocus(box, menu.serial);
 
   useLayoutEffect(() => {
     const rect = box.current?.getBoundingClientRect();
@@ -293,6 +316,8 @@ function FloatingMenu({ menu }: { menu: OpenMenu }) {
       ref={box}
       className="contextmenu menu"
       role="menu"
+      tabIndex={-1}
+      aria-activedescendant={active >= 0 ? itemId(menu, active) : undefined}
       style={{ left: position.x, top: position.y }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.preventDefault()}
@@ -304,8 +329,10 @@ function FloatingMenu({ menu }: { menu: OpenMenu }) {
         ) : (
           <button
             key={index}
+            id={itemId(menu, index)}
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className={entry.danger ? "danger" : undefined}
             disabled={entry.disabled}
             data-active={index === active || undefined}

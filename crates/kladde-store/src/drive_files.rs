@@ -39,9 +39,9 @@ pub struct FileState {
     pub revisions: Vec<Revision>,
 }
 
-type Fields = HashMap<String, Any>;
+pub(crate) type Fields = HashMap<String, Any>;
 
-fn number(fields: &Fields, key: &str) -> Option<i64> {
+pub(crate) fn number(fields: &Fields, key: &str) -> Option<i64> {
     match fields.get(key) {
         Some(Any::Number(value)) => value.as_i64(),
         _ => None,
@@ -182,7 +182,7 @@ fn revision_of(key: &str, value: &Out) -> Result<Revision, Error> {
     })
 }
 
-fn revisions_of(data: &[u8]) -> Result<Vec<Revision>, Error> {
+pub(crate) fn revisions_of(data: &[u8]) -> Result<Vec<Revision>, Error> {
     let (doc, files) = opened(data, FILES)?;
     let tx = doc.transact();
 

@@ -13,13 +13,14 @@ const SPACE_STATE_KINDS: [&str; 6] = [
     "shared-text:",
 ];
 
-const PURGE_SPACE: [&str; 15] = [
+const PURGE_SPACE: [&str; 16] = [
     "DELETE FROM file_words WHERE rowid IN (SELECT f.rowid FROM page_files f JOIN notes n ON n.id=f.doc WHERE n.space=?1)",
     "DELETE FROM private_state WHERE substr(id,1,5)='wire:' AND substr(id,-36) IN (SELECT id FROM notes WHERE space=?1)",
     "DELETE FROM private_state WHERE id='restore:'||?1",
     "DELETE FROM row_marks WHERE id IN (SELECT id FROM notes WHERE space=?1) OR parent IN (SELECT id FROM notes WHERE space=?1)",
     "DELETE FROM erased_file_docs WHERE file IN (SELECT id FROM erased_files WHERE space=?1) OR doc IN (SELECT id FROM notes WHERE space=?1)",
     "DELETE FROM erased_files WHERE space=?1",
+    "DELETE FROM pruned_blobs WHERE space=?1",
     "DELETE FROM erased_texts WHERE space=?1",
     "DELETE FROM deletions WHERE space=?1",
     "DELETE FROM discards WHERE space=?1",

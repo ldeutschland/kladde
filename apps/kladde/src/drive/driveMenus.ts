@@ -13,6 +13,9 @@ import {
   PinOff,
   Trash2,
   Upload,
+  FileUp,
+  History,
+  Link,
 } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { MenuEntry } from "../ui/ContextMenu";
@@ -50,6 +53,16 @@ function openEntries(
       label: t("downloadFile"),
       icon: Download,
       run: () => actions.download(item),
+    },
+    {
+      label: t("driveNewVersion"),
+      icon: FileUp,
+      run: () => actions.newVersion(item),
+    },
+    {
+      label: t("driveVersionsMenu"),
+      icon: History,
+      run: () => actions.versions(item),
     },
   ];
 }
@@ -155,6 +168,11 @@ export function itemMenu(
 
   return [
     ...openEntries(item, actions, t),
+    {
+      label: t("driveCopyLink"),
+      icon: Link,
+      run: () => actions.copyLink(item),
+    },
     { label: t("rename"), icon: Pencil, run: () => actions.rename(item) },
     "separator",
     ...organizeEntries([item.id], actions, t),

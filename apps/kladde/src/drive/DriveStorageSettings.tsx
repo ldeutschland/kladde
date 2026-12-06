@@ -16,6 +16,7 @@ import { switchDrive, switchProblem } from "./driveSwitch";
 import { useGuard } from "./guard";
 import { DriveOfflineSettings } from "./DriveOfflineSettings";
 import { DriveSearchSettings } from "./DriveSearchSettings";
+import { DriveVersionSettings } from "./DriveVersionSettings";
 import { useDrive } from "./useDrive";
 
 interface StorageProps {
@@ -182,6 +183,12 @@ function SearchPart({ ask, t }: StorageProps) {
   return drive && <DriveSearchSettings drive={drive} ask={ask} t={t} />;
 }
 
+function VersionPart({ t }: StorageProps) {
+  const { drive } = useDrive();
+
+  return drive && <DriveVersionSettings drive={drive} t={t} />;
+}
+
 export function DriveStorageSettings(props: StorageProps) {
   const { t, lang } = props;
   const { storage, off, failed } = useStorage();
@@ -198,6 +205,7 @@ export function DriveStorageSettings(props: StorageProps) {
       <SwitchPart {...props} storage={storage} />
       <SearchPart {...props} />
       <DriveOfflineSettings {...props} />
+      <VersionPart {...props} />
       <h3>{t("driveStorageServer")}</h3>
       <ServerPart storage={storage} t={t} lang={lang} />
       <h3>{t("driveStorageHere")}</h3>

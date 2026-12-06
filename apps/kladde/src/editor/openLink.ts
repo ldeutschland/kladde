@@ -1,8 +1,12 @@
 import { linkedPage, webLink } from "../notebook/links";
 import { command } from "../platform/native";
+import { requestDriveItem } from "../drive/driveSteps";
+import { driveTarget } from "./driveLinks";
 import type { PageLinkContext } from "./pageLinkSpec";
 
-export type LinkOpener = Required<PageLinkContext>;
+export type LinkOpener = Required<
+  Pick<PageLinkContext, "book" | "t" | "open" | "notify">
+>;
 
 export function opensLinks(
   context: PageLinkContext | undefined,
@@ -10,10 +14,21 @@ export function opensLinks(
   return !!context?.open && !!context.notify;
 }
 
+function openDriveItem(opener: LinkOpener, id: string) {
+  const target = driveTarget(id);
+
+  if (!target) return false;
+  if (target.trashed) opener.notify(opener.t("pageTrashed"));
+  else requestDriveItem(id);
+
+  return true;
+}
+
 function openPage(opener: LinkOpener, id: string, inNewTab: boolean) {
   const { book, t, notify } = opener;
   const page = book.pages.get(id);
 
+  if (!page && openDriveItem(opener, id)) return;
   if (!page || page.kind === "chat") return notify(t("pageUnavailable"));
   if (page.archived) return notify(t("pageTrashed"));
   opener.open(id, inNewTab);

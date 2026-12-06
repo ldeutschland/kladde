@@ -18,14 +18,18 @@ const MAX_TIME_MS: i64 = 32_503_680_000_000;
 const MARK_START: char = '\u{1e}';
 const MARK_END: char = '\u{1f}';
 
-const SCOPE: &str = "WITH RECURSIVE scope(id,depth) AS (
+const SCOPE: &str = "WITH RECURSIVE tree(id,depth) AS (
         SELECT id,0 FROM notes
-         WHERE space=:space AND archived=0 AND kind IN ('folder','file')
+         WHERE space=:space AND archived=0 AND kind='folder'
            AND CASE WHEN :folder IS NULL THEN parent IS NULL OR parent=:space ELSE parent=:folder END
-        UNION
-        SELECT n.id,s.depth+1 FROM notes n JOIN scope s ON n.parent=s.id
-         WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file') AND s.depth<:depth
-     ), shown AS MATERIALIZED (SELECT DISTINCT id FROM scope)";
+        UNION ALL
+        SELECT n.id,t.depth+1 FROM tree t CROSS JOIN notes n ON n.parent=t.id
+         WHERE n.space=:space AND n.archived=0 AND n.kind='folder' AND t.depth<:depth-1
+     )";
+
+const SHOWN: &str = "v.space=:space AND v.archived=0 AND v.kind IN ('folder','file')
+     AND (CASE WHEN :folder IS NULL THEN v.parent IS NULL OR v.parent=:space ELSE v.parent=:folder END
+          OR v.parent IN (SELECT id FROM tree))";
 
 const FITS: &str = "(:mask=0 OR (:mask>>m.family)&1) AND (:since IS NULL OR m.modified>=:since)
      AND (:min IS NULL OR m.size>=:min) AND (:max IS NULL OR m.size<:max)";
@@ -104,10 +108,11 @@ fn search_sql() -> String {
         "{SCOPE}, hits AS MATERIALIZED (
             SELECT f.doc AS doc,f.file AS file,f.name AS name,f.rowid AS file_row,file_words.rank AS score
             FROM file_words JOIN page_files f ON f.rowid=file_words.rowid JOIN drive_meta m ON m.doc=f.doc
-            WHERE file_words MATCH :query AND m.space=:space AND f.doc IN shown AND {FITS}
+            JOIN notes v ON v.id=f.doc
+            WHERE file_words MATCH :query AND m.space=:space AND {SHOWN} AND {FITS}
             UNION ALL
-            SELECT n.id,NULL,n.title,0,words.rank FROM words JOIN notes n ON n.id=words.id
-            WHERE words MATCH :query AND words.space=:space AND n.kind='folder' AND n.id IN shown AND :folders
+            SELECT v.id,NULL,v.title,0,words.rank FROM words JOIN notes v ON v.id=words.id
+            WHERE words MATCH :query AND words.space=:space AND v.kind='folder' AND {SHOWN} AND :folders
             ORDER BY score LIMIT :limit OFFSET :offset
          ), positions AS MATERIALIZED (
             SELECT h.*,highlight(file_words,0,char(30),char(31)) AS marked,
@@ -132,9 +137,9 @@ fn browse_sql() -> String {
     format!(
         "{SCOPE}
          SELECT f.doc,f.file,f.name,'','',0,0,'',0,0
-         FROM page_files f JOIN drive_meta m ON m.doc=f.doc
-         WHERE m.space=:space AND f.doc IN shown AND {FITS}
-         ORDER BY m.modified DESC,f.doc LIMIT :limit OFFSET :offset"
+         FROM drive_meta m CROSS JOIN page_files f ON f.doc=m.doc CROSS JOIN notes v ON v.id=m.doc
+         WHERE m.space=:space AND {SHOWN} AND {FITS}
+         ORDER BY m.modified DESC,m.doc DESC LIMIT :limit OFFSET :offset"
     )
 }
 

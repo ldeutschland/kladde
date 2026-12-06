@@ -5,10 +5,18 @@ import {
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { linkedPage, pageIdOf, pageLink } from "../notebook/links";
+import { formatBytes } from "../drive/driveFormat";
+import {
+  driveTarget,
+  warmDriveLinks,
+  watchDriveLinks,
+  type DriveLinkTarget,
+} from "./driveLinks";
 
 export interface PageLinkContext {
   book: Notebook;
   t: T;
+  lang?: string;
   open?: (id: string, inNewTab?: boolean) => void;
   notify?: (text: string) => void;
 }
@@ -42,6 +50,23 @@ function labelOf(context: PageLinkContext | undefined, page: Page | undefined) {
   if (!page) return context.t("pageMissing");
 
   return page.title || context.t("untitled");
+}
+
+function fileOf(
+  context: PageLinkContext | undefined,
+  page: Page | undefined,
+  id: string | null,
+) {
+  if (page || !id || !context) return null;
+  void warmDriveLinks();
+
+  return driveTarget(id);
+}
+
+function linkLabel(context: PageLinkContext | undefined, id: string | null) {
+  const page = pageOf(context, id);
+
+  return fileOf(context, page, id)?.name ?? labelOf(context, page);
 }
 
 function emojiOf(page: Page | undefined) {
@@ -78,29 +103,75 @@ function setData(element: HTMLElement, key: string, value: string) {
   if (element.dataset[key] !== value) element.dataset[key] = value;
 }
 
+interface Chip {
+  anchor: HTMLAnchorElement;
+  icon: HTMLElement;
+  title: HTMLElement;
+  size: HTMLElement;
+}
+
+function showFile(chip: Chip, file: DriveLinkTarget, lang: string) {
+  setText(chip.icon, "");
+  setText(chip.title, file.name);
+  setText(chip.size, file.kind === "file" ? formatBytes(file.size, lang) : "");
+  setData(chip.anchor, "kind", file.kind);
+  setData(chip.anchor, "family", file.family);
+  setData(chip.anchor, "state", file.trashed ? "trashed" : "listed");
+}
+
+function showPage(
+  chip: Chip,
+  context: PageLinkContext | undefined,
+  page?: Page,
+) {
+  setText(chip.icon, emojiOf(page));
+  setText(chip.title, labelOf(context, page));
+  setText(chip.size, "");
+  setData(chip.anchor, "kind", page?.kind === "database" ? "database" : "page");
+  setData(chip.anchor, "family", "");
+  setData(chip.anchor, "state", stateOf(page));
+}
+
+function chipFor(id: string | null): Chip {
+  const chip = {
+    anchor: anchorTo(id),
+    icon: span("pagelinkicon"),
+    title: span("pagelinktitle"),
+    size: span("pagelinksize"),
+  };
+
+  chip.anchor.className = "pagelink";
+  chip.anchor.draggable = false;
+  chip.icon.setAttribute("aria-hidden", "true");
+  chip.anchor.append(chip.icon, chip.title, chip.size);
+
+  return chip;
+}
+
 function renderPageLink(value: string, editor: object, live: boolean) {
   const id = pageIdOf(value);
   const context = contexts.get(editor);
-  const anchor = anchorTo(id);
-  const icon = span("pagelinkicon");
-  const title = span("pagelinktitle");
+  const chip = chipFor(id);
   const show = () => {
     const page = pageOf(context, id);
+    const file = fileOf(context, page, id);
 
-    setText(icon, emojiOf(page));
-    setText(title, labelOf(context, page));
-    setData(anchor, "kind", page?.kind === "database" ? "database" : "page");
-    setData(anchor, "state", stateOf(page));
+    if (file) showFile(chip, file, context?.lang ?? "de");
+    else showPage(chip, context, page);
   };
 
-  anchor.className = "pagelink";
-  anchor.draggable = false;
-  icon.setAttribute("aria-hidden", "true");
-  anchor.append(icon, title);
   show();
-  if (!live || !context) return { dom: anchor };
+  if (!live || !context) return { dom: chip.anchor };
+  const stopBook = context.book.subscribe(show);
+  const stopDrive = watchDriveLinks(show);
 
-  return { dom: anchor, destroy: context.book.subscribe(show) };
+  return {
+    dom: chip.anchor,
+    destroy: () => {
+      stopBook();
+      stopDrive();
+    },
+  };
 }
 
 export function withLinksHidden<Converted>(
@@ -133,7 +204,7 @@ function exportPageLink(value: string, editor: object) {
   if (id && hiddenLinks?.(id)) return { dom: hiddenLabel(context) };
   const anchor = anchorTo(id);
 
-  anchor.textContent = labelOf(context, pageOf(context, id));
+  anchor.textContent = linkLabel(context, id);
 
   return { dom: anchor };
 }

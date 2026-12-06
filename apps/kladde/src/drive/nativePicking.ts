@@ -145,9 +145,15 @@ export async function importPickedFile(
   token: string,
   space: string,
   doc: string,
+  base: string | null = null,
 ) {
   const saved = checkedSaved(
-    await command<unknown>("drive_import", { token, space, doc }),
+    await command<unknown>("drive_import", {
+      token,
+      space,
+      doc,
+      ...(base ? { base } : {}),
+    }),
   );
 
   if (!saved) throw Error("Invalid file");

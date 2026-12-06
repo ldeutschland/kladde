@@ -1,0 +1,100 @@
+import type { BlockNoteEditor } from "@blocknote/core";
+import type { Entry, Notebook } from "../notebook/notebook";
+import { blockTypeFor, copyFile } from "../files/attachments";
+import { insertPageParagraph } from "./pageLinks";
+
+export const MAX_DROPPED_LINKS = 50;
+export const MAX_COPY_BYTES = 512 * 1024 * 1024;
+export const TOO_LARGE_TO_COPY = "Too large to copy";
+
+type Place = "before" | "after";
+
+export function insertDriveLinks(
+  editor: BlockNoteEditor,
+  ids: string[],
+  reference: string,
+  place: Place,
+) {
+  let anchor = reference;
+  let where = place;
+
+  for (const id of ids.slice(0, MAX_DROPPED_LINKS)) {
+    anchor = insertPageParagraph(editor, id, anchor, where).id;
+    where = "after";
+  }
+
+  return anchor === reference ? null : anchor;
+}
+
+export interface CopiedFile {
+  url: string;
+  name: string;
+  type: string;
+}
+
+export async function copyDriveFile(
+  book: Notebook,
+  entry: Entry,
+  id: string,
+): Promise<CopiedFile | null> {
+  const [{ existingDrive }, { fileState }] = await Promise.all([
+    import("../drive/useDrive"),
+    import("../drive/revisions"),
+  ]);
+  const drive = await existingDrive();
+  const source = drive && (await drive.load(id));
+  const current = source?.kind === "file" ? fileState(source).current : null;
+
+  if (!drive || !source || !current) return null;
+  if (current.size > MAX_COPY_BYTES) throw Error(TOO_LARGE_TO_COPY);
+  await book.flush();
+  const copied = await copyFile(drive, source, book, entry, current.id);
+
+  return copied
+    ? { url: "kladde-file:" + copied, name: current.name, type: current.type }
+    : null;
+}
+
+export function insertCopiedFile(
+  editor: BlockNoteEditor,
+  copied: CopiedFile,
+  reference: string,
+  place: Place,
+) {
+  const block = {
+    type: blockTypeFor(copied.type),
+    props: { name: copied.name, url: copied.url },
+  };
+
+  return editor.insertBlocks([block], reference, place)[0].id;
+}
+
+export interface CopyTarget {
+  editor: BlockNoteEditor;
+  book: Notebook;
+  entry: Entry;
+}
+
+export async function insertDriveCopies(
+  target: CopyTarget,
+  ids: string[],
+  reference: string,
+  place: Place,
+) {
+  let anchor = reference;
+  let where = place;
+
+  for (const id of ids.slice(0, MAX_DROPPED_LINKS)) {
+    const copied = await copyDriveFile(target.book, target.entry, id);
+
+    if (!copied) continue;
+    anchor = insertCopiedFile(target.editor, copied, anchor, where);
+    where = "after";
+  }
+}
+
+export function copyProblemWord(error: unknown) {
+  return String(error).includes(TOO_LARGE_TO_COPY)
+    ? ("driveCopyTooLarge" as const)
+    : ("uploadFailed" as const);
+}

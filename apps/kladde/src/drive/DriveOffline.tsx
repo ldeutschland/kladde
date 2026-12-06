@@ -14,6 +14,8 @@ import { PhoneDriveHead } from "./PhoneDriveHead";
 import { pinOf } from "./pins";
 import { PinMark, SyncMark } from "./SyncMark";
 import { usePins } from "./usePins";
+import { useViewMenus } from "./useViewMenus";
+import { useFocusOnArrival } from "./useFocusOnArrival";
 
 interface OfflineProps {
   drive: Notebook;
@@ -98,6 +100,8 @@ export function DriveOffline(props: OfflineProps) {
   const { drive, step, t, lang, viewRef } = props;
   const [problem, setProblem] = useState("");
   const guard = useGuard(setProblem);
+
+  useFocusOnArrival(step, viewRef);
   const files = useFileOpening(drive, guard);
   const { pins, mode } = usePins(drive);
   const all = driveFiles(drive, lang);
@@ -105,9 +109,17 @@ export function DriveOffline(props: OfflineProps) {
   const kept = all.filter((item) => !AWAY.includes(states.get(item.id)));
   const pinned = (item: DriveItem) =>
     mode === "marked" && pinOf(drive.pages, pins, item.id) !== null;
+  const menus = useViewMenus({
+    drive,
+    mobile: !!props.mobile,
+    title: t("driveOffline"),
+    more: [],
+    t,
+    guard,
+  });
 
   return (
-    <article className="driveview" ref={viewRef} data-view={step}>
+    <article className="driveview" ref={viewRef} data-view={step} tabIndex={-1}>
       {props.mobile ? (
         <PhoneDriveHead
           drive={drive}
@@ -124,6 +136,11 @@ export function DriveOffline(props: OfflineProps) {
       {problem && (
         <p className="driveproblem" role="alert">
           {problem}
+        </p>
+      )}
+      {menus.busy && (
+        <p className="drivenote" role="status">
+          {menus.busy}
         </p>
       )}
       {mode === "all" && <p className="drivenote">{t("driveOfflineAll")}</p>}
@@ -155,6 +172,7 @@ export function DriveOffline(props: OfflineProps) {
           close={() => files.setShown(null)}
         />
       )}
+      {menus.nodes}
     </article>
   );
 }

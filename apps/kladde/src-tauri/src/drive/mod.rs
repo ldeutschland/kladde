@@ -261,12 +261,15 @@ pub mod derive;
 pub mod file_states;
 pub mod folder_export;
 pub mod import;
+pub mod links;
 pub mod offline;
 pub mod quick_look;
+pub mod reuse;
 pub mod search;
 pub mod shared_files;
 pub mod storage;
 pub mod switch;
+pub mod versions;
 
 #[cfg(test)]
 mod tests;

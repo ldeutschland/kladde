@@ -6,11 +6,12 @@ import { BottomNav } from "./BottomNav";
 import { FloatingLayers } from "./FloatingLayers";
 import { Sidebar } from "./Sidebar";
 import { ToastArea } from "./Toasts";
-import { useWorkspaceInput } from "./useWorkspaceInput";
+import { inDrive, useWorkspaceInput } from "./useWorkspaceInput";
 import { useWorkspaceModel, type WorkspaceProps } from "./useWorkspaceModel";
 import { useWorkspaceViews, type WorkspaceScope } from "./useWorkspaceViews";
 import { WorkArea } from "./WorkArea";
 import { createWorkspaceActions } from "./workspaceActions";
+import { useDriveRequests } from "./useDriveRequests";
 import { WorkspaceModals } from "./WorkspaceModals";
 import { WorkspacePopups } from "./WorkspacePopups";
 import { useDriveMenus } from "../drive/phoneMenus";
@@ -18,6 +19,8 @@ import { useDriveMenus } from "../drive/phoneMenus";
 export function Workspace(props: WorkspaceProps) {
   const model = useWorkspaceModel(props);
   const actions = createWorkspaceActions(model);
+
+  useDriveRequests(actions.openDriveItem);
 
   const bar = useWorkspaceInput(model, actions);
   const views = useWorkspaceViews(model, actions);
@@ -99,10 +102,7 @@ function PhoneNavigation({
 }) {
   const { navigation, overlays } = workspace;
   const menus = useDriveMenus();
-  const drive =
-    navigation.driveStep || (navigation.tab === "drive" && !navigation.page)
-      ? menus
-      : null;
+  const drive = inDrive(workspace) ? menus : null;
 
   return (
     <BottomNav
@@ -114,11 +114,11 @@ function PhoneNavigation({
       search={workspace.showSearch}
       ai={() => workspace.openAi()}
       aiShown={workspace.ai.policy.enabled}
-      add={(e) =>
-        drive
-          ? drive.showAdd()
-          : overlays.showPopup("add", workspace.book.id, e)
-      }
+      add={(e) => {
+        if (drive) return drive.showAdd();
+        if (!inDrive(workspace))
+          overlays.showPopup("add", workspace.book.id, e);
+      }}
     />
   );
 }

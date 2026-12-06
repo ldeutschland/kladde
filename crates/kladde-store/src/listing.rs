@@ -1,6 +1,6 @@
 use crate::{Error, Note, Store, parts, roots, search, uuid_col};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 use yrs::{Any, Doc, Map, Out, Transact, Update};
 
@@ -199,6 +199,66 @@ fn entry_of(value: Out) -> Entry {
     }
 }
 
+fn revisions_in(data: &[u8], found: &mut HashMap<Uuid, BTreeSet<Uuid>>) -> Result<(), Error> {
+    let doc = Doc::new();
+    let pages = doc.get_or_insert_map("pages");
+    let update = Update::decode_complete_v1(data).map_err(|_| Error::Invalid)?;
+
+    doc.transact_mut()
+        .apply_update(update)
+        .map_err(|_| Error::Invalid)?;
+    let txn = doc.transact();
+
+    for (key, value) in pages.iter(&txn) {
+        let Out::Any(Any::Map(page)) = value else {
+            continue;
+        };
+
+        let (Ok(id), Some(Any::String(revision))) = (parts::file_id(key), page.get("revision"))
+        else {
+            continue;
+        };
+
+        if let Ok(revision) = parts::file_id(revision) {
+            found.entry(id).or_default().insert(revision);
+        }
+    }
+
+    Ok(())
+}
+
+fn shards_listing(db: &Connection, space: Uuid, docs: &[Uuid]) -> Result<BTreeSet<Uuid>, Error> {
+    let mut lookup = db.prepare("SELECT shard FROM listing WHERE space=?1 AND id=?2")?;
+    let mut shards = BTreeSet::new();
+
+    for doc in docs {
+        let found = lookup.query_map(params![space.to_string(), doc.to_string()], |r| {
+            uuid_col(r, 0)
+        })?;
+
+        shards.extend(found.collect::<Result<Vec<_>, _>>()?);
+    }
+
+    Ok(shards)
+}
+
+pub(crate) fn listed_revisions(
+    db: &Connection,
+    space: Uuid,
+    docs: &[Uuid],
+) -> Result<HashMap<Uuid, BTreeSet<Uuid>>, Error> {
+    let shards = shards_listing(db, space, docs)?;
+    let mut found = HashMap::new();
+
+    for shard in shards {
+        if let Some(note) = Store::read_note(db, shard)? {
+            revisions_in(&note.data, &mut found)?;
+        }
+    }
+
+    Ok(found)
+}
+
 fn stored_entries(db: &Connection, shard: Uuid) -> Result<HashMap<Uuid, Entry>, Error> {
     let rows = db
         .prepare("SELECT id,parent,archived,stamp FROM listing WHERE shard=?1")?
@@ -267,14 +327,12 @@ fn settle(db: &Connection, space: Uuid, id: Uuid) -> Result<(), Error> {
 }
 
 fn place(db: &Connection, id: Uuid, (parent, archived): Placement) -> Result<(), Error> {
-    let id = id.to_string();
-
     db.execute(
         "UPDATE notes SET parent=?2,archived=?3 WHERE id=?1",
-        params![id, parent.map(|p| p.to_string()), archived],
+        params![id.to_string(), parent.map(|p| p.to_string()), archived],
     )?;
 
-    search::index_words(db, &id)
+    search::index_words(db, id)
 }
 
 impl Store {

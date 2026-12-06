@@ -147,7 +147,12 @@ function SyncState({ drive, ask, t, lang, guard }: ToolbarProps) {
   if (state === "none") return null;
   if (state === "synced")
     return (
-      <span className="drivesync" title={t("driveSynced")}>
+      <span
+        className="drivesync"
+        role="img"
+        aria-label={t("driveSynced")}
+        title={t("driveSynced")}
+      >
         <Cloud />
       </span>
     );
@@ -198,6 +203,7 @@ function PickButton({
       <button
         className={className}
         title={label}
+        aria-label={folder ? label : undefined}
         onClick={() => (native ? native() : input.current?.click())}
       >
         {icon}

@@ -1,7 +1,7 @@
 use crate::{
     Error, Store,
     drive_derived::listed_derived,
-    listing, parts, roots,
+    listing, parts, roots, search,
     shared_versions::{self, LISTED_MAP},
     uuid_col,
 };
@@ -312,9 +312,9 @@ impl Store {
         Ok(removed)
     }
 
-    fn remove_note(tx: &Connection, id: Uuid, space: Uuid) -> Result<usize, Error> {
-        listing::mark_gone(tx, id)?;
-        let id = id.to_string();
+    fn remove_note(tx: &Connection, uuid: Uuid, space: Uuid) -> Result<usize, Error> {
+        listing::mark_gone(tx, uuid)?;
+        let id = uuid.to_string();
 
         tx.execute(SHARED_TEXT_MARKS, [&id])?;
         tx.execute(
@@ -333,7 +333,7 @@ impl Store {
         tx.execute("DELETE FROM private_state WHERE id IN (SELECT 'asset:' || space || ':' || id FROM file_owners WHERE doc=?1)",[&id])?;
         tx.execute("DELETE FROM file_owners WHERE doc=?1", [&id])?;
         tx.execute("DELETE FROM page_artwork WHERE doc=?1", [&id])?;
-        tx.execute("DELETE FROM words WHERE id=?1", [&id])?;
+        search::drop_words(tx, uuid)?;
         tx.execute("DELETE FROM listing WHERE shard=?1", [&id])?;
 
         Ok(removed)

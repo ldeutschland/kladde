@@ -11,7 +11,8 @@ import {
   type ChildIndex,
 } from "./drive";
 import { MAX_IMPORT_DEPTH, MAX_IMPORT_FILES, TOO_MANY } from "./importing";
-import { fileState, recordRevision } from "./revisions";
+import { fileState, recordRevision, type Revision } from "./revisions";
+import { deviceKind } from "./deviceKind";
 
 const MAX_NUMBERED = 99;
 
@@ -95,6 +96,34 @@ async function copiedParts(
   return copied;
 }
 
+export async function copyRevision(
+  drive: Notebook,
+  from: string,
+  revision: Revision,
+  parent: string | null,
+  name: string,
+) {
+  const entry = drive.add(name, "file", parent);
+
+  await drive.flush();
+
+  try {
+    const parts = await copiedParts(drive, from, entry.id, revision.parts);
+    const { type, size, modified } = revision;
+    const meta = { name, type, size, modified };
+    const stored = { parts, sha256: revision.sha256 };
+    const copy = recordRevision(entry, stored, meta, null, await deviceKind());
+
+    listRevision(drive, entry, meta, copy.id);
+    await drive.flush();
+  } catch (error) {
+    await drive.trashBranch(entry.id, Date.now());
+    throw error;
+  }
+
+  return entry;
+}
+
 async function copyFile(
   drive: Notebook,
   page: Page,
@@ -104,27 +133,7 @@ async function copyFile(
   const revision = fileState(await drive.load(page.id)).current;
 
   if (!revision) throw Error("File unavailable");
-  const entry = drive.add(name, "file", parent);
-
-  await drive.flush();
-
-  try {
-    const parts = await copiedParts(drive, page.id, entry.id, revision.parts);
-    const { type, size, modified } = revision;
-    const meta = { name, type, size, modified };
-    const copy = recordRevision(
-      entry,
-      { parts, sha256: revision.sha256 },
-      meta,
-      null,
-    );
-
-    listRevision(drive, entry, meta, copy.id);
-    await drive.flush();
-  } catch (error) {
-    await drive.trashBranch(entry.id, Date.now());
-    throw error;
-  }
+  await copyRevision(drive, page.id, revision, parent, name);
 }
 
 function checkSize(index: ChildIndex, ids: string[]) {

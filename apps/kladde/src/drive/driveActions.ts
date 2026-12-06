@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { T } from "../locale/locale";
-import { treeParent, type Notebook } from "../notebook/notebook";
+import type { T, Word } from "../locale/locale";
+import { treeParent, type Entry, type Notebook } from "../notebook/notebook";
 import { exportFile } from "../files/attachments";
 import { useAsk } from "../ui/dialog";
 import { copyItems, movedName, nameKey, takenNames } from "./copying";
@@ -10,7 +10,7 @@ import { driveStep } from "./driveSteps";
 import type { DriveShown } from "./DrivePreview";
 import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
 import { command } from "../platform/native";
-import { fileState } from "./revisions";
+import { fileState, type Revision } from "./revisions";
 import type { Guard } from "./guard";
 import { pinOf, type PinState } from "./pins";
 import { freeUp, keepOffline, usePins } from "./usePins";
@@ -27,6 +27,8 @@ import {
 import { pickNative, type PickSource } from "./nativePicking";
 import { bytesBelow, keepTransferring } from "./keepTransferring";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
+import { copyDriveLink } from "./driveLinkCopy";
+import { recorded, recordedCreation, stepDrive } from "./useDriveUndo";
 
 export interface DriveActions {
   open: (item: DriveItem) => void;
@@ -41,6 +43,10 @@ export interface DriveActions {
   copied: number;
   exportFolder: (item: DriveItem) => void;
   uploadInto: (folder: string) => void;
+  newVersion: (item: DriveItem) => void;
+  versionFrom: (item: DriveItem, file: File) => void;
+  versions: (item: DriveItem) => void;
+  copyLink: (item: DriveItem) => void;
   excludeFromAi: (item: DriveItem) => void;
   pinState: (id: string) => PinState;
   keepsAll: boolean;
@@ -120,12 +126,35 @@ export function useFileOpening(drive: Notebook, guard: Guard) {
     if (kind) return guard(() => preview(item, kind));
     guard(() => (quickLookable(item) ? quickLook(item) : download(item)));
   };
+  const openRevision = async (
+    item: DriveItem,
+    entry: Entry,
+    revision: Revision,
+  ) => {
+    const shownAs = { ...item, type: revision.type, size: revision.size };
+    const kind = previewKind(shownAs);
+
+    if (kind) return setShown({ entry, revision, name: item.name, kind });
+    if (!quickLookable(shownAs))
+      return exportFile(drive, entry, revision.id, item.name);
+    await drive.flush();
+    await command("drive_quick_look", {
+      space: drive.id,
+      doc: item.id,
+      file: revision.id,
+      name: item.name,
+    });
+  };
 
   return {
     shown,
     setShown,
     openFile,
     download: (item: DriveItem) => guard(() => download(item)),
+    openRevision: (item: DriveItem, entry: Entry, revision: Revision) =>
+      guard(() => openRevision(item, entry, revision)),
+    saveRevision: (item: DriveItem, entry: Entry, revision: Revision) =>
+      guard(() => exportFile(drive, entry, revision.id, item.name)),
   };
 }
 
@@ -149,23 +178,51 @@ function useBusy(t: T, guard: Guard) {
   return { busy, busyWith };
 }
 
-function useClipboard(
-  drive: Notebook,
-  folder: string | null,
-  t: T,
-  guard: Guard,
-  busyWith: BusyWith,
-) {
+export type Announce = (text: string, undo?: () => void) => void;
+
+export interface ActionContext {
+  drive: Notebook;
+  folder: string | null;
+  open: (step: string) => void;
+  uploads: Uploads;
+  t: T;
+  guard: Guard;
+  announce: Announce;
+}
+
+function counted(t: T, word: Word, count: number) {
+  return t(word).replace("{count}", String(count));
+}
+
+function undoable(context: ActionContext, word: Word, count: number) {
+  const { drive, t, guard, announce } = context;
+  const undo = () =>
+    guard(async () => {
+      if ((await stepDrive(drive, "undo")) === "changed")
+        announce(t("driveUndoChanged"));
+    });
+
+  announce(counted(t, word, count), undo);
+}
+
+function useClipboard(context: ActionContext, busyWith: BusyWith) {
+  const { drive, folder, t, guard } = context;
   const [copied, setCopied] = useState<string[]>([]);
   const copyInto = (ids: string[], target: string | null) =>
-    busyWith(t("driveCopying").replace("{count}", String(ids.length)), () =>
-      copyItems(drive, ids, target, t("driveCopyWord")),
-    );
+    busyWith(counted(t, "driveCopying", ids.length), async () => {
+      await recordedCreation(drive, () =>
+        copyItems(drive, ids, target, t("driveCopyWord")),
+      );
+      undoable(context, "driveCopiedToast", ids.length);
+    });
   const paste = (target: string | null, moving: boolean) => {
     if (!copied.length) return;
     if (!moving) return copyInto(copied, target);
     setCopied([]);
-    guard(() => moveAll(drive, copied, target));
+    guard(async () => {
+      await recorded(drive, copied, () => moveAll(drive, copied, target));
+      undoable(context, "driveMovedToast", copied.length);
+    });
   };
 
   return {
@@ -176,19 +233,20 @@ function useClipboard(
   };
 }
 
-export function useDriveActions(
-  drive: Notebook,
-  folder: string | null,
-  open: (step: string) => void,
-  uploadInto: (folder: string) => void,
-  t: T,
-  guard: Guard,
-) {
+export interface Uploads {
+  into: (folder: string) => void;
+  version: (item: DriveItem) => void;
+  dropVersion: (item: DriveItem, file: File) => void;
+}
+
+export function useDriveActions(context: ActionContext) {
+  const { drive, open, uploads, t, guard } = context;
   const [ask, asking] = useAsk(t);
   const [moving, setMoving] = useState<string[] | null>(null);
+  const [versioned, setVersioned] = useState<DriveItem | null>(null);
   const files = useFileOpening(drive, guard);
   const { busy, busyWith } = useBusy(t, guard);
-  const clipboard = useClipboard(drive, folder, t, guard, busyWith);
+  const clipboard = useClipboard(context, busyWith);
   const { pins, mode } = usePins(drive);
   const actions: DriveActions = {
     open: (item) =>
@@ -199,10 +257,21 @@ export function useDriveActions(
         if (isFixedDriveFolder(drive, item.id)) return;
         const name = await ask(t("rename"), item.name);
 
-        if (name?.trim()) await renameItem(drive, item.id, name);
+        if (name?.trim())
+          await recorded(drive, [item.id], () =>
+            renameItem(drive, item.id, name),
+          );
       }),
-    trash: (ids) => guard(() => trashAll(drive, ids)),
-    move: (ids, target) => guard(() => moveAll(drive, ids, target)),
+    trash: (ids) =>
+      guard(async () => {
+        await recorded(drive, ids, () => trashAll(drive, ids));
+        undoable(context, "driveTrashedToast", ids.length);
+      }),
+    move: (ids, target) =>
+      guard(async () => {
+        await recorded(drive, ids, () => moveAll(drive, ids, target));
+        undoable(context, "driveMovedToast", ids.length);
+      }),
     moveTo: (ids) => {
       const chosen = movable(drive, ids);
 
@@ -210,12 +279,24 @@ export function useDriveActions(
     },
     exportFolder: (item) =>
       busyWith(t("driveExporting"), () => exportFolder(drive, item)),
-    uploadInto,
+    uploadInto: uploads.into,
+    newVersion: (item) => {
+      if (item.kind === "file") uploads.version(item);
+    },
+    versionFrom: (item, file) => {
+      if (item.kind === "file") uploads.dropVersion(item, file);
+    },
+    versions: (item) => {
+      if (item.kind === "file") setVersioned(item);
+    },
+    copyLink: (item) => guard(() => copyDriveLink(item.id, item.name)),
     excludeFromAi: (item) =>
-      guard(async () => {
-        await drive.change(item.id, { aiExcluded: !item.aiExcluded });
-        await drive.flush();
-      }),
+      guard(() =>
+        recorded(drive, [item.id], async () => {
+          await drive.change(item.id, { aiExcluded: !item.aiExcluded });
+          await drive.flush();
+        }),
+      ),
     pinState: (id) => pinOf(drive.pages, pins, id),
     keepsAll: mode === "all",
     keepOffline: (ids, on) =>
@@ -235,6 +316,10 @@ export function useDriveActions(
     busy,
     moving,
     stopMoving: () => setMoving(null),
+    versioned,
+    stopVersions: () => setVersioned(null),
+    openRevision: files.openRevision,
+    saveRevision: files.saveRevision,
     shown: files.shown,
     setShown: files.setShown,
   };

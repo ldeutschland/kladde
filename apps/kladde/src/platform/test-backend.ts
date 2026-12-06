@@ -1,5 +1,11 @@
 import * as Y from "yjs";
 import { contentHash } from "../files/attachments";
+import {
+  headsOf,
+  revisionOf,
+  stateOf,
+  type Revision,
+} from "../drive/revisions";
 import type { Stored } from "../notebook/notebook";
 
 interface SimulatedSync {
@@ -144,6 +150,100 @@ function simulatedRecognition(id: string) {
 
 function driveSpace(data: Record<string, Stored>) {
   return Object.values(data).find((note) => note.kind === "drive")?.id;
+}
+
+function revisionsIn(note: Stored) {
+  const doc = new Y.Doc();
+
+  Y.applyUpdate(doc, Uint8Array.from(note.data));
+  const files = doc.getMap<unknown>("files");
+  const revisions = [...files.entries()].flatMap(
+    ([id, value]) => revisionOf(id, value) ?? [],
+  );
+
+  return { doc, files, revisions };
+}
+
+interface ShownFile {
+  doc: string;
+  revision: string;
+}
+
+function currentView(revision: Revision | null) {
+  if (!revision) return null;
+  const { id, type, size, modified, at } = revision;
+
+  return { id, type, size, modified, at };
+}
+
+function simulatedHeads(data: Record<string, Stored>, files: ShownFile[]) {
+  return files.flatMap(({ doc, revision }) => {
+    const note = data[doc];
+
+    if (note?.kind !== "file") return [];
+    const state = stateOf(revisionsIn(note).revisions);
+
+    if (state.heads.length < 2 && state.current?.id === revision) return [];
+
+    return [
+      {
+        doc,
+        current: currentView(state.current),
+        heads: state.heads.length,
+        known: state.revisions.some((listed) => listed.id === revision),
+      },
+    ];
+  });
+}
+
+function lineageOf(revisions: Revision[], start: string) {
+  const found: string[] = [];
+  let step = revisions.find((revision) => revision.id === start);
+
+  while (step && !found.includes(step.id)) {
+    found.push(step.id);
+    const base: string | null = step.base;
+
+    step = revisions.find((revision) => revision.id === base);
+  }
+
+  return found;
+}
+
+function simulatedVersionDelete(
+  data: Record<string, Stored>,
+  args: Record<string, unknown>,
+) {
+  const note = data[String(args.doc)];
+
+  if (note?.kind !== "file") throw Error("Not a Drive file");
+  const { doc, files, revisions } = revisionsIn(note);
+  const heads = headsOf(revisions);
+  const removed = lineageOf(revisions, String(args.revision));
+
+  if (!removed.length || removed.some((id) => heads.includes(id)))
+    throw Error("Invalid notebook data");
+  for (const id of removed) files.delete(id);
+  data[note.id] = {
+    ...note,
+    data: Array.from(Y.encodeStateAsUpdate(doc)),
+    rev: note.rev + 1,
+  };
+  localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+
+  return removed;
+}
+
+function simulatedLinks(data: Record<string, Stored>, doc: string) {
+  return Object.values(data)
+    .filter(
+      (note) =>
+        note.links?.includes(doc) &&
+        !note.archived &&
+        data[note.space]?.kind === "workspace",
+    )
+    .map((note) => ({ id: note.id, space: note.space, title: note.title }))
+    .slice(0, 50);
 }
 
 function simulatedStorage(data: Record<string, Stored>) {
@@ -845,6 +945,29 @@ export async function mock<T>(
     }
     case "drive_storage":
       result = simulatedStorage(data);
+      break;
+    case "drive_reuse_part": {
+      const bytes = simulatedFiles.get(String(args.part));
+
+      result =
+        !!bytes &&
+        (await contentHash(new Blob([bytes.slice()]))) === args.sha256;
+      break;
+    }
+    case "drive_prune_file":
+      result = true;
+      break;
+    case "drive_fetch_revision":
+      result = null;
+      break;
+    case "drive_delete_versions":
+      result = simulatedVersionDelete(data, args);
+      break;
+    case "drive_heads":
+      result = simulatedHeads(data, args.files as ShownFile[]);
+      break;
+    case "drive_linked_in":
+      result = simulatedLinks(data, String(args.doc));
       break;
     case "drive_copy_part": {
       const bytes = simulatedFiles.get(String(args.part));

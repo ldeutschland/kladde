@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { HardDrive, House, Plus, X } from "lucide-react";
 import { isDriveStep } from "../drive/driveSteps";
+import { carriesDrive } from "../drive/driveDrag";
+import { useSpringOpen } from "../ui/useSpringOpen";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { PageIcon } from "./tree";
@@ -34,9 +36,11 @@ function AppTab({
   controls,
   dropping,
   setDropping,
+  spring,
 }: {
   tab: Tab;
   target: string | null;
+  spring: ReturnType<typeof useSpringOpen>;
   book: Notebook;
   t: T;
   controls: TabControls;
@@ -61,14 +65,23 @@ function AppTab({
       data-drop={dropping || undefined}
       onDragStart={(e) => startTabDrag(e, tab.key)}
       onDragEnd={() => setDropping(null)}
+      onDragEnter={(e) => {
+        if (carriesDrive(e) && shown && !current)
+          spring.start(tab.key, () => switchTo(selectTab(tabs, tab.key)));
+      }}
       onDragOver={(e) => {
         if (!carriesTab(e)) return;
         allowDrop(e, "move");
         e.stopPropagation();
         if (!dropping) setDropping(tab.key);
       }}
-      onDragLeave={() => setDropping(null)}
+      onDragLeave={(e) => {
+        setDropping(null);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          spring.stop();
+      }}
       onDrop={(e) => {
+        spring.stop();
         if (!carriesTab(e)) return;
         e.preventDefault();
         e.stopPropagation();
@@ -121,6 +134,7 @@ export function TabBar({
   drop: PageDrops["tabs"];
 }) {
   const [dropping, setDropping] = useState<string | null>(null);
+  const spring = useSpringOpen();
   const targetOf = (tab: Tab) =>
     tab.key === controls.tabs.active ? current : reachable(tabPage(tab));
 
@@ -136,6 +150,7 @@ export function TabBar({
           controls={controls}
           dropping={dropping === tab.key}
           setDropping={setDropping}
+          spring={spring}
         />
       ))}
       <button

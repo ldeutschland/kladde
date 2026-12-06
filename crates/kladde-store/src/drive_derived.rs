@@ -101,7 +101,7 @@ fn uuid_field(value: Option<&Any>) -> Option<Uuid> {
     }
 }
 
-fn entry_of(key: &str, value: &Out) -> Option<Derived> {
+pub(crate) fn entry_of(key: &str, value: &Out) -> Option<Derived> {
     let Out::Any(Any::Map(fields)) = value else {
         return None;
     };

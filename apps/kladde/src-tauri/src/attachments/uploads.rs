@@ -572,7 +572,7 @@ fn waiting_uploads(
     let mut waiting = Vec::new();
 
     for (part, doc) in stored_parts(app, vault, access)? {
-        if !is_uploaded(app, vault, access, &part.to_string(), remote)? {
+        if !is_uploaded(app, vault, access, (part, doc), remote)? {
             waiting.push((part, doc));
         }
     }
@@ -580,20 +580,39 @@ fn waiting_uploads(
     Ok(waiting)
 }
 
+pub(super) fn lost_and_dropped(
+    noted: bool,
+    stored: bool,
+    still_named: impl FnOnce() -> bool,
+) -> bool {
+    noted && !stored && !still_named()
+}
+
 fn is_uploaded(
     app: &AppHandle,
     vault: &Vault,
     access: &Access,
-    id: &str,
+    (part, doc): (Uuid, Option<Uuid>),
     remote: Option<&BTreeSet<Uuid>>,
 ) -> Result<bool, String> {
-    let marker = upload_marker(access, id);
+    let marker = upload_marker(access, &part.to_string());
     let noted = vault.access(app, |store| store.state(&marker))?.is_some();
     let Some(remote) = remote else {
         return Ok(noted);
     };
 
-    let stored = Uuid::parse_str(id).is_ok_and(|id| remote.contains(&id));
+    let stored = remote.contains(&part);
+    let still_named = || {
+        doc.is_none_or(|doc| {
+            vault
+                .access(app, |store| store.may_reupload(doc, part))
+                .unwrap_or(true)
+        })
+    };
+
+    if lost_and_dropped(noted, stored, still_named) {
+        return Ok(true);
+    }
 
     if stored != noted {
         vault.access(app, |store| {
@@ -715,3 +734,6 @@ pub fn resume_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), Strin
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

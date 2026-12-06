@@ -52,3 +52,18 @@ export function watchReveals(take: (id: string) => void) {
     revealers.delete(reveal);
   };
 }
+
+const requesters = new Set<(id: string) => void>();
+
+export function requestDriveItem(id: string) {
+  if (!FILE_ID.test(id)) return;
+  for (const requester of requesters) requester(id);
+}
+
+export function watchDriveRequests(take: (id: string) => void) {
+  requesters.add(take);
+
+  return () => {
+    requesters.delete(take);
+  };
+}

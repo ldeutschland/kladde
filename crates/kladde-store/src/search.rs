@@ -53,22 +53,38 @@ pub struct ExtractedText {
 
 pub(crate) const EXCERPT_LEAD: u32 = 60;
 pub(crate) const EXCERPT_WINDOW: u32 = 240;
+const DROP_WORDS: &str = "DELETE FROM words WHERE rowid=?1 AND id=?2";
+const ADD_WORDS: &str = "INSERT INTO words(rowid,id,space,title,body) VALUES(?1,?2,?3,?4,?5)";
 
-pub(super) fn index_words(db: &Connection, id: &str) -> Result<(), Error> {
-    db.execute("DELETE FROM words WHERE id=?1", [id])?;
-    db.execute("UPDATE embedded SET stale=1 WHERE doc=?1 AND file=''", [id])?;
+fn word_row(id: Uuid) -> i64 {
+    let (high, low) = id.as_u64_pair();
+
+    ((high ^ low) >> 1) as i64
+}
+
+pub(super) fn drop_words(db: &Connection, id: Uuid) -> Result<(), Error> {
+    db.execute(DROP_WORDS, params![word_row(id), id.to_string()])?;
+
+    Ok(())
+}
+
+pub(super) fn index_words(db: &Connection, id: Uuid) -> Result<(), Error> {
+    let (row, id) = (word_row(id), id.to_string());
+
+    db.execute(DROP_WORDS, params![row, id])?;
+    db.execute(
+        "UPDATE embedded SET stale=1 WHERE doc=?1 AND file=''",
+        [&id],
+    )?;
     let listed: Option<(String, String, String)> = db
         .query_row(
             "SELECT space,title,body FROM notes WHERE id=?1 AND archived=0 AND kind!='index'",
-            [id],
+            [&id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
     if let Some((space, title, body)) = listed {
-        db.execute(
-            "INSERT INTO words VALUES(?1,?2,?3,?4)",
-            params![id, space, title, readable(&body)],
-        )?;
+        db.execute(ADD_WORDS, params![row, id, space, title, readable(&body)])?;
     }
 
     Ok(())
@@ -80,8 +96,8 @@ pub(super) fn reindex(db: &Connection) -> Result<(), Error> {
         .prepare("SELECT id FROM notes WHERE archived=0 AND kind!='index'")?
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    for id in ids {
-        index_words(db, &id)?;
+    for id in ids.iter().filter_map(|id| Uuid::parse_str(id).ok()) {
+        index_words(db, id)?;
     }
 
     Ok(())
@@ -516,7 +532,7 @@ impl Store {
     }
 
     pub fn pending_attachments(&self, space: Uuid) -> Result<u32, Error> {
-        Ok(self.0.query_row("SELECT count(*) FROM page_files f JOIN notes n ON n.id=f.doc WHERE n.space=?1 AND n.archived=0 AND f.status='pending'", [space.to_string()], |r|r.get(0))?)
+        Ok(self.0.query_row("SELECT count(*) FROM page_files f CROSS JOIN notes n ON n.id=f.doc WHERE f.status='pending' AND n.space=?1 AND n.archived=0", [space.to_string()], |r|r.get(0))?)
     }
 
     pub fn next_attachment(&self) -> Result<Option<AttachmentJob>, Error> {

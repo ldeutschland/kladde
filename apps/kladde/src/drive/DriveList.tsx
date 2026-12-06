@@ -9,7 +9,7 @@ import {
 } from "react";
 import { Trash2, X } from "lucide-react";
 import type { T } from "../locale/locale";
-import { showContextMenu } from "../ui/ContextMenu";
+import { showContextMenu, type MenuEntry } from "../ui/ContextMenu";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
 import type { DriveItem } from "./drive";
 import type { DriveActions } from "./driveActions";
@@ -21,13 +21,14 @@ import { commandKey, plainKey, type Typed } from "./driveListKeys";
 import { NOTHING, clickMode, clicked, type Selection } from "./driveSelection";
 import { DriveThumb } from "./DriveThumb";
 import type { FileSync } from "./fileStates";
-import { PinMark, SyncMark } from "./SyncMark";
+import { ConflictMark, PinMark, SyncMark, syncWord } from "./SyncMark";
 import { useMarquee } from "./useMarquee";
 import { useRowGestures, type OpenRow } from "./useRowGestures";
 import { ACTION_WIDTH } from "./swiping";
 import { useWindowing, type Windowing } from "./useWindowing";
 import { bulkMenu, itemMenu } from "./driveMenus";
 
+const MENU_INSET = 16;
 const PINCH_GROW = 1.15;
 const PINCH_SHRINK = 0.87;
 
@@ -39,6 +40,7 @@ export interface ListProps {
   space: string;
   items: DriveItem[];
   states: ReadonlyMap<string, FileSync>;
+  conflicts?: ReadonlySet<string>;
   layout: Layout;
   large: boolean;
   selection: Selection;
@@ -87,6 +89,44 @@ export function useDropTarget(
   };
 }
 
+function singleFile(e: DragEvent) {
+  const items = Array.from(e.dataTransfer?.items ?? []);
+
+  return !carriesDrive(e) && items.length === 1 && items[0].kind === "file";
+}
+
+function droppedFile(e: DragEvent) {
+  const entry = e.dataTransfer.items[0]?.webkitGetAsEntry?.();
+
+  return entry?.isDirectory ? null : (e.dataTransfer.files[0] ?? null);
+}
+
+export function useVersionDrop(item: DriveItem, actions: DriveActions) {
+  const [over, setOver] = useState(false);
+
+  return {
+    over,
+    handlers: {
+      onDragOver: (e: DragEvent) => {
+        if (!singleFile(e)) return;
+        e.stopPropagation();
+        allowDrop(e, "copy");
+        setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent) => {
+        setOver(false);
+        const file = singleFile(e) ? droppedFile(e) : null;
+
+        if (!file) return;
+        e.preventDefault();
+        e.stopPropagation();
+        actions.versionFrom(item, file);
+      },
+    },
+  };
+}
+
 interface Cells {
   item: DriveItem;
   state?: FileSync;
@@ -108,6 +148,7 @@ function RowCells({ item, state, props }: Cells) {
         <span>{item.name}</span>
         <SyncMark state={state} t={t} />
         <PinMark pinned={pinned(item, props)} t={t} />
+        <ConflictMark conflict={props.conflicts?.has(item.id)} t={t} />
       </span>
       <span className="drivemeta">{formatDate(item.modified, lang)}</span>
       <span className="drivemeta">
@@ -135,6 +176,7 @@ function PhoneRowCells({ item, state, props }: Cells) {
       </span>
       <SyncMark state={state} t={props.t} />
       <PinMark pinned={pinned(item, props)} t={props.t} />
+      <ConflictMark conflict={props.conflicts?.has(item.id)} t={props.t} />
     </>
   );
 }
@@ -158,8 +200,27 @@ function TileCells({ item, state, props }: Cells) {
         {item.name}
         <SyncMark state={state} t={props.t} />
         <PinMark pinned={pinned(item, props)} t={props.t} />
+        <ConflictMark conflict={props.conflicts?.has(item.id)} t={props.t} />
       </span>
     </>
+  );
+}
+
+function menuKey(e: KeyboardEvent<HTMLElement>) {
+  return e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+}
+
+function menuAtEntry(e: KeyboardEvent<HTMLElement>, entries: MenuEntry[]) {
+  const box = e.currentTarget.getBoundingClientRect();
+
+  e.stopPropagation();
+  showContextMenu(
+    {
+      clientX: box.left + MENU_INSET,
+      clientY: box.bottom,
+      preventDefault: () => e.preventDefault(),
+    },
+    entries,
   );
 }
 
@@ -189,10 +250,12 @@ function PhoneEntry({
   item,
   props,
   swiping,
+  place,
 }: {
   item: DriveItem;
   props: ListProps;
   swiping: Swiping;
+  place: Place;
 }) {
   const { actions, t, selecting } = props;
   const chosen = props.selection.ids.includes(item.id);
@@ -215,6 +278,8 @@ function PhoneEntry({
     run();
   };
 
+  const closed = !gestures.offset;
+
   return (
     <div
       className="driveswipe"
@@ -222,13 +287,21 @@ function PhoneEntry({
       data-open={gestures.offset ? true : undefined}
     >
       {leading && (
-        <span className="driveswipeleading">
+        <span
+          className="driveswipeleading"
+          inert={closed}
+          aria-hidden={closed || undefined}
+        >
           <button onClick={act(() => actions.keepOffline([item.id], !pin))}>
             {t(pin ? "driveStopOfflineShort" : "offline")}
           </button>
         </span>
       )}
-      <span className="driveswipetrailing">
+      <span
+        className="driveswipetrailing"
+        inert={closed}
+        aria-hidden={closed || undefined}
+      >
         <button onClick={act(() => props.hold?.(item))}>
           {t("driveMoreShort")}
         </button>
@@ -245,6 +318,7 @@ function PhoneEntry({
         className="driverow"
         role="option"
         aria-selected={chosen}
+        {...placeProps(place)}
         data-id={item.id}
         style={{ transform: `translateX(${gestures.offset}px)` }}
         {...gestures.handlers}
@@ -269,16 +343,44 @@ function PhoneEntry({
   );
 }
 
+interface Place {
+  stop: boolean;
+  position: number;
+  count: number;
+}
+
+function placeProps(place: Place) {
+  return {
+    tabIndex: place.stop ? 0 : -1,
+    "aria-posinset": place.position,
+    "aria-setsize": place.count,
+  };
+}
+
+function tileLabel(item: DriveItem, props: ListProps) {
+  const { t } = props;
+  const words = [
+    item.name,
+    syncWord(props.states.get(item.id), t),
+    pinned(item, props) ? t("driveOffline") : "",
+    props.conflicts?.has(item.id) ? t("driveConflictMark") : "",
+  ];
+
+  return words.filter(Boolean).join(", ");
+}
+
 function DriveEntry({
   item,
   order,
   props,
   swiping,
+  place,
 }: {
   item: DriveItem;
   order: string[];
   props: ListProps;
   swiping: Swiping;
+  place: Place;
 }) {
   const { selection, select, actions, t } = props;
   const chosen = selection.ids.includes(item.id);
@@ -290,6 +392,8 @@ function DriveEntry({
   });
   const group = chosen && selection.ids.length > 1 ? selection.ids : [item.id];
   const drop = useDropTarget(item.id, actions, props.receive);
+  const version = useVersionDrop(item, actions);
+  const target = item.kind === "folder" ? drop : version;
   const menu = (e: MouseEvent<HTMLElement>) => {
     if (!chosen) select(clicked(selection, order, item.id, "only"));
     showContextMenu(
@@ -305,9 +409,10 @@ function DriveEntry({
       className={props.layout === "grid" ? "drivetile" : "driverow"}
       role="option"
       aria-selected={chosen}
-      aria-label={props.layout === "grid" ? item.name : undefined}
+      aria-label={props.layout === "grid" ? tileLabel(item, props) : undefined}
+      {...placeProps(place)}
       data-id={item.id}
-      data-drop={(item.kind === "folder" && drop.over) || undefined}
+      data-drop={target.over || undefined}
       draggable={!props.mobile}
       onDragStart={(e) => startDriveDrag(e, group)}
       {...(props.mobile ? gestures.handlers : {})}
@@ -318,13 +423,22 @@ function DriveEntry({
         select(clicked(selection, order, item.id, clickMode(e)));
       }}
       onDoubleClick={() => actions.open(item)}
-      onKeyDown={entryKeys(item, actions)}
+      onKeyDown={(e) => {
+        if (!menuKey(e)) return entryKeys(item, actions)(e);
+        if (!chosen) select(clicked(selection, order, item.id, "only"));
+        menuAtEntry(
+          e,
+          group.length > 1
+            ? bulkMenu(group, actions, t)
+            : itemMenu(item, actions, t),
+        );
+      }}
       onContextMenu={(e) => {
         if (!props.mobile) return menu(e);
         e.preventDefault();
         props.hold?.(item);
       }}
-      {...(item.kind === "folder" ? drop.handlers : {})}
+      {...(item.kind === "folder" || !props.mobile ? target.handlers : {})}
     >
       {props.selecting && <SelectMark chosen={chosen} />}
       <EntryCells item={item} props={props} />
@@ -377,11 +491,23 @@ function spacers(windowing: Windowing, count: number) {
   return { before: Math.max(0, before), after: Math.max(0, after) };
 }
 
+function shownStart(windowing: Windowing) {
+  return windowing ? windowing.span.first * windowing.columns : 0;
+}
+
 function shownItems(items: DriveItem[], windowing: Windowing) {
   if (!windowing) return items;
   const { span, columns } = windowing;
 
   return items.slice(span.first * columns, span.last * columns);
+}
+
+function tabStop(selection: Selection, order: string[]) {
+  const chosen = [selection.anchor, ...selection.ids].find(
+    (id) => id && order.includes(id),
+  );
+
+  return chosen ?? order[0] ?? null;
 }
 
 function Entries({
@@ -395,6 +521,13 @@ function Entries({
   const grid = props.layout === "grid";
   const { before, after } = spacers(windowing, props.items.length);
   const { box } = marquee;
+  const stop = tabStop(props.selection, order);
+  const start = shownStart(windowing);
+  const placeOf = (item: DriveItem, index: number) => ({
+    stop: item.id === stop,
+    position: start + index + 1,
+    count: props.items.length,
+  });
 
   return (
     <div
@@ -409,13 +542,14 @@ function Entries({
           aria-hidden="true"
         />
       )}
-      {shownItems(props.items, windowing).map((item) =>
+      {shownItems(props.items, windowing).map((item, index) =>
         props.mobile && !grid ? (
           <PhoneEntry
             key={item.id}
             item={item}
             props={props}
             swiping={swiping}
+            place={placeOf(item, index)}
           />
         ) : (
           <DriveEntry
@@ -424,6 +558,7 @@ function Entries({
             order={order}
             props={props}
             swiping={swiping}
+            place={placeOf(item, index)}
           />
         ),
       )}

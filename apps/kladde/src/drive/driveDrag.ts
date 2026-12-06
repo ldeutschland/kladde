@@ -10,7 +10,7 @@ export function carriesDrive(e: DragEvent) {
 
 export function startDriveDrag(e: DragEvent, ids: string[]) {
   e.dataTransfer.setData(DRIVE_DRAG, JSON.stringify(ids));
-  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.effectAllowed = "all";
 }
 
 export function draggedIds(e: DragEvent): string[] {

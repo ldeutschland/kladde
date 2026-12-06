@@ -9,16 +9,21 @@ import {
   restorePage,
   trashedRoots,
 } from "../workspace/commands";
+import { recorded } from "./useDriveUndo";
+import { useViewMenus } from "./useViewMenus";
+import type { MenuEntry } from "../workspace/nativeMenus";
 import { driveItem, type DriveItem } from "./drive";
 import { iconOf } from "./driveIcons";
 import { formatBytes, formatDate } from "./driveFormat";
 import { DRIVE_ROOT } from "./driveSteps";
 import { useGuard, type Guard } from "./guard";
+import { useFocusOnArrival } from "./useFocusOnArrival";
 
 interface TrashProps {
   drive: Notebook;
   step: string;
   open: (step: string) => void;
+  mobile?: boolean;
   t: T;
   lang: string;
   viewRef: RefObject<HTMLElement | null>;
@@ -71,7 +76,11 @@ function TrashRow({
         <button
           aria-label={t("restore") + ": " + item.name}
           title={t("restore")}
-          onClick={() => guard(() => restorePage(drive, item.id))}
+          onClick={() =>
+            guard(() =>
+              recorded(drive, [item.id], () => restorePage(drive, item.id)),
+            )
+          }
         >
           <RotateCcw />
         </button>
@@ -117,10 +126,26 @@ function TrashBar({
   );
 }
 
+function emptyEntries(t: T, empty: (() => void) | null): MenuEntry[] {
+  if (!empty) return [];
+
+  return [
+    {
+      id: "emptyTrash",
+      title: t("emptyTrash"),
+      symbol: "trash",
+      group: 0,
+      destructive: true,
+      run: empty,
+    },
+  ];
+}
+
 export function DriveTrash({
   drive,
   step,
   open,
+  mobile,
   t,
   lang,
   viewRef,
@@ -128,11 +153,21 @@ export function DriveTrash({
   const [ask, asking] = useAsk(t);
   const [problem, setProblem] = useState("");
   const guard = useGuard(setProblem);
+
+  useFocusOnArrival(step, viewRef);
   const entries = trashed(drive);
   const empty = () => guard(() => emptyTrash(drive, ask, t));
+  const menus = useViewMenus({
+    drive,
+    mobile: !!mobile,
+    title: t("driveTrashTitle"),
+    more: emptyEntries(t, entries.length ? empty : null),
+    t,
+    guard,
+  });
 
   return (
-    <article className="driveview" ref={viewRef} data-view={step}>
+    <article className="driveview" ref={viewRef} data-view={step} tabIndex={-1}>
       <TrashBar open={open} t={t} empty={entries.length ? empty : null} />
       {problem && (
         <p className="driveproblem" role="alert">
@@ -170,6 +205,7 @@ export function DriveTrash({
         </div>
       )}
       {asking}
+      {menus.nodes}
     </article>
   );
 }

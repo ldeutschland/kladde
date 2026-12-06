@@ -384,6 +384,10 @@ export function DriveSearchResults({
 
   return (
     <section className="drivefound" aria-label={t("driveSearchResults")}>
+      <span className="hidden" role="status">
+        {search.results &&
+          t("driveHitCount").replace("{count}", String(results.found.length))}
+      </span>
       {results.pending > 0 && (
         <p className="drivenote" role="status">
           {t("driveSearchPending")}

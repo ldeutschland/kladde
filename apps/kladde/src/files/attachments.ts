@@ -115,10 +115,14 @@ async function awaitedPart(book: Notebook, doc: string, id: string) {
 
 type FileBlock = "file" | "image" | "audio" | "video";
 
-export function fileBlockType(file: File): FileBlock {
-  if (!isViewable(file.type)) return "file";
+export function blockTypeFor(type: string): FileBlock {
+  if (!isViewable(type)) return "file";
 
-  return file.type.slice(0, file.type.indexOf("/")) as FileBlock;
+  return type.slice(0, type.indexOf("/")) as FileBlock;
+}
+
+export function fileBlockType(file: File): FileBlock {
+  return blockTypeFor(file.type);
 }
 
 export async function fileBlob(

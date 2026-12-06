@@ -45,7 +45,7 @@ export function withTransfers(
   return merged;
 }
 
-function shownFiles(items: DriveItem[]) {
+export function shownFiles(items: DriveItem[]) {
   return items
     .flatMap((item) =>
       item.kind === "file" && item.revision

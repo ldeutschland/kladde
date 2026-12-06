@@ -10,10 +10,15 @@ export const MAX_NAME_CHARS = 255;
 export const MAX_REVISIONS = 64;
 export const MAX_REVISION_PARTS = 2048;
 export const MAX_FILE_BYTES = MAX_REVISION_PARTS * FILE_PART_BYTES;
+export const MAX_KEPT_REVISIONS = 31;
+export const MAX_KEPT_PARTS = 8192;
+export const DEVICE_KINDS = ["mac", "iphone", "ipad", "web"] as const;
 const MAX_TYPE_LENGTH = 127;
 const MAX_TIME_MS = 32_503_680_000_000;
 const MEDIA_TYPE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
 const HIDDEN = /[\p{Cc}‪-‮⁦-⁩]/u;
+
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
 export interface Revision {
   id: string;
@@ -26,6 +31,7 @@ export interface Revision {
   at: number;
   modified: number;
   dropped: boolean;
+  by: DeviceKind | null;
 }
 
 export interface FileState {
@@ -89,6 +95,10 @@ function baseOf(value: unknown, id: string) {
   return value;
 }
 
+function deviceOf(value: unknown): DeviceKind | null {
+  return DEVICE_KINDS.find((kind) => kind === value) ?? null;
+}
+
 function partsOf(fields: Record<string, unknown>): StoredParts {
   const stored = storedParts(fields);
 
@@ -118,6 +128,7 @@ function readRevision(id: string, value: unknown): Revision {
     at,
     modified,
     dropped: dropped === true,
+    by: deviceOf(fields.by),
   };
 }
 
@@ -160,7 +171,23 @@ export function fileState(entry: Entry): FileState {
     ([id, value]) => revisionOf(id, value) ?? [],
   );
 
-  return stateOf(revisions.slice(0, MAX_REVISIONS));
+  return stateOf(revisions.sort(newerFirst).slice(0, MAX_REVISIONS));
+}
+
+export function partCount(size: number) {
+  return Math.max(1, Math.ceil(size / FILE_PART_BYTES));
+}
+
+export function hasRoom(state: FileState, parts: number) {
+  const listed = state.revisions.reduce(
+    (total, revision) => total + revision.parts.length,
+    0,
+  );
+
+  return (
+    state.revisions.length < MAX_KEPT_REVISIONS &&
+    listed + parts <= MAX_KEPT_PARTS
+  );
 }
 
 export function recordRevision(
@@ -168,21 +195,30 @@ export function recordRevision(
   stored: StoredParts,
   meta: RevisionMeta,
   base: string | null,
+  by?: DeviceKind,
 ): Revision {
   const revision: Revision = {
     id: crypto.randomUUID(),
-    ...meta,
+    name: meta.name,
+    type: meta.type,
+    size: meta.size,
+    modified: meta.modified,
     parts: stored.parts,
     sha256: stored.sha256,
     base,
     at: Date.now(),
     dropped: false,
+    by: by ?? null,
   };
 
+  if (entry.doc.getMap("files").size >= MAX_REVISIONS)
+    throw Error("Too many versions");
   readRevision(revision.id, revision);
-  const { id, ...listed } = revision;
+  const { id, by: device, ...listed } = revision;
 
-  entry.doc.getMap("files").set(id, listed);
+  entry.doc
+    .getMap("files")
+    .set(id, device ? { ...listed, by: device } : listed);
 
   return revision;
 }

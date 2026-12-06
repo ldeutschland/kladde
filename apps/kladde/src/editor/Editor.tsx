@@ -20,6 +20,7 @@ import { useReveal } from "./useReveal";
 import { useBlockSelection } from "./useBlockSelection";
 import { useFileViewer } from "./useFileViewer";
 import { useEditorDrop } from "./useEditorDrop";
+import { driveChipMenu } from "./driveChipMenu";
 import { useInlineAiStart } from "./useInlineAiStart";
 import { useKeyboardReveal } from "./useKeyboardReveal";
 import { handleEditorKey } from "./editorKeys";
@@ -90,7 +91,13 @@ export function Editor(props: EditorProps) {
   });
   const viewer = useFileViewer({ ...props, editor });
 
-  setPageLinkContext(editor, { book, t, open: props.open, notify });
+  setPageLinkContext(editor, {
+    book,
+    t,
+    lang: props.lang,
+    open: props.open,
+    notify,
+  });
   useReveal({ ...props, editor, section, view: viewer.setViewing });
   const selection = useBlockSelection(editor, section, !mobile);
   const marking = useEditorState({
@@ -101,7 +108,7 @@ export function Editor(props: EditorProps) {
 
   useRegisteredEditor(editor, files, props.register);
   useKeyboardReveal(editor, mobile);
-  const drop = useEditorDrop({ editor, book, entry, section });
+  const drop = useEditorDrop({ editor, book, entry, section, t, notify });
   const inline = useInlineAiStart({ editor, section, excluded, t, notify });
   const askAi = ai.enabled ? () => inline.start() : undefined;
 
@@ -123,6 +130,9 @@ export function Editor(props: EditorProps) {
       onClick={(event) => focusEnd(editor, event)}
       onClickCapture={(event) =>
         followLink(props, event, event.metaKey || event.ctrlKey)
+      }
+      onContextMenuCapture={(event) =>
+        driveChipMenu(event, { editor, book, entry, t, notify })
       }
       onAuxClickCapture={(event) => {
         if (event.button === MIDDLE_BUTTON) followLink(props, event, true);

@@ -230,7 +230,15 @@ export function Tree({
     () => treeChildren(book, sort),
     [book, sort, listed],
   );
-  const drop = useTreeDrop({ book, children, closed, t, notify, importInto });
+  const drop = useTreeDrop({
+    book,
+    children,
+    closed,
+    t,
+    notify,
+    importInto,
+    open: (id) => open(id),
+  });
   const hiddenFromAi = exclusionChecker(book.pages);
   const aiOn = useAiOn();
   const { rows, more } = visibleRows(children, { root, hidden, closed, limit });

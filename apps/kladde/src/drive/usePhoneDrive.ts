@@ -18,6 +18,7 @@ interface PhoneDrive {
   photos: () => void;
   files: () => void;
   scan: (() => void) | null;
+  refresh: () => void;
   selecting: boolean;
   setSelecting: (on: boolean) => void;
   chosen: DriveItem[];
@@ -37,7 +38,15 @@ const SORTS: [SortKey, Word, string][] = [
   ["kind", "driveKind", "doc"],
 ];
 
-function scanEntry({ scan, t }: PhoneDrive): MenuEntry[] {
+export interface AddSources {
+  newFolder: () => void;
+  photos: () => void;
+  files: () => void;
+  scan: (() => void) | null;
+  t: T;
+}
+
+function scanEntry({ scan, t }: AddSources): MenuEntry[] {
   if (!scan) return [];
 
   return [
@@ -51,7 +60,7 @@ function scanEntry({ scan, t }: PhoneDrive): MenuEntry[] {
   ];
 }
 
-function addEntries(phone: PhoneDrive): MenuEntry[] {
+export function addEntries(phone: AddSources): MenuEntry[] {
   const { t } = phone;
 
   return [
@@ -167,7 +176,31 @@ function moreEntries(phone: PhoneDrive): MenuEntry[] {
       ),
   }));
 
-  return [selectEntry(phone), ...layouts, ...sorts];
+  return [selectEntry(phone), ...layouts, ...sorts, ...gestureEntries(phone)];
+}
+
+function gestureEntries(phone: PhoneDrive): MenuEntry[] {
+  const { view, changeView, t } = phone;
+  const refresh: MenuEntry = {
+    id: "refresh",
+    title: t("driveRefresh"),
+    symbol: "arrow.clockwise",
+    group: 2,
+    run: phone.refresh,
+  };
+
+  if (view.layout !== "grid") return [refresh];
+
+  return [
+    {
+      id: view.large ? "smallerTiles" : "largerTiles",
+      title: t(view.large ? "driveSmallerTiles" : "driveLargerTiles"),
+      symbol: view.large ? "minus.magnifyingglass" : "plus.magnifyingglass",
+      group: 1,
+      run: () => changeView({ large: !view.large }),
+    },
+    refresh,
+  ];
 }
 
 export function usePhoneDrive(phone: PhoneDrive) {

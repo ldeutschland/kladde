@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type DragEvent,
   type KeyboardEvent,
@@ -20,7 +19,20 @@ import {
   type DriveItem,
 } from "./drive";
 import { DriveOff } from "./DriveOff";
-import { useDriveActions, useImport, type DriveActions } from "./driveActions";
+import {
+  useDriveActions,
+  useImport,
+  type Announce,
+  type DriveActions,
+} from "./driveActions";
+import { recordedCreation, stepDrive, useDriveUndo } from "./useDriveUndo";
+import type { Direction } from "./driveUndo";
+import { ToastArea, useToast } from "../workspace/Toasts";
+import { useVersionUpload } from "./useVersionUpload";
+import { PHOTO_TYPES, useUploadInto } from "./useUploadInto";
+import { useFocusOnArrival } from "./useFocusOnArrival";
+import { useHeads } from "./useHeads";
+import { VersionsPanel } from "./VersionsPanel";
 import { DriveInspector } from "./DriveInspector";
 import {
   recalledView,
@@ -69,7 +81,6 @@ import { usePullRefresh } from "./usePullRefresh";
 import { Panel } from "../ui/dialog";
 import { command } from "../platform/native";
 
-const PHOTO_TYPES = "image/*,video/*";
 const PULL_BUSY = 48;
 
 interface PhoneState {
@@ -152,6 +163,7 @@ function folderTitle(drive: Notebook, folder: string | null, t: T) {
 
 interface DriveProps {
   step: string;
+  notebook?: string;
   view?: string;
   folder: string | null;
   open: (step: string) => void;
@@ -223,11 +235,17 @@ function typing(target: EventTarget) {
 
 type ViewKeys = Record<string, () => void>;
 
+function keyName(e: KeyboardEvent) {
+  if (e.altKey) return "alt+" + e.code;
+
+  return (e.shiftKey ? "shift+" : "") + e.key.toLowerCase();
+}
+
 function viewKeys(e: KeyboardEvent, handlers: ViewKeys) {
   const command = e.metaKey || e.ctrlKey;
 
-  if (!command || e.shiftKey || typing(e.target)) return;
-  const run = handlers[e.altKey ? "alt+" + e.code : e.key.toLowerCase()];
+  if (!command || typing(e.target)) return;
+  const run = handlers[keyName(e)];
 
   if (!run) return;
   e.preventDefault();
@@ -248,55 +266,6 @@ function clipboardKeys(
     v: () => actions.paste(folder, false),
     "alt+KeyV": () => actions.paste(folder, true),
   };
-}
-
-function useUploadInto(
-  picked: (files: File[], target: string | null) => void,
-  native: NativePick | null,
-  accept?: string,
-) {
-  const input = useRef<HTMLInputElement | null>(null);
-  const target = useRef<string | null>(null);
-
-  return {
-    open: (folder: string | null) => {
-      if (native) return native(folder);
-      target.current = folder;
-      input.current?.click();
-    },
-    input: (
-      <input
-        ref={input}
-        type="file"
-        accept={accept}
-        multiple
-        className="hidden"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={(e) => {
-          picked(Array.from(e.currentTarget.files ?? []), target.current);
-          e.currentTarget.value = "";
-        }}
-      />
-    ),
-  };
-}
-
-function useFocusOnArrival(
-  folder: string | null,
-  viewRef: RefObject<HTMLElement | null>,
-) {
-  const arrived = useRef<string | null | undefined>(undefined);
-
-  useEffect(() => {
-    if (arrived.current === folder) return;
-    arrived.current = folder;
-    const view = viewRef.current;
-
-    (view?.querySelector<HTMLElement>("[role=listbox]") ?? view)?.focus({
-      preventScroll: true,
-    });
-  }, [folder, viewRef]);
 }
 
 function useReveals(drive: Notebook, actions: DriveActions) {
@@ -418,19 +387,49 @@ function DriveView({
     PHOTO_TYPES,
   );
   const scan = nativePick("scan");
-  const { actions, ask, asking, shown, setShown, ...more } = useDriveActions(
+  const version = useVersionUpload(drive, t, guard, sources.includes("files"));
+  const toasts = useToast();
+  const announce: Announce = (text, undo) => toasts.setToast({ text, undo });
+  const { actions, ask, asking, shown, setShown, ...more } = useDriveActions({
     drive,
     folder,
-    props.open,
-    upload.open,
+    open: props.open,
+    uploads: {
+      into: upload.open,
+      version: version.open,
+      dropVersion: version.drop,
+    },
     t,
     guard,
-  );
+    announce,
+  });
+  const history = useDriveUndo(drive);
+  const travel = (direction: Direction) =>
+    guard(async () => {
+      const outcome = await stepDrive(drive, direction);
+
+      if (outcome === "none") return;
+      announce(
+        t(
+          outcome === "changed"
+            ? "driveUndoChanged"
+            : direction === "undo"
+              ? "driveUndone"
+              : "driveRedone",
+        ),
+      );
+    });
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
   const search = useDriveSearch(drive, folder, t("drive"));
   const up = parentStep(drive, folder);
   const goUp = () => up !== null && props.open(up);
   const keys = {
+    z: () => {
+      if (history.canUndo) travel("undo");
+    },
+    "shift+z": () => {
+      if (history.canRedo) travel("redo");
+    },
     i: settings.inspect,
     f: () => search.field.current?.focus(),
     arrowup: goUp,
@@ -449,8 +448,11 @@ function DriveView({
     guard(async () => {
       const name = await ask(t("newFolder"), "");
 
-      if (name?.trim()) createFolder(drive, name, folder);
-      await drive.flush();
+      if (name?.trim())
+        await recordedCreation(drive, async () => {
+          createFolder(drive, name, folder);
+          await drive.flush();
+        });
     });
   const title = folderTitle(drive, folder, t);
   const chosen = items.filter((item) => selection.ids.includes(item.id));
@@ -470,6 +472,7 @@ function DriveView({
     photos: () => photos.open(folder),
     files: () => upload.open(folder),
     scan: scan && (() => scan(folder)),
+    refresh: () => guard(refresh),
     selecting: phoneState.selecting,
     setSelecting: phoneState.setSelecting,
     chosen,
@@ -527,7 +530,7 @@ function DriveView({
       )}
       <Notes
         adopted={adopted}
-        busy={importing.busy || more.busy}
+        busy={importing.busy || version.busy || more.busy}
         problem={problem}
         t={t}
       />
@@ -553,12 +556,17 @@ function DriveView({
           mobile={props.mobile}
           selecting={phoneState.selecting}
           hold={phoneState.setHeld}
+          notebook={props.notebook}
+          openPage={props.open}
           t={t}
           lang={lang}
         />
       )}
       {phoneState.selecting && !props.nativeChrome && (
-        <DriveToolBar entries={phone.menus.tools} />
+        <DriveToolBar
+          entries={phone.menus.tools}
+          label={t("driveSelected").replace("{count}", String(chosen.length))}
+        />
       )}
       {phoneState.held && (
         <DriveActionSheet
@@ -581,6 +589,9 @@ function DriveView({
             t={t}
             lang={lang}
             close={() => phoneState.setInfo(null)}
+            versions={actions.versions}
+            notebook={props.notebook}
+            openPage={props.open}
           />
         </Panel>
       )}
@@ -599,8 +610,27 @@ function DriveView({
           mobile={props.mobile}
           step={props.mobile ? (direction) => stepPreview(direction) : null}
           t={t}
+          lang={lang}
           notify={setProblem}
           close={() => setShown(null)}
+        />
+      )}
+      {more.versioned && (
+        <VersionsPanel
+          drive={drive}
+          item={more.versioned}
+          t={t}
+          lang={lang}
+          ask={ask}
+          guard={guard}
+          open={(entry, revision) =>
+            more.versioned && more.openRevision(more.versioned, entry, revision)
+          }
+          save={(entry, revision) =>
+            more.versioned && more.saveRevision(more.versioned, entry, revision)
+          }
+          newVersion={actions.newVersion}
+          close={more.stopVersions}
         />
       )}
       {more.moving && (
@@ -621,7 +651,9 @@ function DriveView({
       )}
       {upload.input}
       {photos.input}
+      {version.input}
       {asking}
+      <ToastArea toasts={toasts} t={t} />
     </article>
   );
 }
@@ -638,6 +670,8 @@ interface BodyProps {
   mobile?: boolean;
   selecting?: boolean;
   hold?: (item: DriveItem) => void;
+  notebook?: string;
+  openPage?: (id: string) => void;
   t: T;
   lang: string;
 }
@@ -645,6 +679,7 @@ interface BodyProps {
 function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
   const { view, changeView } = settings;
   const states = useFileStates(drive, items);
+  const conflicts = useHeads(drive, items);
 
   return (
     <div className="drivebody">
@@ -655,6 +690,7 @@ function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
             space={drive.id}
             items={items}
             states={states}
+            conflicts={conflicts}
             layout={view.layout}
             large={view.large}
             selection={selection}
@@ -671,6 +707,9 @@ function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
           t={props.t}
           lang={props.lang}
           close={settings.inspect}
+          versions={props.actions.versions}
+          notebook={props.notebook}
+          openPage={props.openPage}
         />
       )}
     </div>

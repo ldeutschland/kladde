@@ -11,6 +11,13 @@ import {
 import { appendFiles } from "./fileBlocks";
 import { insertPageParagraph } from "./pageLinks";
 import { BLOCK_SELECTOR, findBlock } from "./selectionDom";
+import { carriesDrive, draggedIds } from "../drive/driveDrag";
+import {
+  copyProblemWord,
+  insertDriveCopies,
+  insertDriveLinks,
+} from "./driveDrops";
+import type { T } from "../locale/locale";
 
 export interface DropSpot {
   id: string;
@@ -23,6 +30,14 @@ interface DropOptions {
   book: Notebook;
   entry: Entry;
   section: RefObject<HTMLElement | null>;
+  t?: T;
+  notify?: (text: string) => void;
+}
+
+function forwarded(event: DragEvent<HTMLElement>) {
+  return (
+    (event.nativeEvent as Event & { synthetic?: boolean }).synthetic === true
+  );
 }
 
 function overEditor(event: DragEvent<HTMLElement>) {
@@ -69,19 +84,49 @@ function insertPageBlock(
   editor.setTextCursorPosition(inserted.id, "end");
 }
 
+function copyProblem(options: DropOptions, error: unknown) {
+  options.notify?.(options.t?.(copyProblemWord(error)) ?? String(error));
+}
+
+function dropDrive(
+  options: DropOptions,
+  event: DragEvent<HTMLElement>,
+  spot: DropSpot | null,
+) {
+  const { editor } = options;
+  const ids = draggedIds(event);
+  const reference = spot?.id ?? editor.document.at(-1)?.id;
+  const place = spot?.place ?? "after";
+
+  if (!ids.length || !reference) return;
+
+  if (event.altKey) {
+    void insertDriveCopies(options, ids, reference, place).catch((error) =>
+      copyProblem(options, error),
+    );
+
+    return;
+  }
+
+  const last = insertDriveLinks(editor, ids, reference, place);
+
+  if (last) editor.setTextCursorPosition(last, "end");
+}
+
 export function useEditorDrop(options: DropOptions) {
   const [dropSpot, setDropSpot] = useState<DropSpot | null>(null);
 
   function dragOver(event: DragEvent<HTMLElement>) {
     const page = carriesPage(event);
+    const drive = carriesDrive(event);
 
-    if (!page && (!carriesFiles(event) || overEditor(event))) {
+    if (!page && !drive && (!carriesFiles(event) || overEditor(event))) {
       if (dropSpot) setDropSpot(null);
 
       return;
     }
 
-    allowDrop(event, page ? "link" : "copy");
+    allowDrop(event, page || (drive && !event.altKey) ? "link" : "copy");
     const spot = spotAt(options, event);
 
     if (spot?.id !== dropSpot?.id || spot?.line !== dropSpot?.line)
@@ -94,12 +139,16 @@ export function useEditorDrop(options: DropOptions) {
   }
 
   function dropPage(event: DragEvent<HTMLElement>) {
-    if (!carriesPage(event)) return;
+    const drive = carriesDrive(event);
+
+    if (!carriesPage(event) && !drive) return;
     event.preventDefault();
     event.stopPropagation();
+    if (forwarded(event)) return;
     const spot = spotAt(options, event);
 
     setDropSpot(null);
+    if (drive) return dropDrive(options, event, spot);
     const page = droppedPage(event, options.book);
 
     if (page && page.id !== options.entry.id)

@@ -68,6 +68,7 @@ pub struct Room {
 pub enum Need {
     Open,
     Background,
+    Hold,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,7 +310,7 @@ pub fn make_room(app: &AppHandle, vault: &Vault, space: Uuid, doc: Uuid, need: N
 fn refused(need: Need) -> Fit {
     match need {
         Need::Open => Fit::Pass,
-        Need::Background => Fit::Full,
+        Need::Background | Need::Hold => Fit::Full,
     }
 }
 
@@ -337,7 +338,7 @@ pub(super) fn fit_part(
     let protected = protected_docs(store, disk.space, chosen.mode)?;
     let candidates = evictable(store, disk, &protected)?;
     let room = room_of(disk, chosen.cache, &candidates);
-    let cache = !protected.contains(&doc);
+    let cache = need != Need::Hold && !protected.contains(&doc);
 
     match victims(room, PART_ESTIMATE, cache, &sizes(&candidates)) {
         Some(count) => {

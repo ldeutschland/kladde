@@ -78,11 +78,13 @@ function DriveTop({
         </button>
       )}
       <span className="toptitle">{drive.folder ? drive.title : ""}</span>
-      <span className="glassgroup">
-        <button aria-label={t("driveFolderActions")} onClick={drive.showMore}>
-          <MoreHorizontal />
-        </button>
-      </span>
+      {drive.more.length > 0 && (
+        <span className="glassgroup">
+          <button aria-label={t("driveFolderActions")} onClick={drive.showMore}>
+            <MoreHorizontal />
+          </button>
+        </span>
+      )}
     </header>
   );
 }
