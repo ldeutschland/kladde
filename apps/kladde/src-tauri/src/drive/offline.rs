@@ -37,6 +37,7 @@ const ON: &[u8] = &[1];
 const OFF: &[u8] = &[0];
 const INVALID_SETTINGS: &str = "Invalid offline settings";
 const NO_DRIVE: &str = "No Drive on this device";
+const PHONE: bool = cfg!(target_os = "ios");
 
 static RECONCILING: AtomicBool = AtomicBool::new(false);
 static RECONCILE_AGAIN: AtomicBool = AtomicBool::new(false);
@@ -177,13 +178,16 @@ pub fn budget(cache: Option<u64>, phone: bool, free: u64, cached: u64) -> Option
     }
 }
 
+fn leaves_reserve(free: u64, incoming: u64) -> bool {
+    free >= incoming.saturating_add(RESERVE)
+}
+
 fn fits(room: Room, incoming: u64, cached: bool) -> bool {
-    let free = room.free >= incoming.saturating_add(RESERVE);
     let within = room
         .budget
         .is_none_or(|budget| room.cached.saturating_add(incoming) <= budget);
 
-    free && (!cached || within)
+    leaves_reserve(room.free, incoming) && (!cached || within)
 }
 
 pub fn victims(room: Room, incoming: u64, cached: bool, candidates: &[u64]) -> Option<usize> {
@@ -214,6 +218,18 @@ fn protected_docs(
     Ok(docs.into_iter().collect())
 }
 
+fn is_protected(
+    store: &Store,
+    space: Uuid,
+    mode: Mode,
+    doc: Uuid,
+) -> Result<bool, kladde_store::Error> {
+    match mode {
+        Mode::All => store.has_drive_file(space, doc),
+        Mode::Marked => store.is_pinned(space, doc),
+    }
+}
+
 fn uploaded_parts(store: &Store, access: &Access) -> Result<BTreeSet<Uuid>, kladde_store::Error> {
     let prefix = upload_marker(access, "");
 
@@ -228,13 +244,14 @@ fn disk<'a>(
     store: &Store,
     dir: &'a Path,
     access: &Access,
+    free: u64,
 ) -> Result<Disk<'a>, kladde_store::Error> {
     Ok(Disk {
         dir,
         space: access.space,
         uploaded: uploaded_parts(store, access)?,
-        free: free_space(dir),
-        phone: cfg!(target_os = "ios"),
+        free,
+        phone: PHONE,
     })
 }
 
@@ -294,17 +311,50 @@ pub fn make_room(app: &AppHandle, vault: &Vault, space: Uuid, doc: Uuid, need: N
         return refused(need);
     };
 
+    let free = free_space(&dir);
+
     vault
-        .with(app, |store| {
-            if !is_drive(store, space).map_err(|e| e.to_string())? {
-                return Ok(Fit::Keep);
-            }
-
-            let disk = disk(store, &dir, &access).map_err(|e| e.to_string())?;
-
-            fit_part(store, &disk, doc, need).map_err(|e| e.to_string())
-        })
+        .access(app, |store| room_for(store, &dir, &access, free, doc, need))
         .unwrap_or_else(|_| refused(need))
+}
+
+fn room_for(
+    store: &Store,
+    dir: &Path,
+    access: &Access,
+    free: u64,
+    doc: Uuid,
+    need: Need,
+) -> Result<Fit, kladde_store::Error> {
+    let space = access.space;
+
+    if !is_drive(store, space)? || fits_as_is(store, space, free, PHONE, doc, need)? {
+        return Ok(Fit::Keep);
+    }
+
+    fit_part(store, &disk(store, dir, access, free)?, doc, need)
+}
+
+fn fits_as_is(
+    store: &Store,
+    space: Uuid,
+    free: u64,
+    phone: bool,
+    doc: Uuid,
+    need: Need,
+) -> Result<bool, kladde_store::Error> {
+    if !leaves_reserve(free, PART_ESTIMATE) {
+        return Ok(false);
+    }
+
+    let chosen = settings(store)?;
+    let unbounded = budget(chosen.cache, phone, free, 0).is_none();
+
+    if need == Need::Hold || unbounded {
+        return Ok(true);
+    }
+
+    is_protected(store, space, chosen.mode, doc)
 }
 
 fn refused(need: Need) -> Fit {
@@ -334,6 +384,10 @@ pub(super) fn fit_part(
     doc: Uuid,
     need: Need,
 ) -> Result<Fit, kladde_store::Error> {
+    if fits_as_is(store, disk.space, disk.free, disk.phone, doc, need)? {
+        return Ok(Fit::Keep);
+    }
+
     let chosen = settings(store)?;
     let protected = protected_docs(store, disk.space, chosen.mode)?;
     let candidates = evictable(store, disk, &protected)?;
@@ -448,8 +502,9 @@ fn trimmed(app: &AppHandle, vault: &Vault, everything: bool) -> Result<u64, Stri
     };
 
     let dir = part_files::folder(app)?;
+    let free = free_space(&dir);
     let freed = vault.access(app, |store| {
-        trim(store, &disk(store, &dir, &access)?, everything)
+        trim(store, &disk(store, &dir, &access, free)?, everything)
     })?;
 
     downloads::space_freed();
@@ -512,10 +567,11 @@ pub fn drive_evict(
 ) -> Result<u64, String> {
     let access = drive_access(&app, &vault, space).ok_or(NO_DRIVE)?;
     let dir = part_files::folder(&app)?;
+    let free = free_space(&dir);
     let freed = vault.access(&app, |store| {
         store.pin(space, &docs, false)?;
 
-        free_up(store, &disk(store, &dir, &access)?, &docs)
+        free_up(store, &disk(store, &dir, &access, free)?, &docs)
     })?;
 
     reconcile(&app);
@@ -590,11 +646,17 @@ pub fn drive_offline_usage(
     };
 
     let dir = part_files::folder(&app)?;
+    let free = free_space(&dir);
 
     vault
-        .access(&app, |store| usage(store, &disk(store, &dir, &access)?))
+        .access(&app, |store| {
+            usage(store, &disk(store, &dir, &access, free)?)
+        })
         .map(Some)
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod scale_tests;

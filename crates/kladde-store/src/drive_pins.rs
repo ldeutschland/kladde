@@ -28,8 +28,8 @@ const PINNED_FILES: &str = "WITH RECURSIVE pinned(id,depth) AS (
 const IS_PINNED: &str = "WITH RECURSIVE up(id,depth) AS (
     SELECT id,0 FROM notes WHERE id=:doc AND space=:space AND archived=0 AND kind='file'
     UNION
-    SELECT n.parent,u.depth+1 FROM up u CROSS JOIN notes n ON n.id=u.id
-     WHERE n.space=:space AND n.parent IS NOT NULL AND n.parent!=:space AND u.depth<:depth
+    SELECT n.id,u.depth+1 FROM up u CROSS JOIN notes c ON c.id=u.id CROSS JOIN notes n ON n.id=c.parent
+     WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file') AND u.depth<:depth
  ) SELECT exists(SELECT 1 FROM up JOIN drive_pins p ON p.doc=up.id)";
 const FILES_BELOW: &str = "WITH RECURSIVE below(id,depth) AS (
     SELECT id,0 FROM notes WHERE id=:doc AND space=:space AND archived=0 AND kind IN ('folder','file')
@@ -40,6 +40,8 @@ const FILES_BELOW: &str = "WITH RECURSIVE below(id,depth) AS (
 const DRIVE_SIZE: &str = "SELECT size FROM drive_meta WHERE doc=?1";
 const DRIVE_FILES: &str =
     "SELECT id FROM notes WHERE space=?1 AND kind='file' AND archived=0 ORDER BY id";
+const HAS_DRIVE_FILE: &str =
+    "SELECT exists(SELECT 1 FROM notes WHERE id=?2 AND space=?1 AND kind='file' AND archived=0)";
 
 fn pinnable(tx: &Transaction<'_>, space: Uuid, doc: Uuid) -> Result<bool, Error> {
     Ok(
@@ -104,6 +106,14 @@ impl Store {
             .prepare(DRIVE_FILES)?
             .query_map([space.to_string()], |r| uuid_col(r, 0))?
             .collect::<Result<_, _>>()?)
+    }
+
+    pub fn has_drive_file(&self, space: Uuid, doc: Uuid) -> Result<bool, Error> {
+        Ok(self.0.query_row(
+            HAS_DRIVE_FILE,
+            params![space.to_string(), doc.to_string()],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn current_revision(&self, space: Uuid, doc: Uuid) -> Result<Option<Revision>, Error> {
