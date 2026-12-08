@@ -67,6 +67,7 @@ pub async fn sync_now(
     let report = run_sync(&app, space, full, &hints).await;
 
     drive_sync::notice_drive();
+    drive_sync::retry_now(space);
 
     report
 }
@@ -130,7 +131,12 @@ pub(super) async fn run_sync(
     hints: &[(Uuid, i64)],
 ) -> Result<Report, String> {
     let _hold = crate::platform::app_lifecycle::Hold::new();
-    let report = sync_documents(app, space, full, hints).await?;
+
+    drive_sync::syncing(app, space);
+    let outcome = sync_documents(app, space, full, hints).await;
+
+    drive_sync::finished(app, space, &outcome);
+    let report = outcome?;
 
     crate::attachments::search_index::wake();
 

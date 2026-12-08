@@ -91,24 +91,66 @@ function isViewable(type: string) {
 }
 
 export const FILE_RETRY_MS = [2000, 5000, 10000, 20000, 40000, 60000];
-const NOT_YET = /Download (failed|denied)/;
+const NOT_YET = /Download (failed|denied)|File not uploaded yet/;
+const NOT_UPLOADED = /File not uploaded yet/;
+const PATIENT_MS = 5000;
+const PATIENT_TRIES = 120;
+
+export type FileWait = "upload" | "offline" | "retry";
+export type Waited = (wait: FileWait | null) => void;
 
 export function arrivesLater(problem: unknown, attempt: number) {
   return attempt < FILE_RETRY_MS.length && NOT_YET.test(String(problem));
 }
 
-async function awaitedPart(book: Notebook, doc: string, id: string) {
+export function fileWait(problem: unknown): FileWait | null {
+  const text = String(problem);
+
+  if (NOT_UPLOADED.test(text)) return "upload";
+  if (!NOT_YET.test(text)) return null;
+
+  return globalThis.navigator?.onLine === false ? "offline" : "retry";
+}
+
+export function patientDelay(problem: unknown, attempt: number) {
+  const wait = fileWait(problem);
+
+  if (wait === "retry") return FILE_RETRY_MS[attempt] ?? null;
+  if (wait && attempt < PATIENT_TRIES) return PATIENT_MS;
+
+  return null;
+}
+
+function retryIn(problem: unknown, attempt: number, patient: boolean) {
+  if (patient) return patientDelay(problem, attempt);
+
+  return arrivesLater(problem, attempt) ? FILE_RETRY_MS[attempt] : null;
+}
+
+async function awaitedPart(
+  book: Notebook,
+  doc: string,
+  id: string,
+  waited?: Waited,
+) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await command<ArrayBuffer>("read_file", {
+      const bytes = await command<ArrayBuffer>("read_file", {
         space: book.id,
         doc,
         id,
         binary: true,
       });
+
+      waited?.(null);
+
+      return bytes;
     } catch (problem) {
-      if (!arrivesLater(problem, attempt)) throw problem;
-      await new Promise((done) => setTimeout(done, FILE_RETRY_MS[attempt]));
+      const delay = retryIn(problem, attempt, !!waited);
+
+      if (delay === null) throw problem;
+      waited?.(fileWait(problem));
+      await new Promise((done) => setTimeout(done, delay));
     }
   }
 }
@@ -130,12 +172,13 @@ export async function fileBlob(
   entry: Entry,
   id: string,
   type = "application/octet-stream",
+  waited?: Waited,
 ) {
   const parts = fileMeta(entry, id)?.parts ?? [id];
   const loaded: ArrayBuffer[] = [];
 
   for (const part of parts)
-    loaded.push(await awaitedPart(book, entry.id, part));
+    loaded.push(await awaitedPart(book, entry.id, part, waited));
 
   return new Blob(loaded, { type });
 }
@@ -215,7 +258,12 @@ export async function copyFile(
   return recordFile(to, stored, { type, name, size });
 }
 
-export async function localFile(book: Notebook, entry: Entry, url: string) {
+export async function localFile(
+  book: Notebook,
+  entry: Entry,
+  url: string,
+  waited?: Waited,
+) {
   if (!LOCAL_FILE.test(url)) return "";
   const id = url.slice(12),
     meta = fileMeta(entry, id);
@@ -223,7 +271,7 @@ export async function localFile(book: Notebook, entry: Entry, url: string) {
   if (!meta) return "";
   const type = isViewable(meta.type) ? meta.type : "application/octet-stream";
 
-  return URL.createObjectURL(await fileBlob(book, entry, id, type));
+  return URL.createObjectURL(await fileBlob(book, entry, id, type, waited));
 }
 
 export function streamedFile(book: Notebook, entry: Entry, url: string) {

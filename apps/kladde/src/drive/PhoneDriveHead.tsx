@@ -7,6 +7,7 @@ import type { MenuEntry as ContextEntry } from "../ui/ContextMenu";
 import { DRIVE_OFFLINE, DRIVE_RECENT, DRIVE_ROOT } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersCapsule } from "./TransfersPanel";
+import { DriveSyncNote } from "./DriveSyncBadge";
 
 const SEGMENTS: [string, "all" | "driveRecent" | "offline"][] = [
   [DRIVE_ROOT, "all"],
@@ -80,7 +81,10 @@ export function PhoneDriveHead(props: HeadProps) {
   return (
     <header className="drivephonehead">
       <h1>{title}</h1>
-      <TransfersCapsule drive={drive} guard={guard} t={t} lang={lang} />
+      <div className="drivephonestatus">
+        <DriveSyncNote drive={drive.id} t={t} guard={guard} />
+        <TransfersCapsule drive={drive} guard={guard} t={t} lang={lang} />
+      </div>
       {segmented && <DriveSegments {...props} />}
     </header>
   );

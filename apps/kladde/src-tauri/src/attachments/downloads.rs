@@ -37,12 +37,15 @@ const BUSY_WAITS: [u64; 4] = [1, 2, 4, 8];
 const FIRST_BACKOFF_SECONDS: i64 = 2;
 const MAX_BACKOFF_SECONDS: i64 = 60;
 const MAX_BACKOFF_STEPS: u32 = 5;
-const MISSING_RETRY_SECONDS: i64 = 600;
+const FIRST_MISSING_SECONDS: i64 = 5;
+const MAX_MISSING_SECONDS: i64 = 600;
+const MAX_MISSING_STEPS: u32 = 7;
 const LOCAL_RETRY_SECONDS: i64 = 30;
 const FULL_RETRY_SECONDS: i64 = 300;
 const MAX_LISTED_JOBS: usize = 200;
 const JOBS_EVENT: &str = "transfer-jobs";
 const DOWNLOAD_CANCELLED: &str = "Download cancelled";
+const NOT_UPLOADED: &str = "File not uploaded yet";
 const NETWORK_PROBLEM: &str = "network";
 const DEVICE_PROBLEM: &str = "device";
 
@@ -219,6 +222,7 @@ pub async fn fetch_opened(
 
                 fresh = Some(renewed.map_err(|_| Refusal::Expired.reason())?);
             }
+            (Err(Refusal::Missing), _) => return Err(NOT_UPLOADED.into()),
             (Err(refusal), _) => return Err(refusal.reason().into()),
         }
     }
@@ -230,9 +234,13 @@ pub(super) fn backoff(attempts: u32) -> i64 {
     (FIRST_BACKOFF_SECONDS << attempts.min(MAX_BACKOFF_STEPS)).min(MAX_BACKOFF_SECONDS)
 }
 
+fn missing_backoff(attempts: u32) -> i64 {
+    (FIRST_MISSING_SECONDS << attempts.min(MAX_MISSING_STEPS)).min(MAX_MISSING_SECONDS)
+}
+
 pub(super) fn retry_after(refusal: Refusal, attempts: u32) -> Option<i64> {
     match refusal {
-        Refusal::Missing => Some(MISSING_RETRY_SECONDS),
+        Refusal::Missing => Some(missing_backoff(attempts)),
         Refusal::Unreachable | Refusal::Busy | Refusal::Expired => Some(backoff(attempts)),
         Refusal::Denied | Refusal::Invalid => None,
     }
@@ -273,6 +281,23 @@ fn next_job(app: &AppHandle, busy: &BTreeSet<Uuid>) -> Option<TransferJob> {
         .filter(|job| !waits_for_power(job, power_constrained()))
 }
 
+fn missing_parts(
+    store: &kladde_store::Store,
+    dir: &std::path::Path,
+    space: Uuid,
+    parts: &[Uuid],
+) -> Result<Vec<Uuid>, String> {
+    let mut missing = Vec::new();
+
+    for part in parts {
+        if !stored_in(store, dir, space, *part)? {
+            missing.push(*part);
+        }
+    }
+
+    Ok(missing)
+}
+
 async fn fetch_parts(
     app: &AppHandle,
     job: &TransferJob,
@@ -293,6 +318,18 @@ async fn fetch_parts(
     }
 
     let client = kladde_sync::http().map_err(|_| Refusal::Unreachable)?;
+    let missing = vault
+        .with(app, |store| {
+            missing_parts(store, &dir, job.space, &revision.parts)
+        })
+        .map_err(|_| Stop::Local)?;
+    let _expected = transfers::Expected::new(
+        transfers::Direction::Down,
+        job.space,
+        job.doc,
+        missing,
+        offline::PART_ESTIMATE,
+    );
 
     for part in &revision.parts {
         let stored = vault.with(app, |store| stored_in(store, &dir, job.space, *part));
@@ -451,6 +488,19 @@ pub fn network_changed(app: &AppHandle) {
     wake();
 }
 
+fn until_next_retry(app: &AppHandle) -> Duration {
+    let now = unix_now();
+    let vault = app.state::<Vault>();
+    let next = vault.access(app, |store| store.next_download_retry(now));
+    let Ok(Some(due)) = next else {
+        return IDLE_CHECK;
+    };
+
+    let seconds = u64::try_from(due.saturating_sub(now)).unwrap_or(0).max(1);
+
+    Duration::from_secs(seconds).min(IDLE_CHECK)
+}
+
 pub async fn run(app: AppHandle) {
     offline::reconcile(&app);
 
@@ -460,7 +510,7 @@ pub async fn run(app: AppHandle) {
 
         tokio::select! {
             () = WORK.notified() => {}
-            () = tokio::time::sleep(IDLE_CHECK) => {}
+            () = tokio::time::sleep(until_next_retry(&app)) => {}
         }
     }
 }

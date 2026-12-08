@@ -205,3 +205,30 @@
   -webkit-user-select: none;
   user-select: none;
 }
+.drivephonestatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.drivephonestatus:empty {
+  display: none;
+}
+.drivesyncnote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 15px;
+  background: var(--side);
+  color: var(--muted);
+  font-size: 14px;
+}
+.drivesyncnote[data-problem] {
+  color: var(--red);
+}
+.drivesyncnote svg.lucide {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}

@@ -9,17 +9,22 @@ use crate::{
     notebook::vault::Vault,
 };
 
-use kladde_sync::watch::{Notice, Watch};
+use kladde_sync::{
+    engine::Report,
+    watch::{Notice, Watch},
+};
+
+use serde::Serialize;
 use std::{
     collections::BTreeMap,
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
     sync::{Notify, mpsc},
     time::Instant,
@@ -36,15 +41,148 @@ const IDLE_CHECK: Duration = Duration::from_secs(60);
 const RETRY_SECONDS: [u64; 6] = [2, 5, 10, 30, 60, 120];
 const MAX_HINTS: usize = 4096;
 const NOTICE_BACKLOG: usize = 256;
+const STATUS_EVENT: &str = "drive-sync";
+const SYNC_PREFIX: &str = "sync:";
+const UNKNOWN_PROBLEM: &str = "unknown";
+const OFFLINE: &str = "offline";
 
 static WAKE: Notify = Notify::const_new();
 static PUSH: AtomicBool = AtomicBool::new(false);
 static RECHECK: AtomicBool = AtomicBool::new(false);
 static FOLLOWED: Mutex<Option<Uuid>> = Mutex::new(None);
+static LIVE: AtomicBool = AtomicBool::new(false);
+static STATUS: Mutex<DriveSyncStatus> = Mutex::new(DriveSyncStatus::idle());
 
 struct Gathered {
     hints: Vec<(Uuid, i64)>,
     full: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DriveSyncStatus {
+    space: Option<Uuid>,
+    syncing: bool,
+    stopped: Option<String>,
+    waiting: usize,
+    at: Option<i64>,
+}
+
+impl DriveSyncStatus {
+    const fn idle() -> Self {
+        Self {
+            space: None,
+            syncing: false,
+            stopped: None,
+            waiting: 0,
+            at: None,
+        }
+    }
+}
+
+struct Live;
+
+impl Live {
+    fn begin() -> Self {
+        LIVE.store(true, Ordering::SeqCst);
+
+        Self
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        LIVE.store(false, Ordering::SeqCst);
+    }
+}
+
+fn unix_millis() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+
+    elapsed.map_or(0, |time| {
+        i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
+    })
+}
+
+fn publish(app: &AppHandle, change: impl FnOnce(&mut DriveSyncStatus)) {
+    let snapshot = {
+        let Ok(mut status) = STATUS.lock() else {
+            return;
+        };
+
+        change(&mut status);
+
+        status.clone()
+    };
+
+    let _ = app.emit(STATUS_EVENT, snapshot);
+}
+
+fn waiting_changes(app: &AppHandle, space: Uuid) -> usize {
+    let vault = app.state::<Vault>();
+
+    vault
+        .access(app, |store| store.outbox(space))
+        .map_or(0, |ids| ids.len())
+}
+
+fn stopped_code(outcome: &Result<Report, String>) -> Option<String> {
+    match outcome {
+        Ok(report) => report.stopped.map(str::to_owned),
+        Err(problem) => Some(
+            problem
+                .strip_prefix(SYNC_PREFIX)
+                .unwrap_or(UNKNOWN_PROBLEM)
+                .to_owned(),
+        ),
+    }
+}
+
+pub(super) fn syncing(app: &AppHandle, space: Uuid) {
+    if follows(space) {
+        publish(app, |status| status.syncing = true);
+    }
+}
+
+pub(super) fn finished(app: &AppHandle, space: Uuid, outcome: &Result<Report, String>) {
+    if !follows(space) {
+        return;
+    }
+
+    let waiting = waiting_changes(app, space);
+    let stopped = stopped_code(outcome);
+
+    publish(app, |status| {
+        status.syncing = false;
+        status.waiting = waiting;
+
+        if stopped.is_none() {
+            status.at = Some(unix_millis());
+        }
+
+        status.stopped = stopped;
+    });
+}
+
+pub fn went_offline(app: &AppHandle) {
+    if followed().is_some() {
+        publish(app, |status| {
+            status.syncing = false;
+            status.stopped = Some(OFFLINE.to_owned());
+        });
+    }
+}
+
+pub fn retry_now(space: Uuid) {
+    if follows(space) && !LIVE.load(Ordering::SeqCst) {
+        wake();
+    }
+}
+
+#[tauri::command]
+pub fn drive_sync_status() -> DriveSyncStatus {
+    STATUS
+        .lock()
+        .map_or_else(|_| DriveSyncStatus::idle(), |status| status.clone())
 }
 
 pub fn start(app: AppHandle) {
@@ -77,10 +215,23 @@ pub fn follows(space: Uuid) -> bool {
     followed() == Some(space)
 }
 
-fn set_followed(space: Option<Uuid>) {
-    if let Ok(mut followed) = FOLLOWED.lock() {
-        *followed = space;
+fn set_followed(app: &AppHandle, space: Option<Uuid>) {
+    let Ok(mut followed) = FOLLOWED.lock() else {
+        return;
+    };
+
+    if *followed == space {
+        return;
     }
+
+    *followed = space;
+    drop(followed);
+    publish(app, |status| {
+        *status = DriveSyncStatus {
+            space,
+            ..DriveSyncStatus::idle()
+        };
+    });
 }
 
 fn synced_drive(app: &AppHandle) -> Option<Uuid> {
@@ -95,12 +246,12 @@ async fn follow(app: AppHandle) {
 
     loop {
         let Some(space) = synced_drive(&app) else {
-            set_followed(None);
+            set_followed(&app, None);
             pause(IDLE_CHECK).await;
             continue;
         };
 
-        set_followed(Some(space));
+        set_followed(&app, Some(space));
 
         match follow_space(&app, space).await {
             Ok(()) => failures = 0,
@@ -128,6 +279,7 @@ async fn follow_space(app: &AppHandle, space: Uuid) -> Result<(), ()> {
     PUSH.store(false, Ordering::SeqCst);
     push(app, space, true).await?;
     let mut notices = watched(app, space).await?;
+    let _live = Live::begin();
     let mut full_at = Instant::now() + FULL_EVERY;
 
     loop {

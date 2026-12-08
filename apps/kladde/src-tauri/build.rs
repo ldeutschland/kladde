@@ -277,6 +277,7 @@ fn build_tauri() {
         "discard_rescued",
         "repair_sync",
         "sync_watch",
+        "drive_sync_status",
         "export_backup",
         "add_file",
         "read_file",

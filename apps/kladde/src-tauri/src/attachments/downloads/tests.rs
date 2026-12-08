@@ -108,8 +108,11 @@ fn retries_back_off_up_to_a_minute() {
 }
 
 #[test]
-fn a_missing_blob_waits_long_and_a_refusal_fails() {
-    assert_eq!(retry_after(Refusal::Missing, 0), Some(600));
+fn a_missing_blob_is_retried_soon_then_rarely_and_a_refusal_fails() {
+    assert_eq!(retry_after(Refusal::Missing, 0), Some(5));
+    assert_eq!(retry_after(Refusal::Missing, 3), Some(40));
+    assert_eq!(retry_after(Refusal::Missing, 7), Some(600));
+    assert_eq!(retry_after(Refusal::Missing, 30), Some(600));
     assert_eq!(retry_after(Refusal::Busy, 2), Some(8));
     assert_eq!(retry_after(Refusal::Unreachable, 9), Some(60));
     assert_eq!(retry_after(Refusal::Denied, 0), None);

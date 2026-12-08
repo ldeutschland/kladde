@@ -11,6 +11,7 @@ import { BLANK, imageLayout } from "./imageLayout";
 import { saveImage } from "./saveImage";
 import { useImageCrop } from "./useImageCrop";
 import { useLoadedImage } from "./useLoadedImage";
+import { FileArrival } from "./FileArrival";
 import { useEditSave } from "./useEditSave";
 import { useEditSession } from "./useEditSession";
 import { usePens } from "./usePens";
@@ -73,7 +74,7 @@ function useImageViewer(props: ViewerProps) {
     props.close,
     t,
   );
-  const image = useLoadedImage(props);
+  const { image, waiting } = useLoadedImage(props);
   const source = useMemo(
     () => ({ space: book.id, doc: entry.id, file: fileId(target.url) }),
     [book.id, entry.id, target.url],
@@ -100,6 +101,8 @@ function useImageViewer(props: ViewerProps) {
     pens,
     session,
     image,
+    waiting,
+    doc: entry.id,
     found: shownMarks(find, 0, found),
     find,
     crop,
@@ -169,9 +172,12 @@ function ImageStage({
           )}
         </Sheet>
       ) : (
-        <p className="viewernote" role="status">
-          {t(image === undefined ? "previewLoading" : "noFilePreview")}
-        </p>
+        <FileArrival
+          doc={viewer.doc}
+          waiting={viewer.waiting}
+          failed={image === null}
+          t={t}
+        />
       )}
     </div>
   );

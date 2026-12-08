@@ -285,6 +285,33 @@ pub fn abandon_all(direction: Direction) {
     record(true, |ledger| ledger.abandon_all(direction));
 }
 
+pub struct Expected {
+    direction: Direction,
+    parts: Vec<Uuid>,
+}
+
+impl Expected {
+    pub fn new(direction: Direction, space: Uuid, doc: Uuid, parts: Vec<Uuid>, size: u64) -> Self {
+        for part in &parts {
+            expect(direction, space, doc, *part, size);
+        }
+
+        Self { direction, parts }
+    }
+}
+
+impl Drop for Expected {
+    fn drop(&mut self) {
+        let direction = self.direction;
+
+        record(true, |ledger| {
+            for part in &self.parts {
+                ledger.abandon((direction, *part));
+            }
+        });
+    }
+}
+
 pub struct Watched {
     key: Key,
     finished: bool,

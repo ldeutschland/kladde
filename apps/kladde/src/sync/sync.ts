@@ -173,6 +173,24 @@ export function statusFromReport(
   };
 }
 
+export function statusFromDrive(
+  syncing: boolean,
+  stopped: string | null,
+  waiting: number,
+  at: number | null,
+): SyncStatus {
+  if (stopped === UNSYNCED) return SYNC_OFF;
+  const problem = stopped ? problemOf(stopped) : null;
+
+  return {
+    ...SYNC_OFF,
+    phase: syncing ? "syncing" : problem ? phaseOf(problem) : "synced",
+    at,
+    problem,
+    waiting,
+  };
+}
+
 export function needsRepair(status: SyncStatus) {
   if (status.problem === "full") return false;
 

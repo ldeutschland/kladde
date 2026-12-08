@@ -3,10 +3,11 @@ use super::{
     encrypted_files::{FILE_PART_BYTES, Local, content_hash, decrypt_local, is_stored, read_local},
     ipc_file_data::file_response,
     relay_blobs::{SmallFetch, fetch_small_blob, keep_fetched},
+    transfers::{Direction, Expected},
 };
 
 use crate::{
-    drive::offline::{Fit, Need, make_room},
+    drive::offline::{Fit, Need, PART_ESTIMATE, make_room},
     notebook::vault::Vault,
     sync::stored_account::for_space,
 };
@@ -145,6 +146,8 @@ async fn unkept_downloads(
             missing.push(*part);
         }
     }
+
+    let _expected = Expected::new(Direction::Down, space, doc, missing.clone(), PART_ESTIMATE);
 
     futures_util::stream::iter(missing)
         .map(|part| async move {

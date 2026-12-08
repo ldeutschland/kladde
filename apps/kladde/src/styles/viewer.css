@@ -319,3 +319,16 @@
 .pdfpage[data-opens] {
   cursor: zoom-in;
 }
+.viewerarrival {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.viewerarrival p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.viewerarrival progress {
+  width: min(280px, 70%);
+  accent-color: var(--accent);
+}

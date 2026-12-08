@@ -17,6 +17,7 @@ import { shownMarks, useFileFind, useJumpToPageOnlyMatch } from "./useFileFind";
 import { FileFindBar } from "./FileFindBar";
 import { savePdf } from "./savePdf";
 import { ViewerFrame } from "./ViewerFrame";
+import { FileArrival } from "./FileArrival";
 import { ViewerEnd } from "./ViewerEnd";
 import { MarkTools, ZoomControls } from "./ViewerControls";
 import { PageActions, Pager, PdfPage, Thumb } from "./PdfPageViews";
@@ -36,7 +37,7 @@ function usePdfViewer(props: ViewerProps) {
   const size = useStageSize(stage.element);
   const zoom = useZoom(stage);
   const pens = usePens(mobile ? "hand" : "pen");
-  const info = usePdfInfo(source);
+  const { info, waiting } = usePdfInfo(source);
   const foundPage = target.page ?? 0;
   const found = useFoundMarks(source, foundPage, target.found);
   const originals = useMemo(() => originalPages(info), [info]);
@@ -75,6 +76,7 @@ function usePdfViewer(props: ViewerProps) {
     zoom,
     pens,
     info,
+    waiting,
     foundPage,
     found,
     originals,
@@ -239,9 +241,12 @@ export function PdfViewer(props: ViewerProps) {
       {info ? (
         <PdfColumn viewer={viewer} info={info} t={t} />
       ) : (
-        <p className="viewernote" role="status">
-          {t(info === undefined ? "previewLoading" : "noFilePreview")}
-        </p>
+        <FileArrival
+          doc={props.entry.id}
+          waiting={viewer.waiting}
+          failed={info === null}
+          t={t}
+        />
       )}
       {session.asking}
     </ViewerFrame>

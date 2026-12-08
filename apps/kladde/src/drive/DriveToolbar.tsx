@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   Clock,
-  Cloud,
   CloudOff,
   FolderPlus,
   FolderUp,
@@ -41,6 +40,7 @@ import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
 import type { NativePick, PickSource } from "./nativePicking";
 import { driveSyncState } from "./useDrive";
+import { DriveSyncIcon } from "./DriveSyncBadge";
 
 export interface ToolbarProps {
   drive: Notebook;
@@ -146,16 +146,7 @@ function SyncState({ drive, ask, t, lang, guard }: ToolbarProps) {
 
   if (state === "none") return null;
   if (state === "synced")
-    return (
-      <span
-        className="drivesync"
-        role="img"
-        aria-label={t("driveSynced")}
-        title={t("driveSynced")}
-      >
-        <Cloud />
-      </span>
-    );
+    return <DriveSyncIcon drive={drive.id} t={t} guard={guard} />;
 
   return (
     <button

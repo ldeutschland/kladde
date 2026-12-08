@@ -991,3 +991,9 @@
   height: 44px;
   padding: 0;
 }
+.drivesync small {
+  font-variant-numeric: tabular-nums;
+}
+button.drivesync[data-problem] {
+  color: var(--red);
+}

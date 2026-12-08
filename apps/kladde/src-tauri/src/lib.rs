@@ -179,6 +179,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         sync::document_sync::discard_rescued,
         sync::document_sync::repair_sync,
         sync::live_watch::sync_watch,
+        sync::drive_sync::drive_sync_status,
         notebook::backup::export_backup,
         attachments::encrypted_files::add_file,
         attachments::file_reading::read_file,

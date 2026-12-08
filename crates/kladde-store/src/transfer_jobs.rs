@@ -37,6 +37,7 @@ const DEFER_DOWNLOAD: &str = "UPDATE transfer_jobs SET attempts=attempts+1,retry
 const FAIL_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='failed',error=?2,attempts=attempts+1 WHERE doc=?1 AND direction='down' AND state='queued'";
 const FINISH_DOWNLOAD: &str =
     "DELETE FROM transfer_jobs WHERE doc=?1 AND direction='down' AND revision IS ?2";
+const NEXT_RETRY: &str = "SELECT min(retry_at) FROM transfer_jobs WHERE direction='down' AND state='queued' AND retry_at>?1";
 const CLEAR_CANCELLED: &str =
     "DELETE FROM transfer_jobs WHERE doc=?1 AND direction='down' AND state='cancelled'";
 const MARK_UPLOAD: &str = "INSERT INTO transfer_jobs(doc,direction,revision,priority,size,state,error,attempts,retry_at,created)
@@ -176,6 +177,10 @@ impl Store {
         tx.commit()?;
 
         Ok(())
+    }
+
+    pub fn next_download_retry(&self, now: i64) -> Result<Option<i64>, Error> {
+        Ok(self.0.query_row(NEXT_RETRY, [now], |r| r.get(0))?)
     }
 
     pub fn next_downloads(

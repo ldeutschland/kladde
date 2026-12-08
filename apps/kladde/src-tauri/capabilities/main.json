@@ -84,6 +84,7 @@
     "allow-discard-rescued",
     "allow-repair-sync",
     "allow-sync-watch",
+    "allow-drive-sync-status",
     "allow-export-backup",
     "allow-add-file",
     "allow-read-file",

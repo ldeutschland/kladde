@@ -1638,6 +1638,17 @@ const copy = {
     "Mit deinen Geräten synchronisiert",
     "Synced with your devices",
   ],
+  driveSyncWaitingOne: ["1 Änderung wartet", "1 change waiting"],
+  driveSyncWaiting: ["{n} Änderungen warten", "{n} changes waiting"],
+  fileWaitsForUpload: [
+    "Wird noch von einem anderen Gerät hochgeladen. Die Datei öffnet sich automatisch, sobald sie da ist.",
+    "Still uploading from another device. The file opens as soon as it has arrived.",
+  ],
+  fileWaitsForNetwork: [
+    "Offline. Die Datei öffnet sich, sobald die Verbindung wieder steht.",
+    "Offline. The file opens once you are back online.",
+  ],
+  fileDownloading: ["Wird geladen … {percent} %", "Downloading… {percent}%"],
   driveNoPreview: [
     "Für diese Datei gibt es keine Vorschau",
     "There is no preview for this file",
