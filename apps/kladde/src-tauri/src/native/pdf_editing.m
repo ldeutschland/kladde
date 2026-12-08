@@ -281,6 +281,35 @@ int kladde_pdf_edit(const uint8_t *bytes, size_t length, const uint8_t *plan, si
     }
 }
 
+static PDFDocument *markedScratch(PDFDocument *document, size_t index, id plan) {
+    PDFPage *page = [[document pageAtIndex:index] copy];
+    if (!page) return nil;
+    for (PDFAnnotation *annotation in [page.annotations copy]) [page removeAnnotation:annotation];
+    PDFDocument *scratch = [PDFDocument new];
+    [scratch insertPage:page atIndex:0];
+    return editPage(page, plan) ? scratch : nil;
+}
+
+int kladde_pdf_marked_page(void *opened, size_t index, const uint8_t *plan, size_t planLength, void *result,
+                           void (*copy)(void *, const uint8_t *, size_t)) {
+    @autoreleasepool {
+        @try {
+            PDFDocument *document = kladde_opened_document(opened);
+            if (!document || document.isLocked || index >= document.pageCount) return EditUnreadable;
+            if (!document.allowsDocumentChanges || !document.allowsCommenting) return EditProtected;
+            NSData *json = [NSData dataWithBytesNoCopy:(void *)plan length:planLength freeWhenDone:NO];
+            PDFDocument *scratch = markedScratch(document, index, [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]);
+            if (!scratch) return EditInvalid;
+            NSData *written = scratch.dataRepresentation;
+            if (!written.length) return EditUnwritable;
+            copy(result, written.bytes, written.length);
+            return EditDone;
+        } @catch (NSException *exception) {
+            return EditUnreadable;
+        }
+    }
+}
+
 int kladde_pdf_edit_opened(void *opened, const uint8_t *plan, size_t planLength, void *result,
                            void (*copy)(void *, const uint8_t *, size_t)) {
     @autoreleasepool {

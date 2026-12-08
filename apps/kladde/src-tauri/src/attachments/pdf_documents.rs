@@ -1,5 +1,5 @@
 use super::{
-    file_reading::{FileReadError, listed_bytes, parts_of},
+    file_reading::{FileReadError, listed, parts_of},
     text_and_previews::{
         FoundBox, FoundMatch, IndexedText, JpegCopy, boxes_found, is_pdf, jpeg_preview,
         matches_found,
@@ -13,7 +13,7 @@ use std::{
     mem::{ManuallyDrop, take},
     ptr::NonNull,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -39,6 +39,8 @@ unsafe extern "C" {
     ) -> *mut c_void;
 
     fn kladde_pdf_close(opened: *mut c_void);
+
+    fn kladde_opened_bytes(opened: *mut c_void, bytes: *mut *const u8, length: *mut usize) -> bool;
 
     fn kladde_pdf_preview(
         opened: *mut c_void,
@@ -81,16 +83,38 @@ unsafe extern "C" fn release_plain(bytes: *mut u8, length: usize, capacity: usiz
 pub struct OpenPdf {
     native: NonNull<c_void>,
     using: Mutex<()>,
+    parts: OnceLock<Vec<Uuid>>,
 }
 
 unsafe impl Send for OpenPdf {}
 unsafe impl Sync for OpenPdf {}
 
 impl OpenPdf {
+    pub fn parts(&self) -> &[Uuid] {
+        self.parts.get().map_or(&[], Vec::as_slice)
+    }
+
     pub fn with<T>(&self, work: impl FnOnce(*mut c_void) -> T) -> Option<T> {
         let _using = self.using.lock().ok()?;
 
         Some(work(self.native.as_ptr()))
+    }
+
+    pub fn with_bytes<T>(&self, work: impl FnOnce(*mut c_void, &[u8]) -> T) -> Option<T> {
+        self.with(|native| {
+            let mut bytes = std::ptr::null();
+            let mut length = 0;
+            let found = unsafe { kladde_opened_bytes(native, &raw mut bytes, &raw mut length) };
+
+            if !found || bytes.is_null() {
+                return None;
+            }
+
+            let plain = unsafe { std::slice::from_raw_parts(bytes, length) };
+
+            Some(work(native, plain))
+        })
+        .flatten()
     }
 }
 
@@ -155,13 +179,14 @@ async fn load_once(app: &AppHandle, vault: &Vault, key: &Key) -> Result<Loaded, 
         return Ok(Loaded::Pdf(pdf));
     }
 
-    let bytes = listed_bytes(app, vault, key.space, key.doc, &key.parts).await?;
+    let listed = listed(app, vault, key.space, key.doc, &key.parts).await?;
 
-    if !is_pdf(&bytes) {
-        return Ok(Loaded::Other(bytes));
+    if !is_pdf(&listed.bytes) {
+        return Ok(Loaded::Other(listed.bytes));
     }
 
-    let opened = tokio::task::spawn_blocking(move || open(bytes))
+    let evenly_split = listed.evenly_split;
+    let opened = tokio::task::spawn_blocking(move || open(listed.bytes))
         .await
         .ok()
         .flatten();
@@ -170,24 +195,33 @@ async fn load_once(app: &AppHandle, vault: &Vault, key: &Key) -> Result<Loaded, 
         return Ok(Loaded::Unreadable);
     };
 
+    if evenly_split {
+        let _ = pdf.parts.set(key.parts.clone());
+    }
+
     keep(key.clone(), pdf.clone());
 
     Ok(Loaded::Pdf(pdf))
 }
 
 pub fn keep_edited(space: Uuid, doc: Uuid, parts: &[Uuid], bytes: Zeroizing<Vec<u8>>) {
+    if let Some(pdf) = open(bytes) {
+        keep_opened(space, doc, parts, pdf);
+    }
+}
+
+pub fn keep_opened(space: Uuid, doc: Uuid, parts: &[Uuid], pdf: Arc<OpenPdf>) {
+    let _ = pdf.parts.set(parts.to_vec());
     let key = Key {
         space,
         doc,
         parts: parts.to_vec(),
     };
 
-    if let Some(pdf) = open(bytes) {
-        keep(key, pdf);
-    }
+    keep(key, pdf);
 }
 
-fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
+pub fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
     let mut plain = ManuallyDrop::new(take(&mut *bytes));
     let native = unsafe {
         kladde_pdf_open(
@@ -202,6 +236,7 @@ fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
         Arc::new(OpenPdf {
             native,
             using: Mutex::new(()),
+            parts: OnceLock::new(),
         })
     })
 }

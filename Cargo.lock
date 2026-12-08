@@ -2574,6 +2574,7 @@ dependencies = [
 name = "kladde-files"
 version = "1.3.2"
 dependencies = [
+ "flate2",
  "quick-xml",
  "zip",
 ]

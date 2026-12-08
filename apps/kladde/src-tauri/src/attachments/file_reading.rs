@@ -76,6 +76,11 @@ pub async fn file_bytes(
     listed_bytes(app, vault, space, doc, &parts).await
 }
 
+pub struct Listed {
+    pub bytes: Zeroizing<Vec<u8>>,
+    pub evenly_split: bool,
+}
+
 pub async fn listed_bytes(
     app: &AppHandle,
     vault: &Vault,
@@ -83,10 +88,30 @@ pub async fn listed_bytes(
     doc: Uuid,
     parts: &[Uuid],
 ) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
-    match parts {
-        [only] => part_bytes(app, vault, space, doc, *only).await,
-        parts => joined(app, vault, space, doc, parts).await,
-    }
+    Ok(listed(app, vault, space, doc, parts).await?.bytes)
+}
+
+pub async fn listed(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    parts: &[Uuid],
+) -> Result<Listed, FileReadError> {
+    let [only] = parts else {
+        return joined(app, vault, space, doc, parts).await;
+    };
+
+    let bytes = part_bytes(app, vault, space, doc, *only).await?;
+
+    Ok(Listed {
+        evenly_split: fits_split(bytes.len(), true),
+        bytes,
+    })
+}
+
+fn fits_split(length: usize, last: bool) -> bool {
+    length == FILE_PART_BYTES || (last && length < FILE_PART_BYTES)
 }
 
 pub fn parts_of(
@@ -167,11 +192,12 @@ async fn joined(
     space: Uuid,
     doc: Uuid,
     parts: &[Uuid],
-) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
+) -> Result<Listed, FileReadError> {
     let mut unkept = unkept_downloads(app, vault, space, doc, parts).await?;
     let mut whole = joined_buffer(parts.len());
+    let mut evenly_split = true;
 
-    for part in parts {
+    for (index, part) in parts.iter().enumerate() {
         let bytes = match unkept.remove(part) {
             Some(local) => decrypt_local(&local, doc, *part)?,
             None => part_bytes(app, vault, space, doc, *part).await?,
@@ -181,10 +207,14 @@ async fn joined(
             return Err(FileReadError::Invalid);
         }
 
+        evenly_split &= fits_split(bytes.len(), index + 1 == parts.len());
         whole.extend_from_slice(&bytes);
     }
 
-    Ok(whole)
+    Ok(Listed {
+        bytes: whole,
+        evenly_split,
+    })
 }
 
 async fn fetched(

@@ -1,5 +1,5 @@
 use super::{
-    file_reading::{DerivedError, FileReadError, file_bytes, is_offline, keep_offline},
+    file_reading::{DerivedError, FileReadError, file_bytes, is_offline, keep_offline, parts_of},
     part_files, shared_texts,
     text_and_previews::{self, Extraction},
     uploads::start_upload,
@@ -15,12 +15,15 @@ use crate::{
 use kladde_files::image_labels::searchable;
 use kladde_store::{AttachmentJob, DRIVE, DrivePlan, Recognized, SearchHit, Store};
 use serde::Serialize;
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Notify;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 static WORK: Notify = Notify::const_new();
+static CARRIED: Mutex<Vec<Carried>> = Mutex::new(Vec::new());
+const MAX_CARRIED: usize = 8;
 const BACKFILL_ROUND: u32 = 200;
 const OFFLINE_RETRY_SECONDS: u32 = 60;
 const MISSING_RETRY_SECONDS: u32 = 900;
@@ -28,6 +31,42 @@ const DERIVE_LATER_SECONDS: u32 = 300;
 
 pub fn wake() {
     WORK.notify_one();
+}
+
+struct Carried {
+    doc: Uuid,
+    parts: Vec<Uuid>,
+    status: &'static str,
+    text: Zeroizing<String>,
+}
+
+pub fn carry_text(doc: Uuid, parts: Vec<Uuid>, status: &'static str, text: Zeroizing<String>) {
+    let Ok(mut carried) = CARRIED.lock() else {
+        return;
+    };
+
+    carried.retain(|item| item.doc != doc || item.parts != parts);
+    carried.push(Carried {
+        doc,
+        parts,
+        status,
+        text,
+    });
+
+    let surplus = carried.len().saturating_sub(MAX_CARRIED);
+
+    carried.drain(..surplus);
+}
+
+fn carried_text(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Option<Extraction> {
+    let parts = parts_of(app, vault, job.space, job.doc, job.file).ok()?;
+    let mut carried = CARRIED.lock().ok()?;
+    let at = carried
+        .iter()
+        .position(|item| item.doc == job.doc && item.parts == parts)?;
+    let item = carried.remove(at);
+
+    Some(Extraction::new(item.status, item.text.to_string()))
 }
 
 const MEDIA_SUFFIXES: [&str; 14] = [
@@ -57,6 +96,10 @@ async fn index_media(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Ind
 }
 
 async fn index_text(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Indexed {
+    if let Some(carried) = carried_text(app, vault, job) {
+        return Indexed::Extracted(carried);
+    }
+
     let stored = is_offline(app, vault, job.space, job.doc, job.file);
 
     if !matches!(stored, Ok(true))

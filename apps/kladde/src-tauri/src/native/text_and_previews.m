@@ -34,6 +34,14 @@ NSData *kladde_opened_data(void *opened) {
     return opened ? ((__bridge KladdeOpenedPdf *)opened).data : nil;
 }
 
+bool kladde_opened_bytes(void *opened, const uint8_t **bytes, size_t *length) {
+    NSData *data = kladde_opened_data(opened);
+    if (!data) return false;
+    *bytes = data.bytes;
+    *length = data.length;
+    return true;
+}
+
 static NSData *ownedPlain(uint8_t *bytes, size_t length, size_t capacity, PlainRelease release) {
     NSData *data = [[NSData alloc] initWithBytesNoCopy:bytes length:length deallocator:^(void *plain, NSUInteger size) {
         release(plain, size, capacity);
