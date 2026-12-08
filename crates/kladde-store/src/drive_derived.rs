@@ -213,6 +213,19 @@ fn fresh_entries(doc: &Doc, found: &[Derived]) -> Result<Vec<Derived>, Error> {
     Ok(fresh)
 }
 
+fn remove_entry(doc: &Doc, blob: Uuid) {
+    let derived = doc.get_or_insert_map(DERIVED);
+    let mut txn = doc.transact_mut();
+
+    derived.remove(&mut txn, &blob.to_string());
+}
+
+fn holds_card(doc: &Doc, old: Uuid, revision: Uuid) -> bool {
+    derived_in(doc)
+        .iter()
+        .any(|entry| entry.blob.id == old && entry.role == Role::Card && entry.of == revision)
+}
+
 fn insert_entries(doc: &Doc, fresh: &[Derived]) -> Result<(), Error> {
     let derived = doc.get_or_insert_map(DERIVED);
 
@@ -266,6 +279,40 @@ impl Store {
             )?;
         }
 
+        tx.commit()?;
+
+        Ok(true)
+    }
+
+    pub fn replace_card(
+        &mut self,
+        space: Uuid,
+        doc: Uuid,
+        old: Uuid,
+        card: &Derived,
+    ) -> Result<bool, Error> {
+        if card.role != Role::Card || card.blob.id == old {
+            return Err(Error::Invalid);
+        }
+
+        let tx = self.0.transaction()?;
+        let mut note = Self::read_note(&tx, doc)?
+            .filter(|note| note.space == space && note.kind == roots::FILE)
+            .ok_or(Error::Invalid)?;
+        let state = restored(&note.data)?;
+
+        if !holds_card(&state, old, card.of) {
+            return Ok(false);
+        }
+
+        remove_entry(&state, old);
+        insert_entries(&state, std::slice::from_ref(card))?;
+        note.data = full_state(&state);
+        save_note(&tx, &note, history::now(), false)?;
+        tx.execute(
+            MARK_DERIVED,
+            params![card.blob.id.to_string(), space.to_string(), doc.to_string()],
+        )?;
         tx.commit()?;
 
         Ok(true)

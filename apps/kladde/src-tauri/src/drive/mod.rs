@@ -11,7 +11,7 @@ use crate::{
     },
 };
 
-use kladde_store::{DRIVE, FILE, Store};
+use kladde_store::{AttachmentJob, DRIVE, DerivedBlob, FILE, Store};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use tauri::{
@@ -195,6 +195,22 @@ pub(super) fn small_enough_for_thumbnail(parts: usize) -> bool {
     parts <= MAX_THUMBNAIL_PARTS
 }
 
+fn complete_later(app: &AppHandle, space: Uuid, doc: Uuid, file: Uuid, card: DerivedBlob) {
+    let app = app.clone();
+    let job = AttachmentJob {
+        space,
+        doc,
+        file,
+        name: String::new(),
+    };
+
+    tauri::async_runtime::spawn(async move {
+        let vault = app.state::<Vault>();
+
+        derive::complete_thumbnail(&app, &vault, job, card).await;
+    });
+}
+
 #[tauri::command]
 pub async fn drive_thumbnail(
     app: AppHandle,
@@ -210,6 +226,10 @@ pub async fn drive_thumbnail(
 
     if let Some(card) = derived.card {
         let thumb = derive::derived_thumbnail(&app, &vault, space, doc, card).await;
+
+        if thumb.is_none() {
+            complete_later(&app, space, doc, file, card);
+        }
 
         return Ok(thumb.map(|jpeg| (1, STANDARD.encode(jpeg))));
     }

@@ -2,7 +2,7 @@ use super::quick_look::thumbnail_of_bytes;
 use crate::{
     attachments::{
         encrypted_files::{content_hash, store_new, stored_in},
-        file_reading::{DerivedError, derived_bytes, local_revision_bytes},
+        file_reading::{DerivedError, derived_bytes, local_revision_bytes, parts_of},
         part_files, search_index,
         text_and_previews::{self, Extraction},
         uploads::start_upload,
@@ -21,7 +21,7 @@ use kladde_store::{
     },
 };
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path, sync::Mutex};
 use tauri::AppHandle;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -30,6 +30,10 @@ pub const MAX_TEXT_PARTS: usize = 16;
 pub const MAX_IMAGE_PARTS: usize = 8;
 const THUMB_EDGES: [usize; 3] = [384, 288, 192];
 const STATUSES: [&str; 4] = ["ready", "partial", "unsupported", "unreadable"];
+const MAX_TRIED_THUMBNAILS: usize = 4096;
+
+static TRIED_THUMBNAILS: Mutex<BTreeSet<(Uuid, Uuid)>> = Mutex::new(BTreeSet::new());
+static COMPLETING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const REMOTE: &str = "remote";
 
 pub struct Found {
@@ -137,8 +141,7 @@ fn made_from(
     parts: usize,
     carried: Option<Extraction>,
 ) -> Made {
-    let small = parts <= MAX_IMAGE_PARTS;
-    let labels = if small {
+    let labels = if parts <= MAX_IMAGE_PARTS {
         text_and_previews::image_labels(bytes)
     } else {
         Vec::new()
@@ -149,11 +152,7 @@ fn made_from(
             extraction: carried.unwrap_or_else(|| text_and_previews::extract(bytes, name)),
             labels,
         },
-        thumb: if small {
-            thumbnail(app, bytes, name)
-        } else {
-            Vec::new()
-        },
+        thumb: thumbnail(app, bytes, name),
     }
 }
 
@@ -182,13 +181,6 @@ async fn made_from_parts(
     }
 
     let carried = search_index::carried(job.doc, parts);
-
-    if parts.len() > MAX_IMAGE_PARTS
-        && let Some(extraction) = carried
-    {
-        return text_only(extraction);
-    }
-
     let bytes = match local_revision_bytes(app, vault, job.space, job.doc, parts) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return unmade(REMOTE),
@@ -206,21 +198,24 @@ fn padding_for(len: usize) -> usize {
     kladde_crypto::padded(len).map_or(0, |size| size - len)
 }
 
+fn padded_card(mut card: DriveCard) -> Result<Sealed, String> {
+    card.pad = Vec::new();
+    let plain = Zeroizing::new(seal_card(&card).map_err(|e| e.to_string())?);
+
+    card.pad = vec![0; padding_for(plain.len())];
+
+    Ok(Zeroizing::new(seal_card(&card).map_err(|e| e.to_string())?))
+}
+
 fn sealed_card(made: &Made, text: &str) -> Result<Sealed, String> {
-    let mut card = DriveCard {
+    padded_card(DriveCard {
         version: CARD_VERSION,
         status: made.found.extraction.status.to_string(),
         labels: made.found.labels.clone(),
         thumb: made.thumb.clone(),
         text: text.to_string(),
         pad: Vec::new(),
-    };
-
-    let plain = Zeroizing::new(seal_card(&card).map_err(|e| e.to_string())?);
-
-    card.pad = vec![0; padding_for(plain.len())];
-
-    Ok(Zeroizing::new(seal_card(&card).map_err(|e| e.to_string())?))
+    })
 }
 
 fn sealed_text(text: &str) -> Result<Sealed, String> {
@@ -290,18 +285,98 @@ fn record(app: &AppHandle, vault: &Vault, job: &AttachmentJob, made: &Made) -> R
         store.record_derived(job.space, job.doc, &found)
     });
 
+    settled(app, vault, job.space, &found, recorded)
+}
+
+fn settled(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    found: &[Derived],
+    recorded: Result<bool, String>,
+) -> Result<(), String> {
     if !matches!(recorded, Ok(true)) {
-        forget_unrecorded(app, vault, job.space, &found);
+        forget_unrecorded(app, vault, space, found);
 
         return recorded.map(drop);
     }
 
-    if for_space(vault, app, job.space).is_ok() {
-        start_upload(app, job.space);
-        crate::sync::drive_sync::changed_locally(job.space);
+    if for_space(vault, app, space).is_ok() {
+        start_upload(app, space);
+        crate::sync::drive_sync::changed_locally(space);
     }
 
     Ok(())
+}
+
+fn first_try(job: &AttachmentJob) -> bool {
+    let Ok(mut tried) = TRIED_THUMBNAILS.lock() else {
+        return false;
+    };
+
+    if tried.len() >= MAX_TRIED_THUMBNAILS {
+        tried.clear();
+    }
+
+    tried.insert((job.doc, job.file))
+}
+
+async fn local_thumbnail(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Option<Vec<u8>> {
+    let parts = parts_of(app, vault, job.space, job.doc, job.file).ok()?;
+
+    if parts.len() > MAX_TEXT_PARTS {
+        return None;
+    }
+
+    let plain = local_revision_bytes(app, vault, job.space, job.doc, &parts).ok()??;
+    let handle = app.clone();
+    let made = tauri::async_runtime::spawn_blocking(move || thumbnail(&handle, &plain, ""));
+
+    made.await.ok().filter(|thumb| !thumb.is_empty())
+}
+
+async fn thumbed_card(
+    app: &AppHandle,
+    vault: &Vault,
+    job: &AttachmentJob,
+    card: DerivedBlob,
+) -> Option<Sealed> {
+    let sealed = derived_bytes(app, vault, job.space, job.doc, card, MAX_CARD_BYTES).await;
+    let mut opened = open_card(&sealed.ok()?).ok()?;
+
+    if !opened.thumb.is_empty() {
+        return None;
+    }
+
+    opened.thumb = local_thumbnail(app, vault, job).await?;
+
+    padded_card(opened).ok()
+}
+
+pub async fn complete_thumbnail(
+    app: &AppHandle,
+    vault: &Vault,
+    job: AttachmentJob,
+    card: DerivedBlob,
+) {
+    let _one = COMPLETING.lock().await;
+
+    if !crate::platform::app_lifecycle::may_derive() || !first_try(&job) {
+        return;
+    }
+
+    let Some(sealed) = thumbed_card(app, vault, &job, card).await else {
+        return;
+    };
+
+    let Ok(fresh) = stored(app, vault, &job, Role::Card, &sealed) else {
+        return;
+    };
+
+    let replaced = vault.access(app, |store| {
+        store.replace_card(job.space, job.doc, card.id, &fresh)
+    });
+    let _ = settled(app, vault, job.space, &[fresh], replaced);
 }
 
 pub async fn derive_locally(
