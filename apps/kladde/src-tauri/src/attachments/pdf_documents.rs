@@ -1,7 +1,7 @@
 use super::{
     file_reading::{FileReadError, listed, parts_of},
     text_and_previews::{
-        FoundBox, FoundMatch, IndexedText, JpegCopy, boxes_found, is_pdf, jpeg_preview,
+        FoundBox, FoundMatch, IndexedText, JpegCopy, boxes_found, copy_bytes, is_pdf, jpeg_preview,
         matches_found,
     },
 };
@@ -64,6 +64,17 @@ unsafe extern "C" {
         result: *mut c_void,
         copy: JpegCopy,
     ) -> usize;
+
+    fn kladde_pdf_text_lines(
+        opened: *mut c_void,
+        index: usize,
+        result: *mut c_void,
+        copy: JpegCopy,
+        image: *mut *mut c_void,
+    ) -> i32;
+
+    fn kladde_recognized_text_lines(image: *mut c_void, result: *mut c_void, copy: JpegCopy)
+    -> i32;
 
     fn kladde_pdf_find_boxes(
         opened: *mut c_void,
@@ -408,6 +419,37 @@ pub fn region_jpeg(
         })
     })
     .flatten()
+}
+
+const TEXT_FOUND: i32 = 1;
+const IMAGE_FOR_OCR: i32 = 2;
+
+fn collected(work: impl FnOnce(*mut c_void, JpegCopy) -> i32) -> (i32, Zeroizing<Vec<u8>>) {
+    let mut text = Zeroizing::new(Vec::new());
+    let found = work((&raw mut *text).cast(), copy_bytes);
+
+    (found, text)
+}
+
+pub fn text_lines(pdf: &OpenPdf, index: usize) -> Option<Zeroizing<Vec<u8>>> {
+    let mut image = std::ptr::null_mut();
+    let (found, json) = pdf.with(|native| {
+        collected(|result, copy| unsafe {
+            kladde_pdf_text_lines(native, index, result, copy, &raw mut image)
+        })
+    })?;
+
+    match found {
+        TEXT_FOUND => Some(json),
+        IMAGE_FOR_OCR if !image.is_null() => {
+            let (read, json) = collected(|result, copy| unsafe {
+                kladde_recognized_text_lines(image, result, copy)
+            });
+
+            (read == TEXT_FOUND).then_some(json)
+        }
+        _ => None,
+    }
 }
 
 pub fn found_boxes(pdf: &OpenPdf, index: usize, term: &str) -> Vec<FoundBox> {

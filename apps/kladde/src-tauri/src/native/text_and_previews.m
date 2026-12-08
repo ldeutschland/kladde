@@ -12,6 +12,7 @@
 
 static const size_t imageEdge = 2400;
 static const size_t regionEdge = 4096;
+static const NSUInteger textLineLimit = 4000;
 static const float smallestRegion = 0.005f;
 static const float regionSlack = 0.001f;
 static const size_t labelEdge = 768;
@@ -450,6 +451,85 @@ size_t kladde_pdf_region(void *opened, size_t index, const float *region, size_t
             return document.pageCount;
         } @catch (NSException *exception) {
             return 0;
+        }
+    }
+}
+
+static NSArray<NSNumber *> *topLeftBox(CGRect found, CGSize whole) {
+    return @[
+        @(CGRectGetMinX(found) / whole.width), @(1 - CGRectGetMaxY(found) / whole.height),
+        @(CGRectGetWidth(found) / whole.width), @(CGRectGetHeight(found) / whole.height)
+    ];
+}
+
+static NSArray<NSDictionary *> *embeddedLines(PDFPage *page) {
+    CGRect crop = [page boundsForBox:kPDFDisplayBoxCropBox];
+    if (!page.string.length || crop.size.width <= 0 || crop.size.height <= 0) return nil;
+    PDFSelection *all = [page selectionForRect:[page boundsForBox:kPDFDisplayBoxMediaBox]];
+    NSMutableArray<NSDictionary *> *lines = [NSMutableArray array];
+    for (PDFSelection *line in all.selectionsByLine) {
+        NSString *text = line.string;
+        if (!text.length) continue;
+        CGRect box = CGRectOffset([line boundsForPage:page], -crop.origin.x, -crop.origin.y);
+        [lines addObject:@{@"t" : text, @"b" : topLeftBox(box, crop.size)}];
+        if (lines.count >= textLineLimit) break;
+    }
+    return lines;
+}
+
+static NSArray<NSDictionary *> *recognizedTextLines(CGImageRef image) {
+    NSArray<VNRecognizedTextObservation *> *found = recognizedLines(image);
+    if (!found) return nil;
+    NSMutableArray<NSDictionary *> *lines = [NSMutableArray array];
+    for (VNRecognizedTextObservation *line in found) {
+        NSString *text = [line topCandidates:1].firstObject.string;
+        if (!text.length) continue;
+        CGRect box = line.boundingBox;
+        NSArray *corner = @[
+            @(box.origin.x), @(1 - box.origin.y - box.size.height), @(box.size.width), @(box.size.height)
+        ];
+        [lines addObject:@{@"t" : text, @"b" : corner}];
+        if (lines.count >= textLineLimit) break;
+    }
+    return lines;
+}
+
+static BOOL sendLines(NSArray *lines, NSInteger rotation, void *result, void (*copy)(void *, const uint8_t *, size_t)) {
+    NSDictionary *page = @{@"r" : @(((rotation % 360) + 360) % 360), @"l" : lines};
+    NSData *json = [NSJSONSerialization dataWithJSONObject:page options:0 error:nil];
+    if (!json) return NO;
+    copy(result, json.bytes, json.length);
+    return YES;
+}
+
+int kladde_pdf_text_lines(void *opened, size_t index, void *result, void (*copy)(void *, const uint8_t *, size_t),
+                          void **image) {
+    @autoreleasepool {
+        @try {
+            PDFDocument *document = kladde_opened_document(opened);
+            if (!document || document.isLocked || index >= document.pageCount || !image) return 0;
+            PDFPage *page = [document pageAtIndex:index];
+            NSArray *lines = embeddedLines(page);
+            if (lines.count) return sendLines(lines, page.rotation, result, copy) ? 1 : 0;
+            if (!page.pageRef) return 0;
+            *image = (void *)renderPage(page, NO, imageEdge);
+            return *image ? 2 : 0;
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+int kladde_recognized_text_lines(void *image, void *result, void (*copy)(void *, const uint8_t *, size_t)) {
+    if (!image) return 0;
+    @autoreleasepool {
+        @try {
+            NSArray *lines = recognizedTextLines((CGImageRef)image);
+            return lines && sendLines(lines, 0, result, copy) ? 1 : 0;
+        } @catch (NSException *exception) {
+            return 0;
+        } @finally {
+            CGImageRelease((CGImageRef)image);
         }
     }
 }

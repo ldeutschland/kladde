@@ -227,6 +227,7 @@ fn build_tauri() {
         "preview_attachment",
         "page_picture",
         "page_region",
+        "page_text",
         "find_in_attachment",
         "find_all_in_attachment",
         "attachment_thumbnail",

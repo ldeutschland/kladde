@@ -5,7 +5,7 @@ use super::{
 };
 
 use crate::notebook::vault::Vault;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -15,6 +15,10 @@ const REGION_EDGE: usize = 4096;
 const SMALLEST_REGION: f32 = 0.005;
 const REGION_SLACK: f32 = 0.001;
 const INVALID_REGION: &str = "Invalid page region";
+const MAX_PAGE_LINES: usize = 4000;
+const MAX_LINE_BYTES: usize = 4096;
+const BOX_SLACK: f32 = 0.05;
+const QUARTER_TURNS: [u16; 4] = [0, 90, 180, 270];
 const PAGE_BREAK: char = '\u{c}';
 const PARTIAL: &str = "partial";
 const SEARCH_UNAVAILABLE: &str = "File search unavailable";
@@ -128,6 +132,75 @@ pub async fn page_region(
     Ok(Response::new(
         jpeg.map(|(_, bytes)| bytes).unwrap_or_default(),
     ))
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct PageLine {
+    t: String,
+    b: [f32; 4],
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct PageText {
+    r: u16,
+    l: Vec<PageLine>,
+}
+
+fn valid_line(line: &PageLine) -> bool {
+    let [x, y, width, height] = line.b;
+    let inside = |value: f32| (-BOX_SLACK..=1.0 + BOX_SLACK).contains(&value);
+
+    !line.t.is_empty()
+        && line.t.len() <= MAX_LINE_BYTES
+        && !line.t.contains('\0')
+        && line.b.iter().all(|value| value.is_finite())
+        && inside(x)
+        && inside(y)
+        && width > 0.0
+        && height > 0.0
+        && inside(x + width)
+        && inside(y + height)
+}
+
+fn checked_text(json: &[u8]) -> PageText {
+    let Ok(text) = serde_json::from_slice::<PageText>(json) else {
+        return PageText::default();
+    };
+
+    if !QUARTER_TURNS.contains(&text.r) {
+        return PageText::default();
+    }
+
+    PageText {
+        r: text.r,
+        l: text
+            .l
+            .into_iter()
+            .filter(valid_line)
+            .take(MAX_PAGE_LINES)
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub async fn page_text(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    index: usize,
+) -> Result<PageText, String> {
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::text_lines(&pdf, index)
+            .map(|json| checked_text(&json))
+            .unwrap_or_default(),
+        Loaded::Other(_) | Loaded::Unreadable => PageText::default(),
+    })
+    .await
+    .map_err(|_| SEARCH_UNAVAILABLE.into())
 }
 
 #[tauri::command]

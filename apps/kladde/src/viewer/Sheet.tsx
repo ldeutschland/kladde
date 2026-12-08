@@ -29,6 +29,7 @@ export interface SheetProps {
   scale: number;
   href?: string;
   detail?: { href: string; box: Box };
+  overlay?: ReactNode;
   marks: Mark[];
   tool: Tool | null;
   pen?: Pen;
@@ -168,6 +169,7 @@ export function Sheet(props: SheetProps) {
         </g>
         {props.children}
       </svg>
+      {props.overlay}
       <TypingField props={props} typing={typing} upright={upright} box={box} />
     </div>
   );

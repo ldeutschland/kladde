@@ -17,6 +17,8 @@ import {
   type PdfSource,
 } from "./pdfPages";
 import { usePageDetail } from "./usePageDetail";
+import { usePageText } from "./pageText";
+import { TextLayer } from "./TextLayer";
 import { FoundMarks, type FoundView } from "./foundMarks";
 import type { T } from "../locale/locale";
 import { Sheet } from "./Sheet";
@@ -139,6 +141,7 @@ export function PdfPage({
     placement,
     near && exceedsPicture(pixels),
   );
+  const text = usePageText(source, page.source, near && !editing);
 
   return (
     <div className="pdfsheet" ref={holder}>
@@ -151,6 +154,17 @@ export function PdfPage({
           scale={scale}
           href={picture ?? undefined}
           detail={detail ?? undefined}
+          overlay={
+            text?.lines.length ? (
+              <TextLayer
+                text={text}
+                width={width}
+                height={height}
+                turn={page.turn}
+                scale={scale}
+              />
+            ) : undefined
+          }
           marks={page.marks}
           tool={editing ? pens.tool : null}
           pen={pens.penFor(width, height)}

@@ -79,7 +79,11 @@ pub fn is_pdf(bytes: &[u8]) -> bool {
 
 pub type JpegCopy = unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize);
 
-unsafe extern "C" fn copy_jpeg(result: *mut std::ffi::c_void, data: *const u8, len: usize) {
+pub(super) unsafe extern "C" fn copy_bytes(
+    result: *mut std::ffi::c_void,
+    data: *const u8,
+    len: usize,
+) {
     if !data.is_null() && len > 0 {
         let jpeg = unsafe { std::slice::from_raw_parts(data, len) };
 
@@ -91,7 +95,7 @@ pub fn jpeg_preview(
     render: impl FnOnce(*mut std::ffi::c_void, JpegCopy) -> usize,
 ) -> Option<(usize, Vec<u8>)> {
     let mut jpeg = Vec::new();
-    let pages = render((&raw mut jpeg).cast(), copy_jpeg);
+    let pages = render((&raw mut jpeg).cast(), copy_bytes);
 
     if pages == 0 || jpeg.is_empty() {
         return None;

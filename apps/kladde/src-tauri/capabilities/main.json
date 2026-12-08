@@ -34,6 +34,7 @@
     "allow-preview-attachment",
     "allow-page-picture",
     "allow-page-region",
+    "allow-page-text",
     "allow-find-in-attachment",
     "allow-find-all-in-attachment",
     "allow-attachment-thumbnail",

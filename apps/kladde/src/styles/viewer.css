@@ -180,6 +180,26 @@
   -webkit-user-select: none;
   user-select: none;
 }
+.pagetext {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  color: transparent;
+  font-family: sans-serif;
+  line-height: 1;
+  white-space: pre;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pagetext > span {
+  position: absolute;
+  transform-origin: 0 0;
+  cursor: text;
+}
+.pagetext ::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
 .sheet[data-tool] > svg {
   cursor: crosshair;
   touch-action: none;
