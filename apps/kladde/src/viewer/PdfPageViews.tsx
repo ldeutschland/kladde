@@ -26,6 +26,10 @@ import type { PageDrag } from "./usePageEdits";
 const MAX_FIT = 1.5;
 const THUMB_WIDTH = 104;
 
+function PagePlaceholder({ width, height }: { width: number; height: number }) {
+  return <div className="sheet" style={{ width, height }} />;
+}
+
 export function PageActions({
   index,
   count,
@@ -108,7 +112,7 @@ export function PdfPage({
   const holder = useRef<HTMLDivElement>(null);
   const near = useNear(holder, stage);
   const [width, height] = size;
-  const [shownWidth] = turnedSize(width, height, page.turn);
+  const [shownWidth, shownHeight] = turnedSize(width, height, page.turn);
   const scale = Math.min(room / shownWidth, MAX_FIT) * zoom;
   const pixels =
     Math.max(width, height) * scale * (window.devicePixelRatio || 1);
@@ -123,27 +127,34 @@ export function PdfPage({
   return (
     <div className="pdfsheet" ref={holder}>
       {children}
-      <Sheet
-        width={width}
-        height={height}
-        turn={page.turn}
-        scale={scale}
-        href={picture ?? undefined}
-        marks={page.marks}
-        tool={editing ? pens.tool : null}
-        pen={pens.penFor(width, height)}
-        change={editing ? (marks) => change(index, marks) : undefined}
-        label={pageLabel(t, index)}
-      >
-        {found && (
-          <FoundMarks
-            found={found}
-            width={width}
-            height={height}
-            stage={stage}
-          />
-        )}
-      </Sheet>
+      {near || editing ? (
+        <Sheet
+          width={width}
+          height={height}
+          turn={page.turn}
+          scale={scale}
+          href={picture ?? undefined}
+          marks={page.marks}
+          tool={editing ? pens.tool : null}
+          pen={pens.penFor(width, height)}
+          change={editing ? (marks) => change(index, marks) : undefined}
+          label={pageLabel(t, index)}
+        >
+          {found && (
+            <FoundMarks
+              found={found}
+              width={width}
+              height={height}
+              stage={stage}
+            />
+          )}
+        </Sheet>
+      ) : (
+        <PagePlaceholder
+          width={shownWidth * scale}
+          height={shownHeight * scale}
+        />
+      )}
     </div>
   );
 }
@@ -172,7 +183,8 @@ export function Thumb({
   const holder = useRef<HTMLButtonElement>(null);
   const near = useNear(holder, root);
   const picture = usePagePicture(source, page.source, near, true);
-  const [shownWidth] = turnedSize(size[0], size[1], page.turn);
+  const [shownWidth, shownHeight] = turnedSize(size[0], size[1], page.turn);
+  const scale = THUMB_WIDTH / shownWidth;
 
   return (
     <button
@@ -189,16 +201,20 @@ export function Thumb({
         drag?.drop(index);
       }}
     >
-      <Sheet
-        width={size[0]}
-        height={size[1]}
-        turn={page.turn}
-        scale={THUMB_WIDTH / shownWidth}
-        href={picture ?? undefined}
-        marks={page.marks}
-        tool={null}
-        label={pageLabel(t, index)}
-      />
+      {near ? (
+        <Sheet
+          width={size[0]}
+          height={size[1]}
+          turn={page.turn}
+          scale={scale}
+          href={picture ?? undefined}
+          marks={page.marks}
+          tool={null}
+          label={pageLabel(t, index)}
+        />
+      ) : (
+        <PagePlaceholder width={THUMB_WIDTH} height={shownHeight * scale} />
+      )}
       <small>{index + 1}</small>
     </button>
   );
