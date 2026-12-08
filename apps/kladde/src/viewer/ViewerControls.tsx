@@ -151,7 +151,7 @@ export function EditActions({
   redo,
   cancel,
   save,
-  mobile,
+  copyable,
 }: {
   t: T;
   saving: boolean;
@@ -161,7 +161,7 @@ export function EditActions({
   redo: () => void;
   cancel: () => void;
   save: (copy: boolean) => void;
-  mobile: boolean;
+  copyable: boolean;
 }) {
   return (
     <>
@@ -186,7 +186,7 @@ export function EditActions({
       >
         {t("cancel")}
       </button>
-      {!mobile && (
+      {copyable && (
         <button
           className="viewertext"
           disabled={!changed || saving}

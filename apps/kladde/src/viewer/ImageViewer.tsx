@@ -68,12 +68,7 @@ function useImageViewer(props: ViewerProps) {
   const size = useStageSize(stage.element);
   const zoom = useZoom(stage);
   const pens = usePens(mobile ? "hand" : "pen");
-  const session = useEditSession<ImageDraft>(
-    BLANK,
-    !!target.edit,
-    props.close,
-    t,
-  );
+  const session = useEditSession<ImageDraft>(BLANK, props);
   const { image, waiting } = useLoadedImage(props);
   const source = useMemo(
     () => ({ space: book.id, doc: entry.id, file: fileId(target.url) }),

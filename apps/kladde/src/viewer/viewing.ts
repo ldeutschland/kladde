@@ -1,4 +1,5 @@
 import type { Entry, Notebook } from "../notebook/notebook";
+import type { StoredParts } from "../files/attachments";
 import type { T } from "../locale/locale";
 
 export type ViewKind = "image" | "pdf";
@@ -14,6 +15,11 @@ export interface ViewTarget {
   readOnly?: boolean;
 }
 
+export interface EditedFile {
+  stored: StoredParts;
+  size: number;
+}
+
 export interface ViewerProps {
   book: Notebook;
   entry: Entry;
@@ -22,6 +28,8 @@ export interface ViewerProps {
   mobile: boolean;
   notify: (text: string) => void;
   place: (url: string, name: string, copy: boolean, page?: number) => boolean;
+  newVersion?: (edited: EditedFile) => Promise<string>;
+  editingChanged?: (editing: boolean) => void;
   close: () => void;
 }
 

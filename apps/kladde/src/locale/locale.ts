@@ -1542,6 +1542,10 @@ const copy = {
     "Als Kopie unter dem Original gespeichert.",
     "Saved as a copy below the original.",
   ],
+  editVersionSaved: [
+    "Als neue Version gespeichert. Die vorherige findest du unter „Versionen …“.",
+    "Saved as a new version. The previous one is under “Versions …”.",
+  ],
   editFailed: ["Speichern fehlgeschlagen: {error}", "Saving failed: {error}"],
   blockMissing: [
     "Der Block wurde inzwischen entfernt.",

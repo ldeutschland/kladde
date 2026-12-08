@@ -169,6 +169,7 @@ export function DriveOffline(props: OfflineProps) {
           shown={files.shown}
           t={t}
           notify={setProblem}
+          show={files.setShown}
           close={() => files.setShown(null)}
         />
       )}

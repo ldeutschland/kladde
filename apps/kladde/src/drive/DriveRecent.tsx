@@ -166,6 +166,7 @@ export function DriveRecent(props: RecentProps) {
           shown={files.shown}
           t={t}
           notify={setProblem}
+          show={files.setShown}
           close={() => files.setShown(null)}
         />
       )}

@@ -612,6 +612,7 @@ function DriveView({
           t={t}
           lang={lang}
           notify={setProblem}
+          show={setShown}
           close={() => setShown(null)}
         />
       )}

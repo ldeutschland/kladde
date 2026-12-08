@@ -18,7 +18,7 @@ export interface VersionUpload {
   input: ReactElement;
 }
 
-function readable(error: unknown, t: T) {
+export function readableVersionError(error: unknown, t: T) {
   return String(error).includes(TOO_MANY_VERSIONS)
     ? Error(t("driveTooManyVersions"))
     : error;
@@ -50,7 +50,7 @@ export function useVersionUpload(
       try {
         keepTransferring(await send(), t("driveKeepTitle"));
       } catch (error) {
-        throw readable(error, t);
+        throw readableVersionError(error, t);
       } finally {
         setBusy("");
       }

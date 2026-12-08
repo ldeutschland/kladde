@@ -58,15 +58,20 @@ pub fn carry_text(doc: Uuid, parts: Vec<Uuid>, status: &'static str, text: Zeroi
     carried.drain(..surplus);
 }
 
-fn carried_text(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Option<Extraction> {
-    let parts = parts_of(app, vault, job.space, job.doc, job.file).ok()?;
+pub fn carried(doc: Uuid, parts: &[Uuid]) -> Option<Extraction> {
     let mut carried = CARRIED.lock().ok()?;
     let at = carried
         .iter()
-        .position(|item| item.doc == job.doc && item.parts == parts)?;
+        .position(|item| item.doc == doc && item.parts == parts)?;
     let item = carried.remove(at);
 
     Some(Extraction::new(item.status, item.text.to_string()))
+}
+
+fn carried_text(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Option<Extraction> {
+    let parts = parts_of(app, vault, job.space, job.doc, job.file).ok()?;
+
+    carried(job.doc, &parts)
 }
 
 const MEDIA_SUFFIXES: [&str; 14] = [

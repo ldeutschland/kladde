@@ -11,10 +11,13 @@ import {
 } from "../files/attachments";
 import { FileArrival } from "../viewer/FileArrival";
 import { FileViewer } from "../viewer/FileViewer";
+import type { EditedFile, ViewKind } from "../viewer/viewing";
 import { Panel } from "../ui/dialog";
+import { editedVersion } from "./drive";
 import type { PreviewKind } from "./previewKinds";
-import type { Revision } from "./revisions";
+import { fileState, type Revision } from "./revisions";
 import { useSwipeStep } from "./useSwipeStep";
+import { readableVersionError } from "./useVersionUpload";
 import { ConflictBanner } from "./ConflictBanner";
 import { useFileState } from "./useFileState";
 
@@ -25,6 +28,7 @@ export interface DriveShown {
   revision: Revision;
   name: string;
   kind: PreviewKind;
+  page?: number;
 }
 
 interface PreviewProps {
@@ -35,6 +39,7 @@ interface PreviewProps {
   t: T;
   lang?: string;
   notify: (text: string) => void;
+  show: (shown: DriveShown) => void;
   close: () => void;
 }
 
@@ -159,29 +164,73 @@ function stepKeys(step: PreviewProps["step"]) {
   };
 }
 
-export function DrivePreview(props: PreviewProps) {
-  const { drive, shown, t, close } = props;
+function isCurrent({ entry, revision }: DriveShown) {
+  return fileState(entry).current?.id === revision.id;
+}
 
-  useSwipeStep(props.step ?? null);
+function placeRevision(props: PreviewProps, url: string, page?: number) {
+  const { shown, show } = props;
+  const revision = fileState(shown.entry).revisions.find(
+    (listed) => fileUrl(listed) === url,
+  );
+
+  if (!revision) return false;
+  show({ ...shown, revision, page });
+
+  return true;
+}
+
+async function savedVersion(props: PreviewProps, file: EditedFile) {
+  const { drive, shown, t } = props;
+  const saving = editedVersion(drive, shown.entry.id, shown.revision, file);
+  const revision = await saving.catch((error: unknown) => {
+    throw readableVersionError(error, t);
+  });
+
+  return fileUrl(revision);
+}
+
+interface ViewedProps extends PreviewProps {
+  kind: ViewKind;
+  editingChanged: (editing: boolean) => void;
+}
+
+function ViewedFile(props: ViewedProps) {
+  const { drive, shown, kind } = props;
+  const editable = kind === "pdf" && isCurrent(shown);
+
+  return (
+    <FileViewer
+      book={drive}
+      entry={shown.entry}
+      target={{
+        block: "",
+        url: fileUrl(shown.revision),
+        name: shown.name,
+        kind,
+        page: shown.page,
+        readOnly: !editable,
+      }}
+      t={props.t}
+      mobile={!!props.mobile}
+      notify={props.notify}
+      place={(url, _name, _copy, page) => placeRevision(props, url, page)}
+      newVersion={editable ? (file) => savedVersion(props, file) : undefined}
+      editingChanged={props.editingChanged}
+      close={props.close}
+    />
+  );
+}
+
+export function DrivePreview(props: PreviewProps) {
+  const { shown, t, close } = props;
+  const [editing, setEditing] = useState(false);
+
+  useSwipeStep(editing ? null : (props.step ?? null));
 
   if (shown.kind === "image" || shown.kind === "pdf")
     return (
-      <FileViewer
-        book={drive}
-        entry={shown.entry}
-        target={{
-          block: "",
-          url: fileUrl(shown.revision),
-          name: shown.name,
-          kind: shown.kind,
-          readOnly: true,
-        }}
-        t={t}
-        mobile={!!props.mobile}
-        notify={props.notify}
-        place={() => false}
-        close={close}
-      />
+      <ViewedFile {...props} kind={shown.kind} editingChanged={setEditing} />
     );
 
   return (

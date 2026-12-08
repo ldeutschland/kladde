@@ -31,6 +31,7 @@ import {
   recordRevision,
   validType,
 } from "./revisions";
+import type { EditedFile } from "../viewer/viewing";
 
 export const DRIVE_TITLE = "Drive";
 export const FALLBACK_NAME = "Datei";
@@ -404,6 +405,30 @@ export async function addVersion(drive: Notebook, id: string, file: File) {
   const meta = versionMeta(drive, entry, describe(file));
 
   return storeRevision(drive, entry, meta, file, base);
+}
+
+export async function editedVersion(
+  drive: Notebook,
+  id: string,
+  edited: Revision,
+  file: EditedFile,
+) {
+  const entry = await fileEntry(drive, id);
+
+  await roomFor(drive, entry, file.size);
+  const meta = versionMeta(drive, entry, {
+    name: edited.name,
+    type: edited.type,
+    size: file.size,
+    modified: Date.now(),
+  });
+  const by = await deviceKind();
+  const revision = recordRevision(entry, file.stored, meta, edited.id, by);
+
+  listRevision(drive, entry, meta, revision.id);
+  await drive.flush();
+
+  return revision;
 }
 
 export function replaceFile(drive: Notebook, id: string, file: File) {

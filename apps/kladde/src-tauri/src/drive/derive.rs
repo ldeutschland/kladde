@@ -3,7 +3,7 @@ use crate::{
     attachments::{
         encrypted_files::{content_hash, store_new, stored_in},
         file_reading::{DerivedError, derived_bytes, local_revision_bytes},
-        part_files,
+        part_files, search_index,
         text_and_previews::{self, Extraction},
         uploads::start_upload,
     },
@@ -130,7 +130,13 @@ fn thumbnail(app: &AppHandle, bytes: &[u8], name: &str) -> Vec<u8> {
     Vec::new()
 }
 
-fn made_from(app: &AppHandle, bytes: &[u8], name: &str, parts: usize) -> Made {
+fn made_from(
+    app: &AppHandle,
+    bytes: &[u8],
+    name: &str,
+    parts: usize,
+    carried: Option<Extraction>,
+) -> Made {
     let small = parts <= MAX_IMAGE_PARTS;
     let labels = if small {
         text_and_previews::image_labels(bytes)
@@ -140,7 +146,7 @@ fn made_from(app: &AppHandle, bytes: &[u8], name: &str, parts: usize) -> Made {
 
     Made {
         found: Found {
-            extraction: text_and_previews::extract(bytes, name),
+            extraction: carried.unwrap_or_else(|| text_and_previews::extract(bytes, name)),
             labels,
         },
         thumb: if small {
@@ -151,11 +157,18 @@ fn made_from(app: &AppHandle, bytes: &[u8], name: &str, parts: usize) -> Made {
     }
 }
 
-fn unmade(status: &'static str) -> Made {
+fn text_only(extraction: Extraction) -> Made {
     Made {
-        found: Found::empty(status),
+        found: Found {
+            extraction,
+            labels: Vec::new(),
+        },
         thumb: Vec::new(),
     }
+}
+
+fn unmade(status: &'static str) -> Made {
+    text_only(Extraction::new(status, String::new()))
 }
 
 async fn made_from_parts(
@@ -168,6 +181,14 @@ async fn made_from_parts(
         return unmade("unsupported");
     }
 
+    let carried = search_index::carried(job.doc, parts);
+
+    if parts.len() > MAX_IMAGE_PARTS
+        && let Some(extraction) = carried
+    {
+        return text_only(extraction);
+    }
+
     let bytes = match local_revision_bytes(app, vault, job.space, job.doc, parts) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return unmade(REMOTE),
@@ -176,7 +197,7 @@ async fn made_from_parts(
 
     let (handle, name, count) = (app.clone(), job.name.clone(), parts.len());
 
-    tauri::async_runtime::spawn_blocking(move || made_from(&handle, &bytes, &name, count))
+    tauri::async_runtime::spawn_blocking(move || made_from(&handle, &bytes, &name, count, carried))
         .await
         .unwrap_or_else(|_| unmade("unreadable"))
 }
