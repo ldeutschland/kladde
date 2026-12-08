@@ -119,7 +119,7 @@ pub async fn refreshed_spaces(
     sync: &SyncState,
     client: &reqwest::Client,
 ) -> Result<(Access, SpaceList), String> {
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.share().await;
     let access = fresh_access(vault, app, client).await?;
     let spaces = fetch_spaces(client, &access).await?;
 
@@ -135,7 +135,7 @@ pub async fn remote_spaces(
     sync: State<'_, SyncState>,
     link: Option<Uuid>,
 ) -> Result<Vec<Uuid>, String> {
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold().await;
     let client = kladde_sync::http().map_err(to_message)?;
     let access = fresh_access(&vault, &app, &client).await?;
 

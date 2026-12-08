@@ -58,7 +58,7 @@ pub async fn device_action(
     password: Option<String>,
 ) -> Result<Vec<Uuid>, String> {
     let password = password.map(Zeroizing::new);
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold().await;
 
     if action == "disconnect" {
         return disconnect(&app, &vault, &sync);

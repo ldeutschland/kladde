@@ -239,7 +239,7 @@ pub async fn remove_space(
     sync: State<'_, SyncState>,
     space: Uuid,
 ) -> Result<(), String> {
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold().await;
     let client = kladde_sync::http().map_err(to_message)?;
     let access = fresh_access(&vault, &app, &client).await?;
 
@@ -319,7 +319,7 @@ pub async fn delete_space(
     sync: State<'_, SyncState>,
     space: Uuid,
 ) -> Result<(), String> {
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold().await;
 
     check_deletable(&vault, &app, space)?;
     crate::attachments::uploads::change_access(&app, || delete_here(&vault, &app, space))?;

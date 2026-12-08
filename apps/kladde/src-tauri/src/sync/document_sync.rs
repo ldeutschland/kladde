@@ -160,7 +160,7 @@ async fn sync_documents(
     hints: &[(Uuid, i64)],
 ) -> Result<Report, String> {
     let sync = app.state::<SyncState>();
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold_space(space).await;
     let vault = app.state::<Vault>();
 
     if !syncs_here(&vault, app, space)? {
@@ -302,7 +302,7 @@ pub fn discard_rescued(
 #[tauri::command]
 pub async fn repair_sync(space: Uuid, app: AppHandle) -> Result<(), String> {
     let sync = app.state::<SyncState>();
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold_space(space).await;
     let vault = app.state::<Vault>();
     let access = for_space(&vault, &app, space)?;
     let local = Device {
