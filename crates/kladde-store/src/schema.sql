@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS drive_meta(doc TEXT PRIMARY KEY REFERENCES notes(id) 
 CREATE INDEX IF NOT EXISTS drive_meta_by_space ON drive_meta(space,family,modified);
 CREATE INDEX IF NOT EXISTS drive_meta_recent ON drive_meta(space,modified,doc);
 CREATE TABLE IF NOT EXISTS drive_pins(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS drive_current(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,revision TEXT NOT NULL,size INTEGER NOT NULL,parts TEXT NOT NULL,complete INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS drive_current_unfinished ON drive_current(doc) WHERE complete=0;
+CREATE TRIGGER IF NOT EXISTS drive_current_changed AFTER UPDATE OF data ON notes BEGIN DELETE FROM drive_current WHERE doc=NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS drive_current_unmark AFTER DELETE ON local_parts BEGIN UPDATE drive_current SET complete=0 WHERE doc=OLD.doc; END;
 CREATE TABLE IF NOT EXISTS transfer_jobs(doc TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,direction TEXT NOT NULL CHECK(direction IN ('up','down')),revision TEXT,priority INTEGER NOT NULL CHECK(priority IN (1,2)),size INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL CHECK(state IN ('queued','paused','failed','cancelled')),error TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,PRIMARY KEY(doc,direction));
 CREATE INDEX IF NOT EXISTS transfer_jobs_queue ON transfer_jobs(direction,state,priority,created);
 CREATE TABLE IF NOT EXISTS pruned_blobs(id TEXT PRIMARY KEY,space TEXT NOT NULL,doc TEXT NOT NULL,due INTEGER NOT NULL);

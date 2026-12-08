@@ -19,12 +19,12 @@ const PIN: &str =
 const UNPIN: &str = "DELETE FROM drive_pins WHERE doc=?1";
 const DIRECT_PINS: &str = "SELECT p.doc FROM drive_pins p JOIN notes n ON n.id=p.doc WHERE n.space=?1 ORDER BY p.at,p.doc";
 const PINNED_FILES: &str = "WITH RECURSIVE pinned(id,depth) AS (
-    SELECT n.id,0 FROM drive_pins p JOIN notes n ON n.id=p.doc
+    SELECT n.id,0 FROM drive_pins p CROSS JOIN notes n ON n.id=p.doc
      WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file')
     UNION
     SELECT n.id,s.depth+1 FROM pinned s CROSS JOIN notes n ON n.parent=s.id
      WHERE n.space=:space AND n.archived=0 AND n.kind IN ('folder','file') AND s.depth<:depth
- ) SELECT DISTINCT n.id FROM pinned s JOIN notes n ON n.id=s.id WHERE n.kind='file' ORDER BY n.id";
+ ) SELECT DISTINCT n.id FROM pinned s CROSS JOIN notes n ON n.id=s.id WHERE n.kind='file' ORDER BY n.id";
 const IS_PINNED: &str = "WITH RECURSIVE up(id,depth) AS (
     SELECT id,0 FROM notes WHERE id=:doc AND space=:space AND archived=0 AND kind='file'
     UNION
@@ -169,29 +169,20 @@ impl Store {
 
     pub fn offline_plan(&self, space: Uuid, everything: bool) -> Result<Vec<Wanted>, Error> {
         let pinned: BTreeSet<Uuid> = self.pinned_files(space)?.into_iter().collect();
-        let stored: BTreeSet<Uuid> = self.parts_in(space)?.into_keys().collect();
-        let files = if everything {
-            self.drive_file_ids(space)?
-        } else {
-            pinned.iter().copied().collect()
-        };
+        let scope = (!everything).then_some(&pinned);
 
-        Ok(files
+        Ok(self
+            .unfinished(space, scope)?
             .into_iter()
-            .filter_map(|doc| {
-                let revision = self.current_revision(space, doc).ok().flatten()?;
-                let missing = revision.parts.iter().any(|part| !stored.contains(part));
-
-                missing.then_some(Wanted {
-                    doc,
-                    revision: revision.id,
-                    priority: if pinned.contains(&doc) {
-                        PINNED
-                    } else {
-                        PREFETCH
-                    },
-                    size: revision.size,
-                })
+            .map(|(doc, current)| Wanted {
+                doc,
+                revision: current.revision,
+                priority: if pinned.contains(&doc) {
+                    PINNED
+                } else {
+                    PREFETCH
+                },
+                size: current.size,
             })
             .collect())
     }

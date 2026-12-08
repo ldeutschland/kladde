@@ -4,6 +4,7 @@ mod backup;
 mod database_rows;
 mod deletions;
 mod drive_adoption;
+mod drive_current;
 mod drive_derived;
 mod drive_files;
 mod drive_index;

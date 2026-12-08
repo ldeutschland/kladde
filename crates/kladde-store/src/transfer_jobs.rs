@@ -1,7 +1,7 @@
 use crate::{Error, Store, uuid_col};
-use rusqlite::{Row, params};
+use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub const PINNED: u8 = 1;
@@ -9,8 +9,7 @@ pub const PREFETCH: u8 = 2;
 const MAX_ERROR_CHARS: usize = 200;
 
 const PLAN_DOWNLOAD: &str = "INSERT INTO transfer_jobs(doc,direction,revision,priority,size,state,error,attempts,retry_at,created)
- SELECT ?1,'down',?2,?3,?5,'queued',NULL,0,0,unixepoch()
-  WHERE exists(SELECT 1 FROM notes n JOIN notes r ON r.id=n.space AND r.kind='drive' WHERE n.id=?1 AND n.space=?4 AND n.kind='file')
+ VALUES(?1,'down',?2,?3,?4,'queued',NULL,0,0,unixepoch())
  ON CONFLICT(doc,direction) DO UPDATE SET
   priority=excluded.priority,
   size=excluded.size,
@@ -19,7 +18,8 @@ const PLAN_DOWNLOAD: &str = "INSERT INTO transfer_jobs(doc,direction,revision,pr
   attempts=CASE WHEN transfer_jobs.revision IS excluded.revision THEN transfer_jobs.attempts ELSE 0 END,
   retry_at=CASE WHEN transfer_jobs.revision IS excluded.revision THEN transfer_jobs.retry_at ELSE 0 END,
   revision=excluded.revision";
-const PLANNED_DOWNLOADS: &str = "SELECT j.doc FROM transfer_jobs j JOIN notes n ON n.id=j.doc WHERE j.direction='down' AND n.space=?1";
+const DRIVE_FILES: &str = "SELECT n.id FROM notes n CROSS JOIN notes r ON r.id=n.space WHERE n.space=?1 AND n.kind='file' AND r.kind='drive'";
+const PLANNED_DOWNLOADS: &str = "SELECT j.doc,j.revision,j.priority,j.size FROM transfer_jobs j JOIN notes n ON n.id=j.doc WHERE j.direction='down' AND n.space=?1";
 const DROP_DOWNLOAD: &str = "DELETE FROM transfer_jobs WHERE doc=?1 AND direction='down'";
 const NEXT_DOWNLOADS: &str = "SELECT j.doc,n.space,j.direction,j.revision,j.priority,j.state,j.error,j.attempts,j.retry_at,j.size
  FROM transfer_jobs j JOIN notes n ON n.id=j.doc
@@ -145,6 +145,34 @@ fn valid_priority(priority: u8) -> bool {
     priority == PINNED || priority == PREFETCH
 }
 
+type Planned = BTreeMap<String, (Option<String>, i64, i64)>;
+
+fn planned_downloads(tx: &Connection, space: Uuid) -> Result<Planned, Error> {
+    let mut statement = tx.prepare(PLANNED_DOWNLOADS)?;
+    let rows = statement.query_map([space.to_string()], |r| {
+        Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+    })?;
+
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn drive_files(tx: &Connection, space: Uuid) -> Result<BTreeSet<String>, Error> {
+    Ok(tx
+        .prepare(DRIVE_FILES)?
+        .query_map([space.to_string()], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+fn already_planned(planned: &Planned, wanted: &Wanted) -> bool {
+    let same = |(revision, priority, size): &(Option<String>, i64, i64)| {
+        revision.as_deref() == Some(wanted.revision.to_string().as_str())
+            && *priority == i64::from(wanted.priority)
+            && *size == stored_size(wanted.size)
+    };
+
+    planned.get(&wanted.doc.to_string()).is_some_and(same)
+}
+
 impl Store {
     pub fn plan_downloads(&mut self, space: Uuid, wanted: &[Wanted]) -> Result<(), Error> {
         if !wanted.iter().all(|w| valid_priority(w.priority)) {
@@ -153,25 +181,26 @@ impl Store {
 
         let tx = self.0.transaction()?;
         let keep: BTreeSet<String> = wanted.iter().map(|w| w.doc.to_string()).collect();
-        let planned: Vec<String> = tx
-            .prepare(PLANNED_DOWNLOADS)?
-            .query_map([space.to_string()], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
+        let planned = planned_downloads(&tx, space)?;
+        let files = drive_files(&tx, space)?;
 
-        for doc in planned.iter().filter(|doc| !keep.contains(*doc)) {
-            tx.execute(DROP_DOWNLOAD, [doc])?;
+        for doc in planned.keys().filter(|doc| !keep.contains(*doc)) {
+            tx.prepare_cached(DROP_DOWNLOAD)?.execute([doc])?;
         }
 
-        for w in wanted {
+        let fresh = wanted
+            .iter()
+            .filter(|w| files.contains(&w.doc.to_string()) && !already_planned(&planned, w));
+
+        for w in fresh {
             let ids = params![
                 w.doc.to_string(),
                 w.revision.to_string(),
                 w.priority,
-                space.to_string(),
                 stored_size(w.size)
             ];
 
-            tx.execute(PLAN_DOWNLOAD, ids)?;
+            tx.prepare_cached(PLAN_DOWNLOAD)?.execute(ids)?;
         }
 
         tx.commit()?;
