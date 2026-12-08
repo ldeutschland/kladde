@@ -56,6 +56,15 @@ unsafe extern "C" {
         copy: JpegCopy,
     ) -> usize;
 
+    fn kladde_pdf_region(
+        opened: *mut c_void,
+        index: usize,
+        region: *const f32,
+        edge: usize,
+        result: *mut c_void,
+        copy: JpegCopy,
+    ) -> usize;
+
     fn kladde_pdf_find_boxes(
         opened: *mut c_void,
         index: usize,
@@ -382,6 +391,20 @@ pub fn preview_jpeg(pdf: &OpenPdf, index: usize, edge: usize) -> Option<(usize, 
     pdf.with(|native| {
         jpeg_preview(|result, copy| unsafe {
             kladde_pdf_preview(native, index, edge, result, copy)
+        })
+    })
+    .flatten()
+}
+
+pub fn region_jpeg(
+    pdf: &OpenPdf,
+    index: usize,
+    region: &[f32; 4],
+    edge: usize,
+) -> Option<(usize, Vec<u8>)> {
+    pdf.with(|native| {
+        jpeg_preview(|result, copy| unsafe {
+            kladde_pdf_region(native, index, region.as_ptr(), edge, result, copy)
         })
     })
     .flatten()

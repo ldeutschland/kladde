@@ -129,6 +129,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::attachment_text::read_attachment,
         attachments::previews::preview_attachment,
         attachments::previews::page_picture,
+        attachments::previews::page_region,
         attachments::previews::find_in_attachment,
         attachments::previews::find_all_in_attachment,
         attachments::previews::attachment_thumbnail,

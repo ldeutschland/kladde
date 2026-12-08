@@ -28,6 +28,7 @@ export interface SheetProps {
   view?: Box;
   scale: number;
   href?: string;
+  detail?: { href: string; box: Box };
   marks: Mark[];
   tool: Tool | null;
   pen?: Pen;
@@ -138,6 +139,16 @@ export function Sheet(props: SheetProps) {
               href={props.href}
               width={width}
               height={height}
+              preserveAspectRatio="none"
+            />
+          )}
+          {props.detail && (
+            <image
+              href={props.detail.href}
+              x={props.detail.box.x}
+              y={props.detail.box.y}
+              width={props.detail.box.width}
+              height={props.detail.box.height}
               preserveAspectRatio="none"
             />
           )}

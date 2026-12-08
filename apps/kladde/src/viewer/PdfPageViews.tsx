@@ -10,11 +10,13 @@ import {
 } from "lucide-react";
 import { turnedSize, type Mark, type Point } from "./marks";
 import {
+  exceedsPicture,
   pictureEdge,
   useNear,
   usePagePicture,
   type PdfSource,
 } from "./pdfPages";
+import { usePageDetail } from "./usePageDetail";
 import { FoundMarks, type FoundView } from "./foundMarks";
 import type { T } from "../locale/locale";
 import { Sheet } from "./Sheet";
@@ -123,6 +125,20 @@ export function PdfPage({
     false,
     pictureEdge(pixels),
   );
+  const placement = {
+    source,
+    index: page.source,
+    width,
+    height,
+    turn: page.turn,
+    scale,
+  };
+  const detail = usePageDetail(
+    holder,
+    stage,
+    placement,
+    near && exceedsPicture(pixels),
+  );
 
   return (
     <div className="pdfsheet" ref={holder}>
@@ -134,6 +150,7 @@ export function PdfPage({
           turn={page.turn}
           scale={scale}
           href={picture ?? undefined}
+          detail={detail ?? undefined}
           marks={page.marks}
           tool={editing ? pens.tool : null}
           pen={pens.penFor(width, height)}

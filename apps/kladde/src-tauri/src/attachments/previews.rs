@@ -5,11 +5,16 @@ use super::{
 };
 
 use crate::notebook::vault::Vault;
+use serde::Deserialize;
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const MAX_FOUND_TERM: usize = 2048;
+const REGION_EDGE: usize = 4096;
+const SMALLEST_REGION: f32 = 0.005;
+const REGION_SLACK: f32 = 0.001;
+const INVALID_REGION: &str = "Invalid page region";
 const PAGE_BREAK: char = '\u{c}';
 const PARTIAL: &str = "partial";
 const SEARCH_UNAVAILABLE: &str = "File search unavailable";
@@ -72,6 +77,53 @@ pub async fn page_picture(
     let loaded = loaded(&app, &vault, space, doc, file).await?;
     let edge = edge.clamp(THUMBNAIL_EDGE, PREVIEW_EDGE);
     let jpeg = page_jpeg(loaded, index, edge).await?;
+
+    Ok(Response::new(
+        jpeg.map(|(_, bytes)| bytes).unwrap_or_default(),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageArea {
+    index: usize,
+    region: [f32; 4],
+    edge: usize,
+}
+
+fn valid_region(region: &[f32; 4]) -> bool {
+    let [x, y, width, height] = *region;
+
+    region.iter().all(|value| value.is_finite())
+        && x >= 0.0
+        && y >= 0.0
+        && width >= SMALLEST_REGION
+        && height >= SMALLEST_REGION
+        && x + width <= 1.0 + REGION_SLACK
+        && y + height <= 1.0 + REGION_SLACK
+}
+
+#[tauri::command]
+pub async fn page_region(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    area: PageArea,
+) -> Result<Response, String> {
+    if !valid_region(&area.region) {
+        return Err(INVALID_REGION.into());
+    }
+
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+    let edge = area.edge.clamp(THUMBNAIL_EDGE, REGION_EDGE);
+    let jpeg = tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::region_jpeg(&pdf, area.index, &area.region, edge),
+        Loaded::Other(_) | Loaded::Unreadable => None,
+    })
+    .await
+    .map_err(|_| "File preview unavailable")?;
 
     Ok(Response::new(
         jpeg.map(|(_, bytes)| bytes).unwrap_or_default(),

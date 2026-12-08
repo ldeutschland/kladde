@@ -11,6 +11,9 @@
 #endif
 
 static const size_t imageEdge = 2400;
+static const size_t regionEdge = 4096;
+static const float smallestRegion = 0.005f;
+static const float regionSlack = 0.001f;
 static const size_t labelEdge = 768;
 static const NSUInteger pageLimit = 200;
 static const NSUInteger searchPageLimit = 5000;
@@ -389,6 +392,58 @@ size_t kladde_pdf_preview(void *opened, size_t index, size_t edge, void *result,
         @try {
             PDFDocument *document = kladde_opened_document(opened);
             CGImageRef image = pdfPageImage(document, index, edge);
+            if (!image) return 0;
+            sendJpeg(image, result, copy);
+            CGImageRelease(image);
+            return document.pageCount;
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+static BOOL validRegion(const float *region) {
+    for (size_t i = 0; i < 4; i++) {
+        if (!isfinite(region[i])) return NO;
+    }
+    return region[0] >= 0 && region[1] >= 0 && region[2] >= smallestRegion && region[3] >= smallestRegion &&
+           region[0] + region[2] <= 1 + regionSlack && region[1] + region[3] <= 1 + regionSlack;
+}
+
+static CGImageRef renderRegion(PDFPage *page, CGRect region, size_t edge) {
+    CGSize shown = kladde_shown_size(page);
+    if (!isfinite(shown.width) || !isfinite(shown.height) || shown.width <= 0 || shown.height <= 0) return NULL;
+    CGFloat regionWidth = region.size.width * shown.width;
+    CGFloat regionHeight = region.size.height * shown.height;
+    CGFloat scale = edge / MAX(regionWidth, regionHeight);
+    size_t width = MAX(1, round(regionWidth * scale));
+    size_t height = MAX(1, round(regionHeight * scale));
+    CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context =
+        CGBitmapContextCreate(NULL, width, height, 8, 0, color, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(color);
+    if (!context) return NULL;
+    CGContextSetGrayFillColor(context, 1, 1);
+    CGContextFillRect(context, CGRectMake(0, 0, width, height));
+    CGContextScaleCTM(context, scale, scale);
+    CGContextTranslateCTM(context, -region.origin.x * shown.width,
+                          -(1 - region.origin.y - region.size.height) * shown.height);
+    [page drawWithBox:kPDFDisplayBoxCropBox toContext:context];
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    return image;
+}
+
+size_t kladde_pdf_region(void *opened, size_t index, const float *region, size_t edge, void *result,
+                         void (*copy)(void *, const uint8_t *, size_t)) {
+    if (!edge || edge > regionEdge || !region || !validRegion(region)) return 0;
+    @autoreleasepool {
+        @try {
+            PDFDocument *document = kladde_opened_document(opened);
+            if (!document || document.isLocked || index >= document.pageCount) return 0;
+            PDFPage *page = [document pageAtIndex:index];
+            if (!page.pageRef) return 0;
+            CGImageRef image = renderRegion(page, CGRectMake(region[0], region[1], region[2], region[3]), edge);
             if (!image) return 0;
             sendJpeg(image, result, copy);
             CGImageRelease(image);

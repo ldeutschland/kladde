@@ -168,6 +168,10 @@ function picture(
   return remember(key, loading);
 }
 
+export function exceedsPicture(pixels: number) {
+  return Number.isFinite(pixels) && pixels > MAX_EDGE;
+}
+
 export function pictureEdge(pixels: number) {
   if (!Number.isFinite(pixels)) return MAX_EDGE;
   const stepped = Math.ceil(pixels / EDGE_STEP) * EDGE_STEP;
