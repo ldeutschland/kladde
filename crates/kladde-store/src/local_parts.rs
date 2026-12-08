@@ -11,6 +11,8 @@ const KEEP_PART: &str = "INSERT INTO local_parts(id,space,doc,key,used_at) VALUE
 const PART_KEY: &str = "SELECT doc,key FROM local_parts WHERE id=?1 AND space=?2";
 const HAS_PART: &str = "SELECT exists(SELECT 1 FROM local_parts WHERE id=?1 AND space=?2)";
 const PARTS_IN_SPACE: &str = "SELECT id,doc FROM local_parts WHERE space=?1";
+const UNSENT_PARTS: &str = "SELECT p.id,p.doc FROM local_parts p WHERE p.space=?1 AND NOT exists(SELECT 1 FROM private_state s WHERE s.id=?2||p.id)";
+const OUTBOX_UNSENT: &str = "SELECT exists(SELECT 1 FROM local_parts p JOIN outbox o ON o.id=p.doc WHERE p.space=?1 AND p.derived=0 AND NOT exists(SELECT 1 FROM private_state s WHERE s.id=?2||p.id))";
 const ALL_PARTS: &str = "SELECT id FROM local_parts";
 const FORGET_PART: &str = "DELETE FROM local_parts WHERE id=?1 AND space=?2";
 const FORGET_ASSET: &str = "DELETE FROM private_state WHERE id=?1";
@@ -103,6 +105,28 @@ impl Store {
                 Ok((uuid_col(r, 0)?, uuid_col(r, 1)?))
             })?
             .collect::<Result<_, _>>()?)
+    }
+
+    pub fn unsent_parts(
+        &self,
+        space: Uuid,
+        sent_prefix: &str,
+    ) -> Result<BTreeMap<Uuid, Uuid>, Error> {
+        Ok(self
+            .0
+            .prepare(UNSENT_PARTS)?
+            .query_map(params![space.to_string(), sent_prefix], |r| {
+                Ok((uuid_col(r, 0)?, uuid_col(r, 1)?))
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn outbox_waits_for_parts(&self, space: Uuid, sent_prefix: &str) -> Result<bool, Error> {
+        Ok(self.0.query_row(
+            OUTBOX_UNSENT,
+            params![space.to_string(), sent_prefix],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn all_parts(&self) -> Result<BTreeSet<Uuid>, Error> {

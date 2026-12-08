@@ -1,6 +1,7 @@
 pub mod account_setup;
 pub mod devices;
 pub mod document_sync;
+pub mod drive_sync;
 pub mod error_messages;
 pub mod live_watch;
 pub mod session;

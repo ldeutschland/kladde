@@ -106,6 +106,7 @@ pub async fn drive_switch(
     }
 
     live_watch::wake(&app);
+    crate::sync::drive_sync::wake();
 
     Ok(())
 }

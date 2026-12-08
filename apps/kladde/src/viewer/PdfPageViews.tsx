@@ -9,7 +9,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { turnedSize, type Mark, type Point } from "./marks";
-import { useNear, usePagePicture, type PdfSource } from "./pdfPages";
+import {
+  pictureEdge,
+  useNear,
+  usePagePicture,
+  type PdfSource,
+} from "./pdfPages";
 import { FoundMarks, type FoundView } from "./foundMarks";
 import type { T } from "../locale/locale";
 import { Sheet } from "./Sheet";
@@ -102,10 +107,18 @@ export function PdfPage({
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const near = useNear(holder, stage);
-  const picture = usePagePicture(source, page.source, near);
   const [width, height] = size;
   const [shownWidth] = turnedSize(width, height, page.turn);
   const scale = Math.min(room / shownWidth, MAX_FIT) * zoom;
+  const pixels =
+    Math.max(width, height) * scale * (window.devicePixelRatio || 1);
+  const picture = usePagePicture(
+    source,
+    page.source,
+    near,
+    false,
+    pictureEdge(pixels),
+  );
 
   return (
     <div className="pdfsheet" ref={holder}>

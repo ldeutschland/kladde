@@ -1,4 +1,4 @@
-use crate::{attachments::search_index, notebook::vault::Vault};
+use crate::{attachments::search_index, notebook::vault::Vault, sync::drive_sync};
 use kladde_store::Note;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -6,17 +6,17 @@ use uuid::Uuid;
 const MAX_ERASED_LOOKUP: usize = 16;
 const TOO_MANY_NOTES: &str = "Too many notes to check";
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn spaces(app: AppHandle, vault: State<Vault>) -> Result<Vec<(Uuid, String)>, String> {
     vault.access(&app, |store| store.spaces())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Option<Note>, String> {
     vault.access(&app, |store| store.get(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_manifest(
     app: AppHandle,
     vault: State<Vault>,
@@ -46,14 +46,14 @@ fn root_note(app: &AppHandle, vault: &Vault, id: Uuid, kind: &str) -> Result<Not
 
 const OPENED_SPACE: &str = "opened";
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn opened_space(app: AppHandle, vault: State<Vault>) -> Result<Option<Uuid>, String> {
     let stored = vault.access(&app, |store| store.state(OPENED_SPACE))?;
 
     Ok(stored.and_then(|bytes| Uuid::from_slice(&bytes).ok()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remember_space(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
     root_note(&app, &vault, id, kladde_store::NOTEBOOK)?;
 
@@ -69,7 +69,7 @@ fn with_revision_prefix(rev: i64, data: &[u8]) -> tauri::ipc::Response {
     tauri::ipc::Response::new(bytes)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_state(
     app: AppHandle,
     vault: State<Vault>,
@@ -100,15 +100,19 @@ pub fn load_state(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save(app: AppHandle, vault: State<Vault>, notes: Vec<Note>) -> Result<(), String> {
     vault.access(&app, |store| store.save(&notes, false))?;
     search_index::wake();
 
+    for note in &notes {
+        drive_sync::changed_locally(note.space);
+    }
+
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search(
     app: AppHandle,
     vault: State<Vault>,
@@ -118,17 +122,17 @@ pub fn search(
     vault.access(&app, |store| store.search(space, &query))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn backlinks(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Vec<Uuid>, String> {
     vault.access(&app, |store| store.backlinks(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn forget(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
     vault.access(&app, |store| store.forget(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn erased_notes(
     app: AppHandle,
     vault: State<Vault>,

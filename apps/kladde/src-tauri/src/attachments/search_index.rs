@@ -224,7 +224,7 @@ pub struct SearchResults {
     pending: u32,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_content(
     app: AppHandle,
     vault: State<Vault>,

@@ -37,7 +37,7 @@ impl From<SearchFilter> for DriveFilter {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_search(
     app: AppHandle,
     vault: State<Vault>,

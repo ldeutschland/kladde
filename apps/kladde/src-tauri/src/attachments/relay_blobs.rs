@@ -40,6 +40,7 @@ pub enum Refusal {
     Unreachable,
     Missing,
     Busy,
+    Expired,
     Denied,
     Invalid,
 }
@@ -47,7 +48,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn reason(self) -> &'static str {
         match self {
-            Self::Unreachable | Self::Busy => DOWNLOAD_FAILED,
+            Self::Unreachable | Self::Busy | Self::Expired => DOWNLOAD_FAILED,
             Self::Missing | Self::Denied => DOWNLOAD_DENIED,
             Self::Invalid => INVALID_BLOB,
         }
@@ -118,6 +119,7 @@ fn refusal_of(status: reqwest::StatusCode) -> Refusal {
 
     match status {
         StatusCode::NOT_FOUND => Refusal::Missing,
+        StatusCode::UNAUTHORIZED => Refusal::Expired,
         StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => Refusal::Busy,
         _ => Refusal::Denied,
     }

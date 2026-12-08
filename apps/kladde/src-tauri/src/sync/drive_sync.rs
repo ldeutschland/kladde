@@ -1,0 +1,257 @@
+use super::{
+    document_sync::run_sync,
+    stored_account::{for_space, syncs_here},
+};
+
+use crate::{
+    attachments::uploads::{self, upload_marker},
+    drive::local_drive,
+    notebook::vault::Vault,
+};
+
+use kladde_sync::watch::{Notice, Watch};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use tauri::{AppHandle, Manager};
+use tokio::{
+    sync::{Notify, mpsc},
+    time::Instant,
+};
+
+use uuid::Uuid;
+
+const PUSH_DELAY: Duration = Duration::from_millis(800);
+const REMOTE_DELAY: Duration = Duration::from_millis(150);
+const PARTS_FIRST: Duration = Duration::from_secs(10);
+const PART_CHECK: Duration = Duration::from_millis(250);
+const FULL_EVERY: Duration = Duration::from_secs(5 * 60);
+const IDLE_CHECK: Duration = Duration::from_secs(60);
+const RETRY_SECONDS: [u64; 6] = [2, 5, 10, 30, 60, 120];
+const MAX_HINTS: usize = 4096;
+const NOTICE_BACKLOG: usize = 256;
+
+static WAKE: Notify = Notify::const_new();
+static PUSH: AtomicBool = AtomicBool::new(false);
+static RECHECK: AtomicBool = AtomicBool::new(false);
+static FOLLOWED: Mutex<Option<Uuid>> = Mutex::new(None);
+
+struct Gathered {
+    hints: Vec<(Uuid, i64)>,
+    full: bool,
+}
+
+pub fn start(app: AppHandle) {
+    tauri::async_runtime::spawn(follow(app));
+}
+
+pub fn wake() {
+    RECHECK.store(true, Ordering::SeqCst);
+    WAKE.notify_one();
+}
+
+pub fn notice_drive() {
+    if followed().is_none() {
+        wake();
+    }
+}
+
+pub fn changed_locally(space: Uuid) {
+    if follows(space) {
+        PUSH.store(true, Ordering::SeqCst);
+        WAKE.notify_one();
+    }
+}
+
+pub fn followed() -> Option<Uuid> {
+    *FOLLOWED.lock().ok()?
+}
+
+pub fn follows(space: Uuid) -> bool {
+    followed() == Some(space)
+}
+
+fn set_followed(space: Option<Uuid>) {
+    if let Ok(mut followed) = FOLLOWED.lock() {
+        *followed = space;
+    }
+}
+
+fn synced_drive(app: &AppHandle) -> Option<Uuid> {
+    let vault = app.state::<Vault>();
+    let space = local_drive(app, &vault)?;
+
+    syncs_here(&vault, app, space).ok()?.then_some(space)
+}
+
+async fn follow(app: AppHandle) {
+    let mut failures = 0;
+
+    loop {
+        let Some(space) = synced_drive(&app) else {
+            set_followed(None);
+            pause(IDLE_CHECK).await;
+            continue;
+        };
+
+        set_followed(Some(space));
+
+        match follow_space(&app, space).await {
+            Ok(()) => failures = 0,
+            Err(()) => {
+                failures += 1;
+                pause(retry_delay(failures)).await;
+            }
+        }
+    }
+}
+
+async fn pause(duration: Duration) {
+    let _ = tokio::time::timeout(duration, WAKE.notified()).await;
+}
+
+fn retry_delay(failures: usize) -> Duration {
+    let base = RETRY_SECONDS[failures.clamp(1, RETRY_SECONDS.len()) - 1] * 1000;
+    let jitter = rand::random::<u64>() % (base / 4 + 1);
+
+    Duration::from_millis(base + jitter)
+}
+
+async fn follow_space(app: &AppHandle, space: Uuid) -> Result<(), ()> {
+    RECHECK.store(false, Ordering::SeqCst);
+    PUSH.store(false, Ordering::SeqCst);
+    push(app, space, true).await?;
+    let mut notices = watched(app, space).await?;
+    let mut full_at = Instant::now() + FULL_EVERY;
+
+    loop {
+        tokio::select! {
+            notice = notices.recv() => {
+                let Some(notice) = notice else {
+                    return Err(());
+                };
+
+                let gathered = gathered(notice, &mut notices).await;
+
+                synced(app, space, gathered.full, &gathered.hints).await?;
+            }
+            () = WAKE.notified() => {
+                tokio::time::sleep(PUSH_DELAY).await;
+
+                if synced_drive(app) != Some(space) {
+                    return Ok(());
+                }
+
+                let full = RECHECK.swap(false, Ordering::SeqCst);
+
+                PUSH.store(false, Ordering::SeqCst);
+                push(app, space, full).await?;
+            }
+            () = tokio::time::sleep_until(full_at) => {
+                synced(app, space, true, &[]).await?;
+                full_at = Instant::now() + FULL_EVERY;
+            }
+        }
+    }
+}
+
+async fn push(app: &AppHandle, space: Uuid, full: bool) -> Result<(), ()> {
+    uploads::start_upload(app, space);
+
+    if !full {
+        parts_first(app, space).await;
+    }
+
+    synced(app, space, full, &[]).await
+}
+
+async fn parts_first(app: &AppHandle, space: Uuid) {
+    let vault = app.state::<Vault>();
+    let Ok(access) = for_space(&vault, app, space) else {
+        return;
+    };
+
+    let sent = upload_marker(&access, "");
+    let deadline = Instant::now() + PARTS_FIRST;
+
+    drop(access);
+
+    while Instant::now() < deadline && uploads::may_upload(app) {
+        let waiting = vault.access(app, |store| store.outbox_waits_for_parts(space, &sent));
+
+        if !waiting.unwrap_or(false) {
+            return;
+        }
+
+        tokio::time::sleep(PART_CHECK).await;
+    }
+}
+
+async fn synced(app: &AppHandle, space: Uuid, full: bool, hints: &[(Uuid, i64)]) -> Result<(), ()> {
+    match run_sync(app, space, full, hints).await {
+        Ok(report) if report.stopped.is_none() => Ok(()),
+        _ => Err(()),
+    }
+}
+
+async fn watched(app: &AppHandle, space: Uuid) -> Result<mpsc::Receiver<Notice>, ()> {
+    let access = for_space(&app.state::<Vault>(), app, space).map_err(|_| ())?;
+    let watch = Watch::open(&access).await.map_err(|_| ())?;
+    let (sender, receiver) = mpsc::channel(NOTICE_BACKLOG);
+
+    drop(access);
+    tauri::async_runtime::spawn(forward(watch, sender));
+
+    Ok(receiver)
+}
+
+async fn forward(mut watch: Watch, sender: mpsc::Sender<Notice>) {
+    loop {
+        let notice = tokio::select! {
+            () = sender.closed() => return,
+            notice = watch.next() => notice,
+        };
+
+        let Ok(notice) = notice else {
+            return;
+        };
+
+        if sender.send(notice).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn gathered(first: Notice, notices: &mut mpsc::Receiver<Notice>) -> Gathered {
+    let mut hints = BTreeMap::new();
+    let mut full = false;
+    let until = Instant::now() + REMOTE_DELAY;
+    let mut notice = Some(first);
+
+    while let Some(heard) = notice {
+        match heard {
+            Notice::Changed { doc, seq } => {
+                let known = hints.entry(doc).or_insert(seq);
+
+                *known = (*known).max(seq);
+            }
+            Notice::Removed(_) => full = true,
+        }
+
+        notice = tokio::time::timeout_at(until, notices.recv())
+            .await
+            .ok()
+            .flatten();
+    }
+
+    Gathered {
+        full: full || hints.len() > MAX_HINTS,
+        hints: hints.into_iter().collect(),
+    }
+}

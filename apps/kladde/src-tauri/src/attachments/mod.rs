@@ -10,6 +10,7 @@ pub mod media_stream;
 pub mod network;
 pub mod part_files;
 pub mod part_migration;
+pub mod pdf_documents;
 pub mod pdf_editing;
 pub mod previews;
 pub mod relay_blobs;

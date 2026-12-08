@@ -134,7 +134,7 @@ fn phase(status: &SemanticStatus, working: bool) -> &'static str {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn semantic_status(
     app: AppHandle,
     vault: State<Vault>,
@@ -182,7 +182,7 @@ pub fn semantic_set(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn semantic_pause(app: AppHandle, vault: State<Vault>, paused: bool) -> Result<(), String> {
     store_flag(&app, &vault, PAUSED_KEY, paused)?;
     PAUSED.store(paused, Ordering::Release);

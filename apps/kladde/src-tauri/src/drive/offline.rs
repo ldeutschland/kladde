@@ -1,4 +1,4 @@
-use super::status;
+use super::local_drive;
 use crate::{
     attachments::{
         downloads, encrypted_files::FILE_PART_BYTES, network::Rules, part_files,
@@ -16,6 +16,7 @@ use std::{
     collections::BTreeSet,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 
 use tauri::{AppHandle, Manager, State};
@@ -38,6 +39,7 @@ const OFF: &[u8] = &[0];
 const INVALID_SETTINGS: &str = "Invalid offline settings";
 const NO_DRIVE: &str = "No Drive on this device";
 const PHONE: bool = cfg!(target_os = "ios");
+const RECONCILE_GAP: Duration = Duration::from_secs(2);
 
 static RECONCILING: AtomicBool = AtomicBool::new(false);
 static RECONCILE_AGAIN: AtomicBool = AtomicBool::new(false);
@@ -445,10 +447,6 @@ fn plan(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String> {
     Ok(())
 }
 
-fn local_drive(app: &AppHandle, vault: &Vault) -> Option<Uuid> {
-    status(app, vault).ok().filter(|found| !found.off)?.local
-}
-
 fn reconcile_now(app: &AppHandle) {
     let vault = app.state::<Vault>();
 
@@ -462,6 +460,8 @@ fn reconcile_now(app: &AppHandle) {
         if !RECONCILE_AGAIN.load(Ordering::SeqCst) {
             return;
         }
+
+        std::thread::sleep(RECONCILE_GAP);
     }
 }
 
@@ -531,12 +531,12 @@ pub(super) fn usage(store: &Store, disk: &Disk<'_>) -> Result<OfflineUsage, klad
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_pins(app: AppHandle, vault: State<Vault>, space: Uuid) -> Result<Vec<Uuid>, String> {
     vault.access(&app, |store| store.direct_pins(space))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_pin(
     app: AppHandle,
     vault: State<Vault>,
@@ -558,7 +558,7 @@ pub fn drive_pin(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_evict(
     app: AppHandle,
     vault: State<Vault>,
@@ -595,7 +595,7 @@ pub(super) fn free_up(
     evict(store, disk, &doomed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_offline_settings(
     app: AppHandle,
     vault: State<Vault>,
@@ -603,7 +603,7 @@ pub fn drive_offline_settings(
     vault.access(&app, |store| settings(store))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_set_offline(
     app: AppHandle,
     vault: State<Vault>,
@@ -623,12 +623,12 @@ pub fn drive_set_offline(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_clear_cache(app: AppHandle, vault: State<Vault>) -> Result<u64, String> {
     trimmed(&app, &vault, true)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_offline_usage(
     app: AppHandle,
     vault: State<Vault>,

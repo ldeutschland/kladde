@@ -1,35 +1,48 @@
 use super::{
-    file_reading::{FileReadError, file_bytes},
-    text_and_previews,
+    file_reading::FileReadError,
+    pdf_documents::{self, Loaded},
+    text_and_previews::{self, PREVIEW_EDGE, THUMBNAIL_EDGE},
 };
 
 use crate::notebook::vault::Vault;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const MAX_FOUND_TERM: usize = 2048;
 const PAGE_BREAK: char = '\u{c}';
 const PARTIAL: &str = "partial";
+const SEARCH_UNAVAILABLE: &str = "File search unavailable";
 
-async fn attachment_bytes(
+async fn loaded(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
     doc: Uuid,
     file: Uuid,
-) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-    file_bytes(app, vault, space, doc, file)
+) -> Result<Loaded, String> {
+    pdf_documents::load(app, vault, space, doc, file)
         .await
         .map_err(FileReadError::reason)
 }
 
 type Preview = Option<(usize, String)>;
+type Jpeg = Option<(usize, Vec<u8>)>;
 
-async fn rendered(render: impl FnOnce() -> Preview + Send + 'static) -> Result<Preview, String> {
-    tokio::task::spawn_blocking(render)
-        .await
-        .map_err(|_| "File preview unavailable".into())
+async fn page_jpeg(loaded: Loaded, index: usize, edge: usize) -> Result<Jpeg, String> {
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::preview_jpeg(&pdf, index, edge),
+        Loaded::Other(bytes) => text_and_previews::preview_jpeg(&bytes, index, edge),
+        Loaded::Unreadable => None,
+    })
+    .await
+    .map_err(|_| "File preview unavailable".into())
+}
+
+async fn page_preview(loaded: Loaded, index: usize, edge: usize) -> Result<Preview, String> {
+    Ok(text_and_previews::as_base64(
+        page_jpeg(loaded, index, edge).await?,
+    ))
 }
 
 #[tauri::command]
@@ -41,10 +54,28 @@ pub async fn preview_attachment(
     file: Uuid,
     index: usize,
 ) -> Result<Preview, String> {
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-    rendered(move || text_and_previews::preview(&bytes, index, text_and_previews::PREVIEW_EDGE))
-        .await
+    page_preview(loaded, index, PREVIEW_EDGE).await
+}
+
+#[tauri::command]
+pub async fn page_picture(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    index: usize,
+    edge: usize,
+) -> Result<Response, String> {
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+    let edge = edge.clamp(THUMBNAIL_EDGE, PREVIEW_EDGE);
+    let jpeg = page_jpeg(loaded, index, edge).await?;
+
+    Ok(Response::new(
+        jpeg.map(|(_, bytes)| bytes).unwrap_or_default(),
+    ))
 }
 
 #[tauri::command]
@@ -58,11 +89,15 @@ pub async fn find_in_attachment(
     term: String,
 ) -> Result<Vec<text_and_previews::FoundBox>, String> {
     check_term(&term)?;
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-    tokio::task::spawn_blocking(move || text_and_previews::found_boxes(&bytes, index, &term))
-        .await
-        .map_err(|_| "File search unavailable".into())
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::found_boxes(&pdf, index, &term),
+        Loaded::Other(bytes) => text_and_previews::found_boxes(&bytes, index, &term),
+        Loaded::Unreadable => Vec::new(),
+    })
+    .await
+    .map_err(|_| SEARCH_UNAVAILABLE.into())
 }
 
 fn check_term(term: &str) -> Result<(), String> {
@@ -111,16 +146,20 @@ pub async fn find_all_in_attachment(
     term: String,
 ) -> Result<Vec<text_and_previews::FoundMatch>, String> {
     check_term(&term)?;
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
     let (text, pages) = indexed_text(&app, &vault, space, doc, file);
 
     tokio::task::spawn_blocking(move || {
         let indexed = text_and_previews::IndexedText { text: &text, pages };
 
-        text_and_previews::found_matches(&bytes, &term, &indexed)
+        match loaded {
+            Loaded::Pdf(pdf) => pdf_documents::found_matches(&pdf, &term, &indexed),
+            Loaded::Other(bytes) => text_and_previews::found_matches(&bytes, &term, &indexed),
+            Loaded::Unreadable => Vec::new(),
+        }
     })
     .await
-    .map_err(|_| "File search unavailable".into())
+    .map_err(|_| SEARCH_UNAVAILABLE.into())
 }
 
 #[tauri::command]
@@ -132,11 +171,9 @@ pub async fn attachment_thumbnail(
     file: Uuid,
     index: Option<usize>,
 ) -> Result<Preview, String> {
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
-    let index = index.unwrap_or_default();
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-    rendered(move || text_and_previews::preview(&bytes, index, text_and_previews::THUMBNAIL_EDGE))
-        .await
+    page_preview(loaded, index.unwrap_or_default(), THUMBNAIL_EDGE).await
 }
 
 #[cfg(test)]

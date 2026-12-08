@@ -10,7 +10,7 @@ use crate::{
     drive::offline::{self, Fit, Need},
     notebook::vault::Vault,
     platform::app_lifecycle::power_constrained,
-    sync::stored_account::for_space,
+    sync::{session::renewed_access, stored_account::for_space},
 };
 
 use kladde_store::{Direction, JobState, Listing, PREFETCH, TransferJob};
@@ -190,6 +190,8 @@ async fn after_open_reads() {
 }
 
 pub async fn fetch_opened(
+    app: &AppHandle,
+    vault: &Vault,
     client: &reqwest::Client,
     access: &Access,
     id: Uuid,
@@ -198,17 +200,24 @@ pub async fn fetch_opened(
 ) -> Result<Local, String> {
     let read = OpenRead::begin(doc);
     let token = read.claim.token.clone();
+    let mut fresh: Option<Access> = None;
 
     for wait in BUSY_WAITS.iter().map(Some).chain([None]) {
+        let current = fresh.as_ref().unwrap_or(access);
         let attempt = tokio::select! {
             () = token.cancelled() => return Err(DOWNLOAD_CANCELLED.into()),
-            fetched = download_checked(client, access, id, doc, listing) => fetched,
+            fetched = download_checked(client, current, id, doc, listing) => fetched,
         };
 
         match (attempt, wait) {
             (Ok(local), _) => return Ok(local),
             (Err(Refusal::Busy), Some(seconds)) => {
                 tokio::time::sleep(Duration::from_secs(*seconds)).await;
+            }
+            (Err(Refusal::Expired), Some(_)) if fresh.is_none() => {
+                let renewed = renewed_access(app, vault, client, current).await;
+
+                fresh = Some(renewed.map_err(|_| Refusal::Expired.reason())?);
             }
             (Err(refusal), _) => return Err(refusal.reason().into()),
         }
@@ -224,7 +233,7 @@ pub(super) fn backoff(attempts: u32) -> i64 {
 pub(super) fn retry_after(refusal: Refusal, attempts: u32) -> Option<i64> {
     match refusal {
         Refusal::Missing => Some(MISSING_RETRY_SECONDS),
-        Refusal::Unreachable | Refusal::Busy => Some(backoff(attempts)),
+        Refusal::Unreachable | Refusal::Busy | Refusal::Expired => Some(backoff(attempts)),
         Refusal::Denied | Refusal::Invalid => None,
     }
 }
@@ -270,7 +279,7 @@ async fn fetch_parts(
     token: &CancellationToken,
 ) -> Result<Uuid, Stop> {
     let vault = app.state::<Vault>();
-    let access = for_space(&vault, app, job.space).map_err(|_| Refusal::Denied)?;
+    let mut access = for_space(&vault, app, job.space).map_err(|_| Refusal::Denied)?;
     let dir = part_files::folder(app).map_err(|_| Stop::Local)?;
     let current = vault
         .access(app, |store| store.current_revision(job.space, job.doc))
@@ -303,7 +312,16 @@ async fn fetch_parts(
         }
 
         DEVICE_FULL.store(false, Ordering::SeqCst);
-        fetch_one(app, &vault, &access, &client, job, *part, token).await?;
+
+        match fetch_one(app, &vault, &access, &client, job, *part, token).await {
+            Err(Stop::Refused(Refusal::Expired)) => {
+                access = renewed_access(app, &vault, &client, &access)
+                    .await
+                    .map_err(|_| Refusal::Expired)?;
+                fetch_one(app, &vault, &access, &client, job, *part, token).await?;
+            }
+            fetched => fetched?,
+        }
     }
 
     Ok(revision.id)
@@ -482,7 +500,7 @@ pub(super) fn listed(mut jobs: Vec<JobView>) -> JobList {
     JobList { jobs, more }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn transfer_jobs(app: AppHandle, vault: State<Vault>) -> Result<JobList, String> {
     let (stored, rules) = vault.access(&app, |store| {
         Ok((store.transfer_jobs()?, offline::transfer_rules(store)?))
@@ -516,7 +534,7 @@ fn restart(app: &AppHandle, vault: &Vault, doc: Uuid, direction: Direction) -> R
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pause_file_transfer(
     app: AppHandle,
     vault: State<Vault>,
@@ -534,7 +552,7 @@ pub fn pause_file_transfer(
     Ok(paused)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resume_file_transfer(
     app: AppHandle,
     vault: State<Vault>,
@@ -548,7 +566,7 @@ pub fn resume_file_transfer(
     Ok(resumed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn retry_file_transfer(
     app: AppHandle,
     vault: State<Vault>,
@@ -562,7 +580,7 @@ pub fn retry_file_transfer(
     Ok(retried)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cancel_file_transfer(app: AppHandle, vault: State<Vault>, doc: Uuid) -> Result<(), String> {
     vault.access(&app, |store| store.cancel_download(doc))?;
     cancel_running(doc);

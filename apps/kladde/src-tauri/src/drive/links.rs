@@ -44,7 +44,7 @@ pub(super) fn linked_in(
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_linked_in(
     app: AppHandle,
     vault: State<Vault>,

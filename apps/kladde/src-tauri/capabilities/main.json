@@ -32,6 +32,7 @@
     "allow-list-attachments",
     "allow-read-attachment",
     "allow-preview-attachment",
+    "allow-page-picture",
     "allow-find-in-attachment",
     "allow-find-all-in-attachment",
     "allow-attachment-thumbnail",

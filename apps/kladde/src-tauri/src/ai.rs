@@ -45,12 +45,12 @@ pub fn policy(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<Policy, Str
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_policy(app: AppHandle, vault: State<Vault>, space: Uuid) -> Result<Policy, String> {
     policy(&app, &vault, space)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_settings(
     app: AppHandle,
     vault: State<Vault>,

@@ -10,7 +10,12 @@ use super::{
 };
 
 use crate::{
-    drive::offline::transfer_rules, notebook::vault::Vault, sync::stored_account::for_space,
+    drive::offline::transfer_rules,
+    notebook::vault::Vault,
+    sync::{
+        session::{current_token, renew_session},
+        stored_account::for_space,
+    },
 };
 
 use kladde_store::DRIVE;
@@ -38,6 +43,7 @@ const UPLOADS_UNAVAILABLE: &str = "Uploads unavailable";
 const RETRY_SECONDS: [u64; 6] = [15, 30, 60, 120, 240, 300];
 const VERIFY_EVERY: Duration = Duration::from_secs(60 * 60);
 const TEXTS_PER_ROUND: usize = 64;
+const PARTS_PER_ROUND: usize = 8;
 const PARALLEL_UPLOADS: usize = 2;
 const PAUSED_KEY: &str = "transfers-paused";
 const PAUSED_MARK: &[u8] = &[1];
@@ -60,6 +66,16 @@ pub struct Uploads {
 }
 
 type Waiting = Vec<(Uuid, Option<Uuid>)>;
+
+enum Round {
+    Done,
+    More,
+}
+
+enum Sent {
+    Marked,
+    Skipped,
+}
 
 struct Job<'a> {
     app: &'a AppHandle,
@@ -93,6 +109,23 @@ pub fn start_upload(app: &AppHandle, space: Uuid) {
     let app = app.clone();
 
     tauri::async_runtime::spawn(async move { upload_pending(&app, space).await });
+}
+
+pub fn may_upload(app: &AppHandle) -> bool {
+    let paused = app
+        .try_state::<Uploads>()
+        .is_none_or(|uploads| uploads.paused());
+
+    !paused && !transfers::halted()
+}
+
+fn retry_later(app: &AppHandle, space: Uuid, delay: Duration) {
+    let app = app.clone();
+
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(delay).await;
+        upload_pending(&app, space).await;
+    });
 }
 
 pub fn change_access<T>(
@@ -136,17 +169,24 @@ async fn upload_pending(app: &AppHandle, space: Uuid) {
 
 async fn upload_spaces(job: &Job<'_>, mut space: Uuid) {
     loop {
-        let outcome = upload_all(job, space).await;
+        let outcome = renewed_upload(job, space).await;
 
         if job.lease.is_cancelled() {
             return;
         }
 
         job.uploads.settle(outcome.is_ok());
-        job.uploads.announce(job.app, space, problem_of(&outcome));
+        job.uploads
+            .announce(job.app, space, problem_of(outcome.as_ref().err()));
 
-        if outcome.is_err() {
-            return;
+        match outcome {
+            Err(_) => {
+                retry_later(job.app, space, job.uploads.paused_for());
+
+                return;
+            }
+            Ok(Round::More) => continue,
+            Ok(Round::Done) => {}
         }
 
         let Some(next) = job.uploads.asked_again() else {
@@ -154,6 +194,28 @@ async fn upload_spaces(job: &Job<'_>, mut space: Uuid) {
         };
 
         space = next;
+    }
+}
+
+async fn renewed_upload(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
+    let vault = job.app.state::<Vault>();
+    let used = current_token(&vault, job.app);
+    let outcome = upload_all(job, space).await;
+
+    if !outcome
+        .as_ref()
+        .is_err_and(|problem| problem == UPLOAD_DENIED)
+    {
+        return outcome;
+    }
+
+    let Ok(client) = kladde_sync::http() else {
+        return outcome;
+    };
+
+    match renew_session(&vault, job.app, &client, &used).await {
+        Ok(()) => upload_all(job, space).await,
+        Err(_) => outcome,
     }
 }
 
@@ -227,6 +289,14 @@ impl Uploads {
             .is_some_and(|until| until > Instant::now())
     }
 
+    fn paused_for(&self) -> Duration {
+        let until = self.pause.lock().ok().and_then(|pause| pause.until);
+
+        until.map_or(Duration::ZERO, |until| {
+            until.saturating_duration_since(Instant::now())
+        })
+    }
+
     fn settle(&self, done: bool) {
         let Ok(mut pause) = self.pause.lock() else {
             return;
@@ -277,12 +347,12 @@ impl Uploads {
     }
 }
 
-fn problem_of(outcome: &Result<(), String>) -> Option<&'static str> {
-    match outcome {
-        Ok(()) => None,
-        Err(problem) if problem == STORAGE_FULL => Some("full"),
-        Err(_) if !network::current().online => Some("network"),
-        Err(_) => Some("files"),
+fn problem_of(problem: Option<&String>) -> Option<&'static str> {
+    match problem {
+        None => None,
+        Some(problem) if problem == STORAGE_FULL => Some("full"),
+        Some(_) if !network::current().online => Some("network"),
+        Some(_) => Some("files"),
     }
 }
 
@@ -294,6 +364,20 @@ pub(super) fn fails_one_file(problem: &str) -> bool {
     [INVALID_LOCAL_FILE, BLOB_CONFLICT, UPLOAD_REFUSED].contains(&problem)
 }
 
+fn drive_sizes(
+    job: &Job<'_>,
+    vault: &Vault,
+    waiting: &Waiting,
+) -> Result<BTreeMap<Uuid, u64>, String> {
+    let docs: BTreeSet<Uuid> = waiting.iter().filter_map(|(_, doc)| *doc).collect();
+
+    vault.access(job.app, |store| {
+        docs.iter()
+            .map(|doc| Ok((*doc, store.drive_size(*doc)?.unwrap_or(0))))
+            .collect()
+    })
+}
+
 fn drive_uploads(
     job: &Job<'_>,
     vault: &Vault,
@@ -303,6 +387,7 @@ fn drive_uploads(
     let (stopped, rules) = vault.access(job.app, |store| {
         Ok((store.stopped_uploads(space)?, transfer_rules(store)?))
     })?;
+    let sizes = drive_sizes(job, vault, &waiting)?;
     let network = network::current();
     let mut held = BTreeMap::new();
     let mut kept = Vec::new();
@@ -317,9 +402,9 @@ fn drive_uploads(
             continue;
         }
 
-        let size = vault.access(job.app, |store| store.drive_size(doc))?;
+        let size = sizes.get(&doc).copied().unwrap_or(0);
 
-        match network::hold(network, rules, size.unwrap_or(0)) {
+        match network::hold(network, rules, size) {
             Some(Hold::Wifi) => {
                 held.insert(doc, Hold::Wifi);
             }
@@ -328,6 +413,7 @@ fn drive_uploads(
     }
 
     job.uploads.hold_back(space, held);
+    kept.sort_by_key(|(_, doc)| doc.and_then(|doc| sizes.get(&doc).copied()).unwrap_or(0));
 
     Ok(kept)
 }
@@ -340,7 +426,7 @@ fn fail_file(job: &Job<'_>, vault: &Vault, doc: Uuid, problem: &str) {
     downloads::announce(job.app);
 }
 
-async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<(), String> {
+async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
     let app = job.app;
     let vault = app.state::<Vault>();
     let access = for_space(&vault, app, space)?;
@@ -357,25 +443,26 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<(), String> {
         .access(app, |store| store.root_kind(space))?
         .as_deref()
         == Some(DRIVE);
-    let waiting = derived_last(
-        waiting_uploads(app, &vault, &access, remote.as_ref())?,
-        &derived,
-    );
+    let waiting = waiting_uploads(app, &vault, &access, remote.as_ref())?;
     let waiting = if drive {
         drive_uploads(job, &vault, space, waiting)?
     } else {
         waiting
     };
 
+    let waiting = derived_last(waiting, &derived);
+
     if due {
         job.uploads.note_verified(space);
     }
 
     plan_uploads(app, &access, &waiting, &derived)?;
-    let outcome = upload_parts(job, &vault, &access, &client, waiting, drive).await;
+    let more = waiting.len() > PARTS_PER_ROUND;
+    let round = waiting.into_iter().take(PARTS_PER_ROUND).collect();
+    let outcome = upload_parts(job, &vault, &access, &client, round, drive).await;
 
     if outcome.as_ref().is_err_and(|problem| ends_job(problem)) {
-        return outcome;
+        return outcome.map(|_| Round::Done);
     }
 
     if let Err(problem) = share_texts(job, &vault, &access, &client).await
@@ -384,7 +471,10 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<(), String> {
         return Err(problem);
     }
 
-    outcome
+    outcome.map(|marked| match more && marked > 0 {
+        true => Round::More,
+        false => Round::Done,
+    })
 }
 
 async fn upload_parts(
@@ -394,26 +484,28 @@ async fn upload_parts(
     client: &reqwest::Client,
     waiting: Waiting,
     drive: bool,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     use futures_util::StreamExt;
 
     let mut uploads = futures_util::stream::iter(waiting)
         .map(|(part, doc)| async move { (doc, upload_one(job, vault, access, client, part).await) })
         .buffer_unordered(PARALLEL_UPLOADS);
-    let mut outcome = Ok(());
+    let mut marked = 0;
+    let mut problem = None;
 
     while let Some((doc, result)) = uploads.next().await {
         match (result, doc) {
-            (Ok(()), _) => {}
-            (Err(problem), _) if ends_job(&problem) => return Err(problem),
-            (Err(problem), Some(doc)) if drive && fails_one_file(&problem) => {
-                fail_file(job, vault, doc, &problem);
+            (Ok(Sent::Marked), _) => marked += 1,
+            (Ok(Sent::Skipped), _) => {}
+            (Err(found), _) if ends_job(&found) => return Err(found),
+            (Err(found), Some(doc)) if drive && fails_one_file(&found) => {
+                fail_file(job, vault, doc, &found);
             }
-            (Err(problem), _) => outcome = Err(problem),
+            (Err(found), _) => problem = Some(found),
         }
     }
 
-    outcome
+    problem.map_or(Ok(marked), Err)
 }
 
 pub(super) fn derived_last(
@@ -563,12 +655,44 @@ fn stored_parts(
     Ok(parts)
 }
 
+fn unsent_uploads(app: &AppHandle, vault: &Vault, access: &Access) -> Result<Waiting, String> {
+    let sent = upload_marker(access, "");
+    let legacy_prefix = format!("asset:{}:", access.space);
+    let (parts, legacy) = vault.access(app, |store| {
+        Ok((
+            store.unsent_parts(access.space, &sent)?,
+            store.state_keys(&legacy_prefix)?,
+        ))
+    })?;
+    let mut waiting: Waiting = parts
+        .into_iter()
+        .map(|(part, doc)| (part, Some(doc)))
+        .collect();
+
+    for part in legacy
+        .iter()
+        .filter_map(|key| key.strip_prefix(&legacy_prefix)?.parse::<Uuid>().ok())
+    {
+        let marker = upload_marker(access, &part.to_string());
+
+        if !vault.access(app, |store| store.has_state(&marker))? {
+            waiting.push((part, None));
+        }
+    }
+
+    Ok(waiting)
+}
+
 fn waiting_uploads(
     app: &AppHandle,
     vault: &Vault,
     access: &Access,
     remote: Option<&BTreeSet<Uuid>>,
 ) -> Result<Vec<(Uuid, Option<Uuid>)>, String> {
+    if remote.is_none() {
+        return unsent_uploads(app, vault, access);
+    }
+
     let mut waiting = Vec::new();
 
     for (part, doc) in stored_parts(app, vault, access)? {
@@ -633,10 +757,10 @@ async fn upload_one(
     access: &Access,
     client: &reqwest::Client,
     part: Uuid,
-) -> Result<(), String> {
+) -> Result<Sent, String> {
     let app = job.app;
     let Some(local) = read_local(app, vault, access.space, part)? else {
-        return Ok(());
+        return Ok(Sent::Skipped);
     };
 
     if local.id != part {
@@ -644,7 +768,7 @@ async fn upload_one(
     }
 
     if vault.access(app, |store| store.upload_stopped(local.doc))? {
-        return Ok(());
+        return Ok(Sent::Skipped);
     }
 
     let body = job
@@ -661,12 +785,14 @@ async fn upload_one(
     })?;
 
     if !kept {
-        return Ok(());
+        return Ok(Sent::Skipped);
     }
 
     vault.access(app, |store| {
         store.set_state(&upload_marker(access, &part.to_string()), &[1])
-    })
+    })?;
+
+    Ok(Sent::Marked)
 }
 
 async fn check_upload_status(
@@ -716,7 +842,7 @@ pub fn retry_transfers(app: AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pause_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), String> {
     vault.access(&app, |store| store.set_state(PAUSED_KEY, PAUSED_MARK))?;
     transfers::set_paused(true);
@@ -724,7 +850,7 @@ pub fn pause_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), String
     app.state::<Uploads>().interrupt()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resume_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), String> {
     vault.access(&app, |store| store.clear_state(PAUSED_KEY))?;
     transfers::set_paused(false);

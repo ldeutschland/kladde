@@ -1069,6 +1069,9 @@ export async function mock<T>(
     case "attachment_thumbnail":
       result = simulatedPreview(String(args.file), Number(args.index ?? 0));
       break;
+    case "page_picture":
+      result = simulatedPicture(String(args.file), Number(args.index ?? 0));
+      break;
     case "pdf_pages":
       result = simulatedPdfPages(String(args.file));
       break;
@@ -1509,6 +1512,15 @@ function simulatedPreview(file: string, index: number) {
     return [1, btoa(text)];
 
   return null;
+}
+
+function simulatedPicture(file: string, index: number) {
+  const preview = simulatedPreview(file, index);
+
+  if (!preview) return new ArrayBuffer(0);
+
+  return Uint8Array.from(atob(String(preview[1])), (char) => char.charCodeAt(0))
+    .buffer;
 }
 
 function simulatedClip(address: string) {

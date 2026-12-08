@@ -89,12 +89,16 @@ pub(super) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, Stri
     })
 }
 
-#[tauri::command]
+pub fn local_drive(app: &AppHandle, vault: &Vault) -> Option<Uuid> {
+    status(app, vault).ok().filter(|found| !found.off)?.local
+}
+
+#[tauri::command(async)]
 pub fn drive_status(app: AppHandle, vault: State<Vault>) -> Result<DriveStatus, String> {
     status(&app, &vault)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn adopt_drives(app: AppHandle, vault: State<Vault>) -> Result<Option<Adoption>, String> {
     let DriveStatus { local, stray, .. } = status(&app, &vault)?;
     let Some(drive) = local else {
@@ -109,6 +113,7 @@ pub fn adopt_drives(app: AppHandle, vault: State<Vault>) -> Result<Option<Adopti
 
     search_index::wake();
     live_watch::wake(&app);
+    crate::sync::drive_sync::wake();
 
     Ok(Some(Adoption { drive, moved }))
 }

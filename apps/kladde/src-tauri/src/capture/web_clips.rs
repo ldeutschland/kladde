@@ -256,7 +256,7 @@ fn queued_message(app: &AppHandle, vault: &Vault, id: Uuid) -> Result<Message, S
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clip_inbox_preview(
     app: AppHandle,
     vault: State<'_, Vault>,
@@ -310,7 +310,7 @@ fn worth_retrying(error: &kladde_clip::Error) -> bool {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn finish_clip_inbox_item(
     app: AppHandle,
     vault: State<'_, Vault>,

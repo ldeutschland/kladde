@@ -77,35 +77,51 @@ pub fn is_pdf(bytes: &[u8]) -> bool {
         .any(|w| w == b"%PDF-")
 }
 
-pub fn preview(bytes: &[u8], index: usize, edge: usize) -> Option<(usize, String)> {
-    unsafe extern "C" fn copy(result: *mut std::ffi::c_void, data: *const u8, len: usize) {
-        use base64::{Engine, engine::general_purpose::STANDARD};
+pub type JpegCopy = unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize);
 
-        if !data.is_null() && len > 0 {
-            let jpeg = unsafe { std::slice::from_raw_parts(data, len) };
+unsafe extern "C" fn copy_jpeg(result: *mut std::ffi::c_void, data: *const u8, len: usize) {
+    if !data.is_null() && len > 0 {
+        let jpeg = unsafe { std::slice::from_raw_parts(data, len) };
 
-            STANDARD.encode_string(jpeg, unsafe { &mut *result.cast::<String>() });
-        }
+        unsafe { &mut *result.cast::<Vec<u8>>() }.extend_from_slice(jpeg);
     }
+}
 
-    let mut jpeg = String::new();
-    let pages = unsafe {
-        kladde_file_preview(
-            bytes.as_ptr(),
-            bytes.len(),
-            index,
-            is_pdf(bytes),
-            edge,
-            (&raw mut jpeg).cast(),
-            copy,
-        )
-    };
+pub fn jpeg_preview(
+    render: impl FnOnce(*mut std::ffi::c_void, JpegCopy) -> usize,
+) -> Option<(usize, Vec<u8>)> {
+    let mut jpeg = Vec::new();
+    let pages = render((&raw mut jpeg).cast(), copy_jpeg);
 
     if pages == 0 || jpeg.is_empty() {
         return None;
     }
 
     Some((pages, jpeg))
+}
+
+pub fn as_base64(preview: Option<(usize, Vec<u8>)>) -> Option<(usize, String)> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    preview.map(|(pages, jpeg)| (pages, STANDARD.encode(jpeg)))
+}
+
+pub fn preview_jpeg(bytes: &[u8], index: usize, edge: usize) -> Option<(usize, Vec<u8>)> {
+    jpeg_preview(|result, copy| unsafe {
+        kladde_file_preview(
+            bytes.as_ptr(),
+            bytes.len(),
+            index,
+            is_pdf(bytes),
+            edge,
+            result,
+            copy,
+        )
+    })
+}
+
+pub fn preview(bytes: &[u8], index: usize, edge: usize) -> Option<(usize, String)> {
+    as_base64(preview_jpeg(bytes, index, edge))
 }
 
 pub fn image_labels(bytes: &[u8]) -> Vec<String> {
@@ -141,28 +157,35 @@ pub fn image_labels(bytes: &[u8]) -> Vec<String> {
 
 pub type FoundBox = [f32; 4];
 
-pub fn found_boxes(bytes: &[u8], index: usize, term: &str) -> Vec<FoundBox> {
+pub fn boxes_found(
+    term: &str,
+    find: impl FnOnce(*const std::ffi::c_char, *mut f32, usize) -> usize,
+) -> Vec<FoundBox> {
     let Ok(term) = std::ffi::CString::new(term) else {
         return Vec::new();
     };
 
     let mut boxes = [[0f32; 4]; MAX_FOUND_BOXES];
-    let count = unsafe {
-        kladde_find_boxes(
-            bytes.as_ptr(),
-            bytes.len(),
-            index,
-            is_pdf(bytes),
-            term.as_ptr(),
-            boxes.as_mut_ptr().cast(),
-            MAX_FOUND_BOXES,
-        )
-    };
+    let count = find(term.as_ptr(), boxes.as_mut_ptr().cast(), MAX_FOUND_BOXES);
 
     boxes[..count.min(MAX_FOUND_BOXES)]
         .iter()
         .filter_map(|found| inside_page(*found))
         .collect()
+}
+
+pub fn found_boxes(bytes: &[u8], index: usize, term: &str) -> Vec<FoundBox> {
+    boxes_found(term, |term, boxes, capacity| unsafe {
+        kladde_find_boxes(
+            bytes.as_ptr(),
+            bytes.len(),
+            index,
+            is_pdf(bytes),
+            term,
+            boxes,
+            capacity,
+        )
+    })
 }
 
 #[derive(Serialize)]
@@ -176,30 +199,47 @@ pub struct IndexedText<'a> {
     pub pages: usize,
 }
 
-pub fn found_matches(bytes: &[u8], term: &str, indexed: &IndexedText) -> Vec<FoundMatch> {
+pub struct MatchSlots {
+    pub term: *const std::ffi::c_char,
+    pub places: *mut u32,
+    pub boxes: *mut f32,
+    pub capacity: usize,
+}
+
+pub fn matches_found(term: &str, find: impl FnOnce(MatchSlots) -> usize) -> Vec<FoundMatch> {
     let Ok(term) = std::ffi::CString::new(term) else {
         return Vec::new();
     };
 
     let mut places = vec![[0u32; 2]; MAX_FILE_BOXES];
     let mut boxes = vec![[0f32; 4]; MAX_FILE_BOXES];
-    let count = unsafe {
+    let slots = MatchSlots {
+        term: term.as_ptr(),
+        places: places.as_mut_ptr().cast(),
+        boxes: boxes.as_mut_ptr().cast(),
+        capacity: MAX_FILE_BOXES,
+    };
+
+    let count = find(slots).min(MAX_FILE_BOXES);
+
+    grouped(&places[..count], &boxes[..count])
+}
+
+pub fn found_matches(bytes: &[u8], term: &str, indexed: &IndexedText) -> Vec<FoundMatch> {
+    matches_found(term, |slots| unsafe {
         kladde_find_all(
             bytes.as_ptr(),
             bytes.len(),
             is_pdf(bytes),
-            term.as_ptr(),
+            slots.term,
             indexed.text.as_ptr(),
             indexed.text.len(),
             indexed.pages,
-            places.as_mut_ptr().cast(),
-            boxes.as_mut_ptr().cast(),
-            MAX_FILE_BOXES,
+            slots.places,
+            slots.boxes,
+            slots.capacity,
         )
-    }
-    .min(MAX_FILE_BOXES);
-
-    grouped(&places[..count], &boxes[..count])
+    })
 }
 
 fn grouped(places: &[[u32; 2]], boxes: &[FoundBox]) -> Vec<FoundMatch> {

@@ -226,38 +226,68 @@ static int applyEdit(PDFDocument *document, id edit) {
     return EditDone;
 }
 
+static size_t documentPages(PDFDocument *document, double *sizes, size_t capacity, bool *editable) {
+    if (!document || document.isLocked || !document.pageCount) return 0;
+    for (NSUInteger i = 0; i < MIN(document.pageCount, capacity); i++) {
+        CGSize shown = kladde_shown_size([document pageAtIndex:i]);
+        sizes[2 * i] = shown.width;
+        sizes[2 * i + 1] = shown.height;
+    }
+    *editable = document.allowsDocumentChanges && document.allowsCommenting;
+    return document.pageCount;
+}
+
 size_t kladde_pdf_pages(const uint8_t *bytes, size_t length, double *sizes, size_t capacity, bool *editable) {
     @autoreleasepool {
         @try {
-            PDFDocument *document = openDocument(bytes, length);
-            if (!document) return 0;
-            for (NSUInteger i = 0; i < MIN(document.pageCount, capacity); i++) {
-                CGSize shown = kladde_shown_size([document pageAtIndex:i]);
-                sizes[2 * i] = shown.width;
-                sizes[2 * i + 1] = shown.height;
-            }
-            *editable = document.allowsDocumentChanges && document.allowsCommenting;
-            return document.pageCount;
+            return documentPages(openDocument(bytes, length), sizes, capacity, editable);
         } @catch (NSException *exception) {
             return 0;
         }
     }
 }
 
+size_t kladde_pdf_sizes(void *opened, double *sizes, size_t capacity, bool *editable) {
+    @autoreleasepool {
+        @try {
+            return documentPages(kladde_opened_document(opened), sizes, capacity, editable);
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+static int editDocument(PDFDocument *document, const uint8_t *plan, size_t planLength, void *result,
+                        void (*copy)(void *, const uint8_t *, size_t)) {
+    if (!document || document.isLocked || !document.pageCount) return EditUnreadable;
+    if (!document.allowsDocumentChanges || !document.allowsCommenting) return EditProtected;
+    NSData *json = [NSData dataWithBytesNoCopy:(void *)plan length:planLength freeWhenDone:NO];
+    int status = applyEdit(document, [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]);
+    if (status != EditDone) return status;
+    NSData *written = document.dataRepresentation;
+    if (!written.length) return EditUnwritable;
+    copy(result, written.bytes, written.length);
+    return EditDone;
+}
+
 int kladde_pdf_edit(const uint8_t *bytes, size_t length, const uint8_t *plan, size_t planLength, void *result,
                     void (*copy)(void *, const uint8_t *, size_t)) {
     @autoreleasepool {
         @try {
-            PDFDocument *document = openDocument(bytes, length);
-            if (!document) return EditUnreadable;
-            if (!document.allowsDocumentChanges || !document.allowsCommenting) return EditProtected;
-            NSData *json = [NSData dataWithBytesNoCopy:(void *)plan length:planLength freeWhenDone:NO];
-            int status = applyEdit(document, [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]);
-            if (status != EditDone) return status;
-            NSData *written = document.dataRepresentation;
-            if (!written.length) return EditUnwritable;
-            copy(result, written.bytes, written.length);
-            return EditDone;
+            return editDocument(openDocument(bytes, length), plan, planLength, result, copy);
+        } @catch (NSException *exception) {
+            return EditUnreadable;
+        }
+    }
+}
+
+int kladde_pdf_edit_opened(void *opened, const uint8_t *plan, size_t planLength, void *result,
+                           void (*copy)(void *, const uint8_t *, size_t)) {
+    @autoreleasepool {
+        @try {
+            NSData *data = kladde_opened_data(opened);
+            if (!data) return EditUnreadable;
+            return editDocument([[PDFDocument alloc] initWithData:data], plan, planLength, result, copy);
         } @catch (NSException *exception) {
             return EditUnreadable;
         }

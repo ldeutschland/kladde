@@ -2,7 +2,8 @@ use crate::{
     attachments::text_and_previews::is_pdf,
     attachments::{
         encrypted_files::{self, Saved},
-        file_reading::{FileReadError, file_bytes},
+        file_reading::FileReadError,
+        pdf_documents::{self, Loaded, OpenPdf},
     },
     notebook::vault::Vault,
 };
@@ -25,6 +26,21 @@ unsafe extern "C" {
     fn kladde_pdf_edit(
         bytes: *const u8,
         length: usize,
+        plan: *const u8,
+        plan_length: usize,
+        result: *mut c_void,
+        copy: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+    ) -> i32;
+
+    fn kladde_pdf_sizes(
+        opened: *mut c_void,
+        sizes: *mut f64,
+        capacity: usize,
+        editable: *mut bool,
+    ) -> usize;
+
+    fn kladde_pdf_edit_opened(
+        opened: *mut c_void,
         plan: *const u8,
         plan_length: usize,
         result: *mut c_void,
@@ -174,22 +190,12 @@ fn page_size(size: &[f64; 2]) -> [f64; 2] {
     }
 }
 
-fn pages_of(bytes: &[u8]) -> Result<PdfPages, String> {
-    if !is_pdf(bytes) {
-        return Err(UNREADABLE.into());
-    }
+type EditCopy = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
+fn pages_from(read: impl FnOnce(*mut f64, usize, *mut bool) -> usize) -> Result<PdfPages, String> {
     let mut sizes = vec![0.0; MAX_PAGES * 2];
     let mut editable = false;
-    let count = unsafe {
-        kladde_pdf_pages(
-            bytes.as_ptr(),
-            bytes.len(),
-            sizes.as_mut_ptr(),
-            MAX_PAGES,
-            &raw mut editable,
-        )
-    };
+    let count = read(sizes.as_mut_ptr(), MAX_PAGES, &raw mut editable);
 
     if count == 0 {
         return Err(UNREADABLE.into());
@@ -207,33 +213,41 @@ fn pages_of(bytes: &[u8]) -> Result<PdfPages, String> {
     })
 }
 
-fn edited(bytes: &[u8], plan: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
-    unsafe extern "C" fn copy(result: *mut c_void, data: *const u8, length: usize) {
-        if data.is_null() || length == 0 {
-            return;
-        }
-
-        let output = unsafe { &mut *result.cast::<Zeroizing<Vec<u8>>>() };
-
-        output.reserve_exact(length);
-        output.extend_from_slice(unsafe { std::slice::from_raw_parts(data, length) });
-    }
-
+fn pages_of(bytes: &[u8]) -> Result<PdfPages, String> {
     if !is_pdf(bytes) {
         return Err(UNREADABLE.into());
     }
 
+    pages_from(|sizes, capacity, editable| unsafe {
+        kladde_pdf_pages(bytes.as_ptr(), bytes.len(), sizes, capacity, editable)
+    })
+}
+
+fn opened_pages(pdf: &OpenPdf) -> Result<PdfPages, String> {
+    pdf.with(|native| {
+        pages_from(|sizes, capacity, editable| unsafe {
+            kladde_pdf_sizes(native, sizes, capacity, editable)
+        })
+    })
+    .unwrap_or_else(|| Err(UNAVAILABLE.into()))
+}
+
+unsafe extern "C" fn copy_output(result: *mut c_void, data: *const u8, length: usize) {
+    if data.is_null() || length == 0 {
+        return;
+    }
+
+    let output = unsafe { &mut *result.cast::<Zeroizing<Vec<u8>>>() };
+
+    output.reserve_exact(length);
+    output.extend_from_slice(unsafe { std::slice::from_raw_parts(data, length) });
+}
+
+fn edit_output(
+    edit: impl FnOnce(*mut c_void, EditCopy) -> i32,
+) -> Result<Zeroizing<Vec<u8>>, String> {
     let mut output = Zeroizing::new(Vec::new());
-    let status = unsafe {
-        kladde_pdf_edit(
-            bytes.as_ptr(),
-            bytes.len(),
-            plan.as_ptr(),
-            plan.len(),
-            (&raw mut output).cast(),
-            copy,
-        )
-    };
+    let status = edit((&raw mut output).cast(), copy_output);
 
     match status {
         0 if !output.is_empty() => Ok(output),
@@ -244,6 +258,44 @@ fn edited(bytes: &[u8], plan: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
     }
 }
 
+fn edited(bytes: &[u8], plan: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+    if !is_pdf(bytes) {
+        return Err(UNREADABLE.into());
+    }
+
+    edit_output(|result, copy| unsafe {
+        kladde_pdf_edit(
+            bytes.as_ptr(),
+            bytes.len(),
+            plan.as_ptr(),
+            plan.len(),
+            result,
+            copy,
+        )
+    })
+}
+
+fn edited_opened(pdf: &OpenPdf, plan: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+    pdf.with(|native| {
+        edit_output(|result, copy| unsafe {
+            kladde_pdf_edit_opened(native, plan.as_ptr(), plan.len(), result, copy)
+        })
+    })
+    .unwrap_or_else(|| Err(UNAVAILABLE.into()))
+}
+
+async fn loaded(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+) -> Result<Loaded, String> {
+    pdf_documents::load(app, vault, space, doc, file)
+        .await
+        .map_err(FileReadError::reason)
+}
+
 #[tauri::command]
 pub async fn pdf_pages(
     app: AppHandle,
@@ -252,12 +304,15 @@ pub async fn pdf_pages(
     doc: Uuid,
     file: Uuid,
 ) -> Result<PdfPages, String> {
-    let bytes = file_bytes(&app, &vault, space, doc, file)
-        .await
-        .map_err(FileReadError::reason)?;
-    tokio::task::spawn_blocking(move || pages_of(&bytes))
-        .await
-        .map_err(|_| UNAVAILABLE)?
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => opened_pages(&pdf),
+        Loaded::Other(bytes) => pages_of(&bytes),
+        Loaded::Unreadable => Err(UNREADABLE.into()),
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?
 }
 
 #[tauri::command]
@@ -271,14 +326,22 @@ pub async fn edit_pdf(
 ) -> Result<Saved, String> {
     edit.check()?;
     let plan = Zeroizing::new(serde_json::to_vec(&edit).map_err(|_| INVALID)?);
-    let bytes = file_bytes(&app, &vault, space, doc, file)
-        .await
-        .map_err(FileReadError::reason)?;
-    tokio::task::spawn_blocking(move || {
-        let output = edited(&bytes, &plan)?;
-        let vault = app.state::<Vault>();
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-        encrypted_files::store_parts(&app, &vault, space, doc, &mut output.as_slice())
+    tokio::task::spawn_blocking(move || {
+        let output = match &loaded {
+            Loaded::Pdf(pdf) => edited_opened(pdf, &plan)?,
+            Loaded::Other(bytes) => edited(bytes, &plan)?,
+            Loaded::Unreadable => return Err(UNREADABLE.into()),
+        };
+
+        drop(loaded);
+        let vault = app.state::<Vault>();
+        let saved = encrypted_files::store_parts(&app, &vault, space, doc, &mut output.as_slice())?;
+
+        pdf_documents::keep_edited(space, doc, &saved.parts, output);
+
+        Ok(saved)
     })
     .await
     .map_err(|_| UNAVAILABLE)?

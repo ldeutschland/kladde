@@ -21,7 +21,7 @@ export interface ViewerProps {
   t: T;
   mobile: boolean;
   notify: (text: string) => void;
-  place: (url: string, name: string, copy: boolean) => boolean;
+  place: (url: string, name: string, copy: boolean, page?: number) => boolean;
   close: () => void;
 }
 

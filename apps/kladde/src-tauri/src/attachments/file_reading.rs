@@ -1,6 +1,6 @@
 use super::{
     downloads::{fetch_opened, unix_now},
-    encrypted_files::{Local, content_hash, decrypt_local, is_stored, read_local},
+    encrypted_files::{FILE_PART_BYTES, Local, content_hash, decrypt_local, is_stored, read_local},
     ipc_file_data::file_response,
     relay_blobs::{SmallFetch, fetch_small_blob, keep_fetched},
 };
@@ -13,11 +13,13 @@ use crate::{
 
 use kladde_store::{DerivedBlob, Listing};
 use kladde_sync::account::Access;
+use std::collections::BTreeMap;
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const JOINED_LIMIT: usize = 256 * 1024 * 1024;
+const PARALLEL_PARTS: usize = 3;
 const DEVICE_FULL: &str = "Device full";
 const SEALED_OVERHEAD: usize = 64 * 1024;
 
@@ -68,7 +70,19 @@ pub async fn file_bytes(
     doc: Uuid,
     id: Uuid,
 ) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
-    match parts_of(app, vault, space, doc, id)?.as_slice() {
+    let parts = parts_of(app, vault, space, doc, id)?;
+
+    listed_bytes(app, vault, space, doc, &parts).await
+}
+
+pub async fn listed_bytes(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    parts: &[Uuid],
+) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
+    match parts {
         [only] => part_bytes(app, vault, space, doc, *only).await,
         parts => joined(app, vault, space, doc, parts).await,
     }
@@ -109,6 +123,41 @@ pub async fn write_file(
     out.flush().map_err(|_| "File could not be saved".into())
 }
 
+fn joined_buffer(parts: usize) -> Zeroizing<Vec<u8>> {
+    let expected = parts.saturating_mul(FILE_PART_BYTES).min(JOINED_LIMIT);
+
+    Zeroizing::new(Vec::with_capacity(expected))
+}
+
+async fn unkept_downloads(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    parts: &[Uuid],
+) -> Result<BTreeMap<Uuid, Local>, FileReadError> {
+    use futures_util::{StreamExt, TryStreamExt};
+
+    let mut missing = Vec::new();
+
+    for part in parts {
+        if !is_stored(app, vault, space, *part)? {
+            missing.push(*part);
+        }
+    }
+
+    futures_util::stream::iter(missing)
+        .map(|part| async move {
+            let (local, kept) = downloaded_part(app, vault, space, doc, part).await?;
+
+            Ok::<_, FileReadError>((!kept).then_some((part, local)))
+        })
+        .buffer_unordered(PARALLEL_PARTS)
+        .try_filter_map(|unkept| async move { Ok(unkept) })
+        .try_collect()
+        .await
+}
+
 async fn joined(
     app: &AppHandle,
     vault: &Vault,
@@ -116,10 +165,14 @@ async fn joined(
     doc: Uuid,
     parts: &[Uuid],
 ) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
-    let mut whole = Zeroizing::new(Vec::new());
+    let mut unkept = unkept_downloads(app, vault, space, doc, parts).await?;
+    let mut whole = joined_buffer(parts.len());
 
     for part in parts {
-        let bytes = part_bytes(app, vault, space, doc, *part).await?;
+        let bytes = match unkept.remove(part) {
+            Some(local) => decrypt_local(&local, doc, *part)?,
+            None => part_bytes(app, vault, space, doc, *part).await?,
+        };
 
         if bytes.len() > JOINED_LIMIT - whole.len() {
             return Err(FileReadError::Invalid);
@@ -151,9 +204,26 @@ async fn fetched(
     }
 
     let http = kladde_sync::http().map_err(|e| e.to_string())?;
-    let item = fetch_opened(&http, &access, id, doc, listing).await?;
+    let item = fetch_opened(app, vault, &http, &access, id, doc, listing).await?;
 
     Ok((access, item))
+}
+
+async fn downloaded_part(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    id: Uuid,
+) -> Result<(Local, bool), FileReadError> {
+    let (access, item) = fetched(app, vault, space, doc, id).await?;
+    let kept = make_room(app, vault, space, doc, Need::Open) == Fit::Keep;
+
+    if kept {
+        keep_fetched(app, vault, &access, &item)?;
+    }
+
+    Ok((item, kept))
 }
 
 async fn fetch_part(
@@ -163,13 +233,7 @@ async fn fetch_part(
     doc: Uuid,
     id: Uuid,
 ) -> Result<Local, FileReadError> {
-    let (access, item) = fetched(app, vault, space, doc, id).await?;
-
-    if make_room(app, vault, space, doc, Need::Open) == Fit::Keep {
-        keep_fetched(app, vault, &access, &item)?;
-    }
-
-    Ok(item)
+    Ok(downloaded_part(app, vault, space, doc, id).await?.0)
 }
 
 pub async fn hold_revision(
@@ -267,6 +331,10 @@ pub fn local_revision_bytes(
         };
 
         let bytes = decrypt_local(&local, doc, *part)?;
+
+        if whole.capacity() == 0 {
+            whole = joined_buffer(parts.len());
+        }
 
         if bytes.len() > JOINED_LIMIT - whole.len() {
             return Err(FileReadError::Invalid);

@@ -12,7 +12,7 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn share_versions(
     app: AppHandle,
     vault: State<Vault>,

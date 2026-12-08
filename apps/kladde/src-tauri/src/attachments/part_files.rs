@@ -85,7 +85,23 @@ fn place(partial: &Path, dir: &Path, id: Uuid) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn write(dir: &Path, id: Uuid, file: &EncryptedFile) -> Result<(), String> {
+pub struct Staged {
+    partial: PathBuf,
+}
+
+impl Staged {
+    pub fn place(self, dir: &Path, id: Uuid) -> Result<(), String> {
+        place(&self.partial, dir, id).map_err(|_| WRITE_FAILED.into())
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.partial);
+    }
+}
+
+pub fn stage(dir: &Path, file: &EncryptedFile) -> Result<Staged, String> {
     let bytes = encode(file).map_err(|_| WRITE_FAILED)?;
 
     if bytes.len() > MAX_ENCODED_ATTACHMENT {
@@ -95,14 +111,17 @@ pub fn write(dir: &Path, id: Uuid, file: &EncryptedFile) -> Result<(), String> {
     let staging = dir.join(STAGING);
 
     private_folder(&staging).map_err(|_| WRITE_FAILED)?;
-    let partial = staging.join(format!("{}{PARTIAL}", Uuid::new_v4()));
-    let written = write_new(&partial, &bytes).and_then(|()| place(&partial, dir, id));
+    let staged = Staged {
+        partial: staging.join(format!("{}{PARTIAL}", Uuid::new_v4())),
+    };
 
-    if written.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
+    write_new(&staged.partial, &bytes).map_err(|_| WRITE_FAILED)?;
 
-    written.map_err(|_| WRITE_FAILED.into())
+    Ok(staged)
+}
+
+pub fn write(dir: &Path, id: Uuid, file: &EncryptedFile) -> Result<(), String> {
+    stage(dir, file)?.place(dir, id)
 }
 
 fn is_regular(path: &Path) -> std::io::Result<bool> {
@@ -132,11 +151,13 @@ fn read_limited(path: &Path) -> Result<Option<Vec<u8>>, String> {
         Err(_) => return Err(READ_FAILED.into()),
     }
 
-    let mut bytes = Vec::new();
     let limit = MAX_ENCODED_ATTACHMENT as u64 + 1;
+    let file = File::open(path).map_err(|_| READ_FAILED)?;
+    let expected = file.metadata().map_or(0, |found| found.len().min(limit));
+    let mut bytes = Vec::with_capacity(usize::try_from(expected).unwrap_or(0));
 
-    File::open(path)
-        .and_then(|file| file.take(limit).read_to_end(&mut bytes))
+    file.take(limit)
+        .read_to_end(&mut bytes)
         .map_err(|_| READ_FAILED)?;
 
     if bytes.len() > MAX_ENCODED_ATTACHMENT {

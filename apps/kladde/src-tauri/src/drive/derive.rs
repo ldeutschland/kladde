@@ -277,6 +277,7 @@ fn record(app: &AppHandle, vault: &Vault, job: &AttachmentJob, made: &Made) -> R
 
     if for_space(vault, app, job.space).is_ok() {
         start_upload(app, job.space);
+        crate::sync::drive_sync::changed_locally(job.space);
     }
 
     Ok(())

@@ -136,8 +136,15 @@ fn docs_in(store: &Store, space: Uuid, scope: Scope) -> Result<Vec<Uuid>, kladde
 }
 
 fn announce<'a>(app: &AppHandle, space: Uuid, docs: impl IntoIterator<Item = &'a Uuid>) {
+    let mut changed = false;
+
     for id in docs {
+        changed = true;
         let _ = app.emit("sync-doc", ChangedDoc { space, id: *id });
+    }
+
+    if changed {
+        crate::sync::drive_sync::changed_locally(space);
     }
 }
 

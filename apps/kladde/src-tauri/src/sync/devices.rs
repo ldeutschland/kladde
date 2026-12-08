@@ -16,7 +16,7 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_info(
     app: AppHandle,
     vault: State<Vault>,

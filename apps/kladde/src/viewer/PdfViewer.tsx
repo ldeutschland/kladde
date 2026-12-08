@@ -47,12 +47,13 @@ function usePdfViewer(props: ViewerProps) {
     t,
   );
   const { history, editing } = session;
-  const saver = useEditSave(props, (copy) =>
-    savePdf(props, source, history.state, copy),
-  );
   const edits = usePageEdits(history, info, editing);
   const pages = editing ? history.state : originals;
   const current = useCurrentPage(stage.element, column, pages.length);
+  const saver = useEditSave(props, async (copy) => ({
+    ...(await savePdf(props, source, history.state, copy)),
+    page: current,
+  }));
   const find = useFileFind(source, target.found ?? "", current);
   const padding = mobile ? PHONE_PADDING : PADDING;
   const go = usePageJump({

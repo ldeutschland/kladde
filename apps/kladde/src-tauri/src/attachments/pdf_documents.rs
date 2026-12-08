@@ -1,0 +1,356 @@
+use super::{
+    file_reading::{FileReadError, listed_bytes, parts_of},
+    text_and_previews::{
+        FoundBox, FoundMatch, IndexedText, JpegCopy, boxes_found, is_pdf, jpeg_preview,
+        matches_found,
+    },
+};
+
+use crate::notebook::vault::Vault;
+use std::{
+    collections::BTreeMap,
+    ffi::{c_char, c_void},
+    mem::{ManuallyDrop, take},
+    ptr::NonNull,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use tauri::AppHandle;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const KEPT_DOCUMENTS: usize = 2;
+const IDLE: Duration = Duration::from_secs(90);
+const SWEEP_EVERY: Duration = Duration::from_secs(30);
+
+type PlainRelease = unsafe extern "C" fn(*mut u8, usize, usize);
+type Gate = Arc<tokio::sync::Mutex<()>>;
+
+unsafe extern "C" {
+    fn kladde_pdf_open(
+        bytes: *mut u8,
+        length: usize,
+        capacity: usize,
+        release: PlainRelease,
+    ) -> *mut c_void;
+
+    fn kladde_pdf_close(opened: *mut c_void);
+
+    fn kladde_pdf_preview(
+        opened: *mut c_void,
+        index: usize,
+        edge: usize,
+        result: *mut c_void,
+        copy: JpegCopy,
+    ) -> usize;
+
+    fn kladde_pdf_find_boxes(
+        opened: *mut c_void,
+        index: usize,
+        term: *const c_char,
+        boxes: *mut f32,
+        capacity: usize,
+    ) -> usize;
+
+    fn kladde_pdf_find_all(
+        opened: *mut c_void,
+        term: *const c_char,
+        known: *const u8,
+        known_length: usize,
+        known_pages: usize,
+        places: *mut u32,
+        boxes: *mut f32,
+        capacity: usize,
+    ) -> usize;
+}
+
+unsafe extern "C" fn release_plain(bytes: *mut u8, length: usize, capacity: usize) {
+    if bytes.is_null() {
+        return;
+    }
+
+    drop(Zeroizing::new(unsafe {
+        Vec::from_raw_parts(bytes, length, capacity)
+    }));
+}
+
+pub struct OpenPdf {
+    native: NonNull<c_void>,
+    using: Mutex<()>,
+}
+
+unsafe impl Send for OpenPdf {}
+unsafe impl Sync for OpenPdf {}
+
+impl OpenPdf {
+    pub fn with<T>(&self, work: impl FnOnce(*mut c_void) -> T) -> Option<T> {
+        let _using = self.using.lock().ok()?;
+
+        Some(work(self.native.as_ptr()))
+    }
+}
+
+impl Drop for OpenPdf {
+    fn drop(&mut self) {
+        unsafe { kladde_pdf_close(self.native.as_ptr()) }
+    }
+}
+
+pub enum Loaded {
+    Pdf(Arc<OpenPdf>),
+    Other(Zeroizing<Vec<u8>>),
+    Unreadable,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    space: Uuid,
+    doc: Uuid,
+    parts: Vec<Uuid>,
+}
+
+struct Kept {
+    key: Key,
+    pdf: Arc<OpenPdf>,
+    used: Instant,
+}
+
+static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+static GATES: Mutex<BTreeMap<Key, Gate>> = Mutex::new(BTreeMap::new());
+static SWEEPING: AtomicBool = AtomicBool::new(false);
+
+pub async fn load(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+) -> Result<Loaded, FileReadError> {
+    let key = Key {
+        space,
+        doc,
+        parts: parts_of(app, vault, space, doc, file)?,
+    };
+
+    if let Some(pdf) = kept(&key) {
+        return Ok(Loaded::Pdf(pdf));
+    }
+
+    let gate = gate_of(&key);
+    let held = gate.lock().await;
+    let loaded = load_once(app, vault, &key).await;
+
+    drop(held);
+    release_gate(&key, &gate);
+
+    loaded
+}
+
+async fn load_once(app: &AppHandle, vault: &Vault, key: &Key) -> Result<Loaded, FileReadError> {
+    if let Some(pdf) = kept(key) {
+        return Ok(Loaded::Pdf(pdf));
+    }
+
+    let bytes = listed_bytes(app, vault, key.space, key.doc, &key.parts).await?;
+
+    if !is_pdf(&bytes) {
+        return Ok(Loaded::Other(bytes));
+    }
+
+    let opened = tokio::task::spawn_blocking(move || open(bytes))
+        .await
+        .ok()
+        .flatten();
+
+    let Some(pdf) = opened else {
+        return Ok(Loaded::Unreadable);
+    };
+
+    keep(key.clone(), pdf.clone());
+
+    Ok(Loaded::Pdf(pdf))
+}
+
+pub fn keep_edited(space: Uuid, doc: Uuid, parts: &[Uuid], bytes: Zeroizing<Vec<u8>>) {
+    let key = Key {
+        space,
+        doc,
+        parts: parts.to_vec(),
+    };
+
+    if let Some(pdf) = open(bytes) {
+        keep(key, pdf);
+    }
+}
+
+fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
+    let mut plain = ManuallyDrop::new(take(&mut *bytes));
+    let native = unsafe {
+        kladde_pdf_open(
+            plain.as_mut_ptr(),
+            plain.len(),
+            plain.capacity(),
+            release_plain,
+        )
+    };
+
+    NonNull::new(native).map(|native| {
+        Arc::new(OpenPdf {
+            native,
+            using: Mutex::new(()),
+        })
+    })
+}
+
+fn gate_of(key: &Key) -> Gate {
+    let Ok(mut gates) = GATES.lock() else {
+        return Gate::default();
+    };
+
+    gates.entry(key.clone()).or_default().clone()
+}
+
+fn release_gate(key: &Key, gate: &Gate) {
+    let Ok(mut gates) = GATES.lock() else {
+        return;
+    };
+
+    let unused = gates
+        .get(key)
+        .is_some_and(|kept| Arc::ptr_eq(kept, gate) && Arc::strong_count(gate) <= 2);
+
+    if unused {
+        gates.remove(key);
+    }
+}
+
+fn kept(key: &Key) -> Option<Arc<OpenPdf>> {
+    let mut kept = KEPT.lock().ok()?;
+    let found = kept.iter_mut().find(|entry| entry.key == *key)?;
+
+    found.used = Instant::now();
+
+    Some(found.pdf.clone())
+}
+
+fn keep(key: Key, pdf: Arc<OpenPdf>) {
+    let evicted = {
+        let Ok(mut kept) = KEPT.lock() else {
+            return;
+        };
+
+        let replaced: Vec<Kept> = take(&mut *kept)
+            .into_iter()
+            .filter_map(|entry| (entry.key != key).then_some(entry))
+            .collect();
+
+        *kept = replaced;
+        kept.push(Kept {
+            key,
+            pdf,
+            used: Instant::now(),
+        });
+        kept.sort_by_key(|entry| std::cmp::Reverse(entry.used));
+        let kept_now = KEPT_DOCUMENTS.min(kept.len());
+
+        kept.split_off(kept_now)
+    };
+
+    drop(evicted);
+    sweep_later();
+}
+
+fn sweep_later() {
+    if SWEEPING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    tauri::async_runtime::spawn(async {
+        loop {
+            tokio::time::sleep(SWEEP_EVERY).await;
+
+            if forget_idle() > 0 {
+                continue;
+            }
+
+            SWEEPING.store(false, Ordering::SeqCst);
+
+            if kept_count() > 0 {
+                sweep_later();
+            }
+
+            return;
+        }
+    });
+}
+
+fn kept_count() -> usize {
+    KEPT.lock().map_or(0, |kept| kept.len())
+}
+
+fn forget_idle() -> usize {
+    let (idle, left) = {
+        let Ok(mut kept) = KEPT.lock() else {
+            return 0;
+        };
+
+        let (idle, busy): (Vec<Kept>, Vec<Kept>) = take(&mut *kept)
+            .into_iter()
+            .partition(|entry| entry.used.elapsed() >= IDLE);
+
+        *kept = busy;
+
+        (idle, kept.len())
+    };
+
+    drop(idle);
+
+    left
+}
+
+#[cfg(target_os = "ios")]
+pub fn forget_all() {
+    let all = KEPT.lock().map(|mut kept| take(&mut *kept));
+
+    drop(all);
+}
+
+pub fn preview_jpeg(pdf: &OpenPdf, index: usize, edge: usize) -> Option<(usize, Vec<u8>)> {
+    pdf.with(|native| {
+        jpeg_preview(|result, copy| unsafe {
+            kladde_pdf_preview(native, index, edge, result, copy)
+        })
+    })
+    .flatten()
+}
+
+pub fn found_boxes(pdf: &OpenPdf, index: usize, term: &str) -> Vec<FoundBox> {
+    pdf.with(|native| {
+        boxes_found(term, |term, boxes, capacity| unsafe {
+            kladde_pdf_find_boxes(native, index, term, boxes, capacity)
+        })
+    })
+    .unwrap_or_default()
+}
+
+pub fn found_matches(pdf: &OpenPdf, term: &str, indexed: &IndexedText) -> Vec<FoundMatch> {
+    pdf.with(|native| {
+        matches_found(term, |slots| unsafe {
+            kladde_pdf_find_all(
+                native,
+                slots.term,
+                indexed.text.as_ptr(),
+                indexed.text.len(),
+                indexed.pages,
+                slots.places,
+                slots.boxes,
+                slots.capacity,
+            )
+        })
+    })
+    .unwrap_or_default()
+}

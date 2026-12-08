@@ -16,6 +16,68 @@ static const NSUInteger pageLimit = 200;
 static const NSUInteger searchPageLimit = 5000;
 static const NSStringCompareOptions findOptions = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
 
+typedef void (*PlainRelease)(uint8_t *, size_t, size_t);
+
+@interface KladdeOpenedPdf : NSObject
+@property(nonatomic, strong) NSData *data;
+@property(nonatomic, strong) PDFDocument *document;
+@end
+
+@implementation KladdeOpenedPdf
+@end
+
+PDFDocument *kladde_opened_document(void *opened) {
+    return opened ? ((__bridge KladdeOpenedPdf *)opened).document : nil;
+}
+
+NSData *kladde_opened_data(void *opened) {
+    return opened ? ((__bridge KladdeOpenedPdf *)opened).data : nil;
+}
+
+static NSData *ownedPlain(uint8_t *bytes, size_t length, size_t capacity, PlainRelease release) {
+    NSData *data = [[NSData alloc] initWithBytesNoCopy:bytes length:length deallocator:^(void *plain, NSUInteger size) {
+        release(plain, size, capacity);
+    }];
+    if (!data) release(bytes, length, capacity);
+    return data;
+}
+
+void *kladde_pdf_open(uint8_t *bytes, size_t length, size_t capacity, PlainRelease release) {
+    if (!bytes || !release) return NULL;
+    @autoreleasepool {
+        NSData *data = ownedPlain(bytes, length, capacity, release);
+        if (!data) return NULL;
+        @try {
+            PDFDocument *document = [[PDFDocument alloc] initWithData:data];
+            if (!document || document.isLocked || !document.pageCount) return NULL;
+            KladdeOpenedPdf *opened = [KladdeOpenedPdf new];
+            opened.data = data;
+            opened.document = document;
+            return (void *)CFBridgingRetain(opened);
+        } @catch (NSException *exception) {
+            return NULL;
+        }
+    }
+}
+
+void kladde_pdf_close(void *opened) {
+    if (!opened) return;
+    @autoreleasepool {
+        (void)CFBridgingRelease(opened);
+    }
+}
+
+static int atUtilityPriority(int (^work)(void)) {
+    __block int status = -1;
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        status = work();
+        dispatch_semaphore_signal(finished);
+    });
+    dispatch_semaphore_wait(finished, DISPATCH_TIME_FOREVER);
+    return status;
+}
+
 static NSArray<VNRecognizedTextObservation *> *recognizedLines(CGImageRef image) {
     if (!image) return nil;
     VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
@@ -207,20 +269,22 @@ static int extractImage(NSData *data, NSMutableString *output, size_t capacity) 
 }
 
 int kladde_recognize(const uint8_t *bytes, size_t length, bool pdf, uint8_t *buffer, size_t capacity, size_t *written) {
-    @autoreleasepool {
-        @try {
-            NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
-            NSMutableString *output = [NSMutableString new];
-            int status = pdf ? extractPDF(data, output, capacity) : extractImage(data, output, capacity);
-            if (status < 0) return status;
-            NSRange rest;
-            [output getBytes:buffer maxLength:capacity usedLength:written encoding:NSUTF8StringEncoding
-                     options:0 range:NSMakeRange(0, output.length) remainingRange:&rest];
-            return rest.length ? 1 : status;
-        } @catch (NSException *exception) {
-            return -1;
+    return atUtilityPriority(^int {
+        @autoreleasepool {
+            @try {
+                NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
+                NSMutableString *output = [NSMutableString new];
+                int status = pdf ? extractPDF(data, output, capacity) : extractImage(data, output, capacity);
+                if (status < 0) return status;
+                NSRange rest;
+                [output getBytes:buffer maxLength:capacity usedLength:written encoding:NSUTF8StringEncoding
+                         options:0 range:NSMakeRange(0, output.length) remainingRange:&rest];
+                return rest.length ? 1 : status;
+            } @catch (NSException *exception) {
+                return -1;
+            }
         }
-    }
+    });
 }
 
 static NSString *rankedLabels(CGImageRef image, float minimum, size_t limit) {
@@ -241,24 +305,44 @@ static NSString *rankedLabels(CGImageRef image, float minimum, size_t limit) {
 
 size_t kladde_image_labels(const uint8_t *bytes, size_t length, float minimum, size_t limit, uint8_t *buffer,
                            size_t capacity) {
-    @autoreleasepool {
-        @try {
-            NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
-            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
-            if (!source) return 0;
-            CGImageRef image = isPreviewImage(source) ? imageThumbnail(source, 0, labelEdge) : NULL;
-            CFRelease(source);
-            if (!image) return 0;
-            NSString *labels = rankedLabels(image, minimum, limit);
-            CGImageRelease(image);
-            NSUInteger written = 0;
-            [labels getBytes:buffer maxLength:capacity usedLength:&written encoding:NSUTF8StringEncoding
-                     options:0 range:NSMakeRange(0, labels.length) remainingRange:NULL];
-            return written;
-        } @catch (NSException *exception) {
-            return 0;
+    if (capacity > INT_MAX) return 0;
+    return (size_t)MAX(0, atUtilityPriority(^int {
+        @autoreleasepool {
+            @try {
+                NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
+                CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+                if (!source) return 0;
+                CGImageRef image = isPreviewImage(source) ? imageThumbnail(source, 0, labelEdge) : NULL;
+                CFRelease(source);
+                if (!image) return 0;
+                NSString *labels = rankedLabels(image, minimum, limit);
+                CGImageRelease(image);
+                NSUInteger written = 0;
+                [labels getBytes:buffer maxLength:capacity usedLength:&written encoding:NSUTF8StringEncoding
+                         options:0 range:NSMakeRange(0, labels.length) remainingRange:NULL];
+                return (int)written;
+            } @catch (NSException *exception) {
+                return 0;
+            }
         }
-    }
+    }));
+}
+
+static void sendJpeg(CGImageRef image, void *result, void (*copy)(void *, const uint8_t *, size_t)) {
+    NSMutableData *jpeg = [NSMutableData data];
+    CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)jpeg, CFSTR("public.jpeg"), 1, NULL);
+    if (!dest) return;
+    NSDictionary *quality = @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @0.92};
+    CGImageDestinationAddImage(dest, image, (__bridge CFDictionaryRef)quality);
+    BOOL ready = CGImageDestinationFinalize(dest);
+    CFRelease(dest);
+    if (ready) copy(result, jpeg.bytes, jpeg.length);
+}
+
+static CGImageRef pdfPageImage(PDFDocument *document, size_t index, size_t edge) {
+    if (!document || document.isLocked || index >= document.pageCount) return NULL;
+    PDFPage *page = [document pageAtIndex:index];
+    return page.pageRef ? renderPage(page, YES, edge) : NULL;
 }
 
 size_t kladde_file_preview(const uint8_t *bytes, size_t length, size_t index, bool pdf, size_t edge, void *result,
@@ -272,9 +356,7 @@ size_t kladde_file_preview(const uint8_t *bytes, size_t length, size_t index, bo
             if (pdf) {
                 PDFDocument *document = [[PDFDocument alloc] initWithData:data];
                 count = document.pageCount;
-                if (document.isLocked || index >= count) return 0;
-                PDFPage *page = [document pageAtIndex:index];
-                if (page.pageRef) image = renderPage(page, YES, edge);
+                image = pdfPageImage(document, index, edge);
             } else {
                 CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
                 if (!source) return 0;
@@ -283,21 +365,40 @@ size_t kladde_file_preview(const uint8_t *bytes, size_t length, size_t index, bo
                 CFRelease(source);
             }
             if (!image) return 0;
-            NSMutableData *jpeg = [NSMutableData data];
-            CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)jpeg, CFSTR("public.jpeg"), 1, NULL);
-            if (dest) {
-                NSDictionary *quality = @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @0.92};
-                CGImageDestinationAddImage(dest, image, (__bridge CFDictionaryRef)quality);
-                BOOL ready = CGImageDestinationFinalize(dest);
-                CFRelease(dest);
-                if (ready) copy(result, jpeg.bytes, jpeg.length);
-            }
+            sendJpeg(image, result, copy);
             CGImageRelease(image);
             return count;
         } @catch (NSException *exception) {
             return 0;
         }
     }
+}
+
+size_t kladde_pdf_preview(void *opened, size_t index, size_t edge, void *result,
+                          void (*copy)(void *, const uint8_t *, size_t)) {
+    if (!edge || edge > imageEdge) return 0;
+    @autoreleasepool {
+        @try {
+            PDFDocument *document = kladde_opened_document(opened);
+            CGImageRef image = pdfPageImage(document, index, edge);
+            if (!image) return 0;
+            sendJpeg(image, result, copy);
+            CGImageRelease(image);
+            return document.pageCount;
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+static void pdfBoxes(PDFDocument *document, size_t index, NSString *wanted, Found *into) {
+    if (!document || document.isLocked || index >= document.pageCount) return;
+    PDFPage *page = [document pageAtIndex:index];
+    textBoxes(page, wanted, into);
+    if (into->count || !page.pageRef) return;
+    CGImageRef image = renderPage(page, NO, imageEdge);
+    recognizedBoxes(image, wanted, into);
+    if (image) CGImageRelease(image);
 }
 
 size_t kladde_find_boxes(const uint8_t *bytes, size_t length, size_t index, bool pdf, const char *term, float *boxes,
@@ -308,22 +409,31 @@ size_t kladde_find_boxes(const uint8_t *bytes, size_t length, size_t index, bool
             if (!wanted.length || !capacity) return 0;
             NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
             Found into = {boxes, NULL, capacity, 0, 0, 0};
-            CGImageRef image = NULL;
             if (pdf) {
-                PDFDocument *document = [[PDFDocument alloc] initWithData:data];
-                if (!document || document.isLocked || index >= document.pageCount) return 0;
-                PDFPage *page = [document pageAtIndex:index];
-                textBoxes(page, wanted, &into);
-                if (into.count || !page.pageRef) return into.count;
-                image = renderPage(page, NO, imageEdge);
-            } else {
-                CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
-                if (!source) return 0;
-                if (isPreviewImage(source) && index < CGImageSourceGetCount(source)) image = imageThumbnail(source, index, imageEdge);
-                CFRelease(source);
+                pdfBoxes([[PDFDocument alloc] initWithData:data], index, wanted, &into);
+                return into.count;
             }
+            CGImageRef image = NULL;
+            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+            if (!source) return 0;
+            if (isPreviewImage(source) && index < CGImageSourceGetCount(source)) image = imageThumbnail(source, index, imageEdge);
+            CFRelease(source);
             recognizedBoxes(image, wanted, &into);
             if (image) CGImageRelease(image);
+            return into.count;
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+size_t kladde_pdf_find_boxes(void *opened, size_t index, const char *term, float *boxes, size_t capacity) {
+    @autoreleasepool {
+        @try {
+            NSString *wanted = [NSString stringWithUTF8String:term];
+            if (!wanted.length || !capacity) return 0;
+            Found into = {boxes, NULL, capacity, 0, 0, 0};
+            pdfBoxes(kladde_opened_document(opened), index, wanted, &into);
             return into.count;
         } @catch (NSException *exception) {
             return 0;
@@ -355,8 +465,7 @@ static void recognizedPage(PDFPage *page, NSString *term, Found *into) {
     if (image) CGImageRelease(image);
 }
 
-static void findInPDF(NSData *data, NSString *term, NSArray<NSString *> *indexed, Found *into) {
-    PDFDocument *document = [[PDFDocument alloc] initWithData:data];
+static void findInDocument(PDFDocument *document, NSString *term, NSArray<NSString *> *indexed, Found *into) {
     if (!document || document.isLocked) return;
     NSUInteger pages = MIN(document.pageCount, searchPageLimit);
     for (NSUInteger index = 0; index < pages && !isFull(into); index++) {
@@ -396,8 +505,24 @@ size_t kladde_find_all(const uint8_t *bytes, size_t length, bool pdf, const char
             NSArray<NSString *> *indexed = indexedPages(known, knownLength, knownPages);
             NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
             Found into = {boxes, places, capacity, 0, 0, 0};
-            if (pdf) findInPDF(data, wanted, indexed, &into);
+            if (pdf) findInDocument([[PDFDocument alloc] initWithData:data], wanted, indexed, &into);
             else findInImage(data, wanted, indexed, &into);
+            return into.count;
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+size_t kladde_pdf_find_all(void *opened, const char *term, const uint8_t *known, size_t knownLength, size_t knownPages,
+                           uint32_t *places, float *boxes, size_t capacity) {
+    @autoreleasepool {
+        @try {
+            NSString *wanted = [NSString stringWithUTF8String:term];
+            if (!wanted.length || !capacity) return 0;
+            NSArray<NSString *> *indexed = indexedPages(known, knownLength, knownPages);
+            Found into = {boxes, places, capacity, 0, 0, 0};
+            findInDocument(kladde_opened_document(opened), wanted, indexed, &into);
             return into.count;
         } @catch (NSException *exception) {
             return 0;

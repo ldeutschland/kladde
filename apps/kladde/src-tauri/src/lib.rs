@@ -92,6 +92,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(target_os = "ios")]
     attachments::downloads_folder::discard_shared(app.handle());
     sync::live_watch::start(app.handle().clone());
+    sync::drive_sync::start(app.handle().clone());
     notebook::snapshots::start(app.handle().clone());
 
     Ok(())
@@ -126,6 +127,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::attachment_text::list_attachments,
         attachments::attachment_text::read_attachment,
         attachments::previews::preview_attachment,
+        attachments::previews::page_picture,
         attachments::previews::find_in_attachment,
         attachments::previews::find_all_in_attachment,
         attachments::previews::attachment_thumbnail,

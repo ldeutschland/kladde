@@ -1,5 +1,5 @@
 use super::{
-    SyncState,
+    SyncState, drive_sync,
     error_messages::sync_error,
     session::renew_session,
     stored_account::{confirmed_access, excluded_spaces, for_space, syncs_here},
@@ -12,6 +12,7 @@ use kladde_sync::engine::{self, Report};
 use std::collections::BTreeSet;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 const MAX_HINTS: usize = 4096;
 const SYNC_PREFIX: &str = "sync:";
@@ -63,8 +64,11 @@ pub async fn sync_now(
 ) -> Result<Report, String> {
     let hints = hints.unwrap_or_default();
     let full = full.unwrap_or(true) || hints.len() > MAX_HINTS;
+    let report = run_sync(&app, space, full, &hints).await;
 
-    run_sync(&app, space, full, &hints).await
+    drive_sync::notice_drive();
+
+    report
 }
 
 #[tauri::command]
@@ -78,16 +82,17 @@ pub async fn sync_others(app: AppHandle, open: Option<Uuid>) -> Result<Vec<Uuid>
 
     drop(access);
 
-    for (space, _) in spaces
-        .iter()
-        .filter(|(space, _)| Some(*space) != open && !excluded.contains(space))
-    {
+    for (space, _) in spaces.iter().filter(|(space, _)| {
+        Some(*space) != open && !excluded.contains(space) && !drive_sync::follows(*space)
+    }) {
         if stops_round(&run_sync(&app, *space, true, &[]).await) {
             break;
         }
     }
 
     let after = local_spaces(&vault, &app)?;
+
+    drive_sync::notice_drive();
 
     Ok(after.difference(&before).copied().collect())
 }
@@ -112,9 +117,13 @@ pub async fn sync_on_leave(app: &AppHandle) {
     if let Some(space) = crate::sync::live_watch::target(app) {
         let _ = run_sync(app, space, false, &[]).await;
     }
+
+    if let Some(space) = drive_sync::followed() {
+        let _ = run_sync(app, space, false, &[]).await;
+    }
 }
 
-async fn run_sync(
+pub(super) async fn run_sync(
     app: &AppHandle,
     space: Uuid,
     full: bool,
@@ -127,7 +136,11 @@ async fn run_sync(
 
     if report.stopped.is_none() {
         crate::attachments::uploads::start_upload(app, space);
-        crate::drive::offline::after_sync(app, space);
+
+        if full || !report.changed.is_empty() || !report.removed.is_empty() {
+            crate::drive::offline::after_sync(app, space);
+        }
+
         crate::drive::versions::after_sync();
     }
 
@@ -218,14 +231,14 @@ async fn sync_all_docs(
     client: &reqwest::Client,
     space: Uuid,
 ) -> Result<Report, String> {
-    for_space(vault, app, space)?;
+    let used = Zeroizing::new(for_space(vault, app, space)?.token.clone());
 
     match sync_latest_once(app, vault, client, space).await {
         Err(kladde_sync::Error::Auth) => {}
         outcome => return outcome.map_err(|e| sync_error(&e)),
     }
 
-    renew_session(vault, app, client)
+    renew_session(vault, app, client, &used)
         .await
         .map_err(|e| sync_error(&e))?;
 
@@ -263,7 +276,7 @@ fn unsynced() -> Report {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_rescued(
     app: AppHandle,
     vault: State<'_, Vault>,

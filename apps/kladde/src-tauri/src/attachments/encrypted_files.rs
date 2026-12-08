@@ -61,8 +61,9 @@ pub fn store_locally(
     item: &Local,
 ) -> Result<(), String> {
     let dir = part_files::folder(app)?;
+    let staged = part_files::stage(&dir, &item.file)?;
 
-    vault.with(app, |store| keep_on_disk(store, &dir, space, item))
+    vault.with(app, |store| keep_staged(store, &dir, space, item, staged))
 }
 
 pub(super) fn claim_part(store: &Store, space: Uuid, item: &Local) -> Result<(), String> {
@@ -76,6 +77,7 @@ pub(super) fn claim_part(store: &Store, space: Uuid, item: &Local) -> Result<(),
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn keep_on_disk(
     store: &mut Store,
     dir: &Path,
@@ -83,7 +85,20 @@ pub(super) fn keep_on_disk(
     item: &Local,
 ) -> Result<(), String> {
     claim_part(store, space, item)?;
-    part_files::write(dir, item.id, &item.file)?;
+    let staged = part_files::stage(dir, &item.file)?;
+
+    keep_staged(store, dir, space, item, staged)
+}
+
+fn keep_staged(
+    store: &mut Store,
+    dir: &Path,
+    space: Uuid,
+    item: &Local,
+    staged: part_files::Staged,
+) -> Result<(), String> {
+    claim_part(store, space, item)?;
+    staged.place(dir, item.id)?;
 
     store
         .keep_part(space, item.doc, item.id, &item.key)
@@ -144,6 +159,20 @@ pub fn read_local(
     id: Uuid,
 ) -> Result<Option<Local>, String> {
     let dir = part_files::folder(app)?;
+    let Some(part) = vault.access(app, |store| store.part_key(space, id))? else {
+        return vault.with(app, |store| legacy_asset(store, space, id));
+    };
+
+    if let Some(file) = part_files::read(&dir, id)? {
+        return Ok(Some(Local {
+            version: 1,
+            id,
+            doc: part.doc,
+            key: *part.key,
+            file,
+            uploaded: false,
+        }));
+    }
 
     vault.with(app, |store| local_in(store, &dir, space, id))
 }
@@ -201,7 +230,7 @@ pub fn unwrap_file_key(
         .ok_or_else(|| "Invalid file key".into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_file(
     app: AppHandle,
     vault: State<Vault>,

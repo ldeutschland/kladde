@@ -5,7 +5,7 @@ use std::time::Duration;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_attachments(
     app: AppHandle,
     vault: State<Vault>,

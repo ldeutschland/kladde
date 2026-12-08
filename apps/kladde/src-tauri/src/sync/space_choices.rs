@@ -181,7 +181,7 @@ pub async fn sync_choices(
     Ok(known.choices(&roots))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn exclude_space(
     app: AppHandle,
     vault: State<Vault>,
@@ -203,6 +203,7 @@ pub fn exclude_space(
         }
     })?;
     live_watch::wake(&app);
+    super::drive_sync::wake();
 
     Ok(())
 }
@@ -248,6 +249,7 @@ pub async fn remove_space(
         .map_err(|e| sync_error(&e))?;
     forget_space(&vault, &app, access.account, space)?;
     live_watch::wake(&app);
+    super::drive_sync::wake();
 
     Ok(())
 }
@@ -322,6 +324,7 @@ pub async fn delete_space(
     check_deletable(&vault, &app, space)?;
     crate::attachments::uploads::change_access(&app, || delete_here(&vault, &app, space))?;
     live_watch::wake(&app);
+    super::drive_sync::wake();
 
     Ok(())
 }

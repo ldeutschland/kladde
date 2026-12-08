@@ -65,6 +65,7 @@ extern "C" fn network_changed(flags: u32) {
     if online && flags & FIRST == 0 {
         crate::attachments::uploads::resume(app);
         crate::sync::live_watch::wake(app);
+        crate::sync::drive_sync::wake();
     }
 }
 
@@ -87,6 +88,7 @@ pub fn may_derive() -> bool {
 #[cfg(target_os = "ios")]
 extern "C" fn leaving() {
     AWAY.store(true, Ordering::Release);
+    crate::attachments::pdf_documents::forget_all();
     crate::local_ai::release();
     crate::local_ai::semantic::leave();
     let hold = Hold::adopted();
@@ -112,6 +114,7 @@ extern "C" fn returning() {
         crate::attachments::uploads::resume(app);
         crate::attachments::downloads::wake();
         crate::sync::live_watch::wake(app);
+        crate::sync::drive_sync::wake();
     }
 }
 
