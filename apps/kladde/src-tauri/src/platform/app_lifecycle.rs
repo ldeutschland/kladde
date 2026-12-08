@@ -31,6 +31,8 @@ unsafe extern "C" {
     fn kladde_background_release(id: u64);
 
     fn kladde_watch_lifecycle(leaving: Signal, returning: Signal) -> bool;
+
+    fn kladde_watch_memory(warned: Signal) -> bool;
 }
 
 #[cfg(target_os = "ios")]
@@ -49,6 +51,11 @@ pub fn start(app: AppHandle) {
     #[cfg(target_os = "ios")]
     if !unsafe { kladde_watch_lifecycle(leaving, returning) } {
         eprintln!("Lifecycle monitor unavailable");
+    }
+
+    #[cfg(target_os = "ios")]
+    if !unsafe { kladde_watch_memory(memory_warning) } {
+        eprintln!("Memory monitor unavailable");
     }
 }
 
@@ -106,6 +113,13 @@ extern "C" fn leaving() {
         crate::sync::document_sync::sync_on_leave(&app).await;
         trim_database_log(&app);
     });
+}
+
+#[cfg(target_os = "ios")]
+extern "C" fn memory_warning() {
+    crate::attachments::pdf_documents::forget_all();
+    crate::attachments::media_stream::forget_recent();
+    crate::local_ai::release();
 }
 
 #[cfg(target_os = "ios")]

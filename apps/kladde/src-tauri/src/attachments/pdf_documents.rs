@@ -24,6 +24,12 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const KEPT_DOCUMENTS: usize = 2;
+
+#[cfg(target_os = "ios")]
+const KEPT_BYTES: usize = 96 * 1024 * 1024;
+
+#[cfg(not(target_os = "ios"))]
+const KEPT_BYTES: usize = 512 * 1024 * 1024;
 const IDLE: Duration = Duration::from_secs(90);
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
 
@@ -84,6 +90,7 @@ pub struct OpenPdf {
     native: NonNull<c_void>,
     using: Mutex<()>,
     parts: OnceLock<Vec<Uuid>>,
+    size: usize,
 }
 
 unsafe impl Send for OpenPdf {}
@@ -223,6 +230,7 @@ pub fn keep_opened(space: Uuid, doc: Uuid, parts: &[Uuid], pdf: Arc<OpenPdf>) {
 
 pub fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
     let mut plain = ManuallyDrop::new(take(&mut *bytes));
+    let size = plain.len();
     let native = unsafe {
         kladde_pdf_open(
             plain.as_mut_ptr(),
@@ -237,6 +245,7 @@ pub fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
             native,
             using: Mutex::new(()),
             parts: OnceLock::new(),
+            size,
         })
     })
 }
@@ -290,13 +299,28 @@ fn keep(key: Key, pdf: Arc<OpenPdf>) {
             used: Instant::now(),
         });
         kept.sort_by_key(|entry| std::cmp::Reverse(entry.used));
-        let kept_now = KEPT_DOCUMENTS.min(kept.len());
+        let kept_now = fitting(kept.iter().map(|entry| entry.pdf.size));
 
         kept.split_off(kept_now)
     };
 
     drop(evicted);
     sweep_later();
+}
+
+fn fitting(sizes: impl ExactSizeIterator<Item = usize>) -> usize {
+    let count = sizes.len();
+    let mut total = 0_usize;
+    let fits = sizes
+        .take(KEPT_DOCUMENTS)
+        .take_while(|size| {
+            total = total.saturating_add(*size);
+
+            total <= KEPT_BYTES
+        })
+        .count();
+
+    fits.max(1).min(count)
 }
 
 fn sweep_later() {

@@ -192,6 +192,15 @@ fn recent_part(key: PartKey) -> Option<PlainPart> {
     Some(bytes)
 }
 
+#[cfg(target_os = "ios")]
+pub fn forget_recent() {
+    let recent = RECENT_PARTS
+        .lock()
+        .map(|mut parts| std::mem::take(&mut *parts));
+
+    drop(recent);
+}
+
 fn remember_part(key: PartKey, bytes: &PlainPart) {
     let Ok(mut recent) = RECENT_PARTS.lock() else {
         return;

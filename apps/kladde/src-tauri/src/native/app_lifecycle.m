@@ -142,4 +142,14 @@ bool kladde_watch_lifecycle(kladde_signal leaving, kladde_signal returning) {
                     }];
     return true;
 }
+
+bool kladde_watch_memory(kladde_signal warned) {
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+                                                    object:nil
+                                                     queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(__unused NSNotification *note) {
+                                                    warned();
+                                                }];
+    return true;
+}
 #endif
