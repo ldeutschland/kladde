@@ -290,17 +290,20 @@ fn ensure_room(dir: &Path) -> Result<(), String> {
 fn copy_live(app: &AppHandle, to: &Path) -> Result<(), String> {
     let live = vault::database_path(&vault::folder(app)?);
     let vault = app.state::<Vault>();
-    let guard = vault.lock(app)?;
-
-    if !guard.as_ref().is_some_and(Store::is_idle) {
-        return Err(BUSY.into());
-    }
+    let held = vault.settled(app)?.ok_or(BUSY)?;
 
     fs::copy(&live, to).map_err(|_| COPY_FAILED)?;
-    drop(guard);
+    drop(held);
+    standalone(app, to)?;
     sync_path(to);
 
     Ok(())
+}
+
+fn standalone(app: &AppHandle, copy: &Path) -> Result<(), String> {
+    let key = vault::stored_key(app)?;
+
+    kladde_store::use_rollback_journal(copy, &key).map_err(|_| COPY_FAILED.into())
 }
 
 fn verified(app: &AppHandle, path: &Path, damaged: &str) -> Result<(), String> {
@@ -323,7 +326,7 @@ fn capture(app: &AppHandle, kind: Kind) -> Result<(), String> {
     let written = copy_live(app, &partial).and_then(|()| verified(app, &partial, DAMAGED));
 
     if let Err(problem) = written {
-        let _ = fs::remove_file(&partial);
+        remove_with_journals(&partial);
 
         return Err(problem);
     }
@@ -419,6 +422,7 @@ fn swap(app: &AppHandle, dir: &Path, staged: &Path) -> Result<(), String> {
         let before = dir.join(Name::now(Kind::BeforeRestore).file());
 
         fs::copy(&live, &before).map_err(|_| COPY_FAILED)?;
+        standalone(app, &before)?;
         sync_path(&before);
     }
 

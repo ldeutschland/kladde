@@ -104,7 +104,15 @@ extern "C" fn leaving() {
         let _hold = hold;
 
         crate::sync::document_sync::sync_on_leave(&app).await;
+        trim_database_log(&app);
     });
+}
+
+#[cfg(target_os = "ios")]
+fn trim_database_log(app: &AppHandle) {
+    use tauri::Manager;
+
+    app.state::<crate::notebook::vault::Vault>().trim_log(app);
 }
 
 #[cfg(target_os = "ios")]

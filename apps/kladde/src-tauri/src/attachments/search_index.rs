@@ -280,7 +280,7 @@ pub fn search_content(
     query: String,
     parent: Option<Uuid>,
 ) -> Result<SearchResults, String> {
-    vault.access(&app, |store| {
+    vault.read(&app, |store| {
         Ok(SearchResults {
             hits: store.search_content(space, &query, parent)?,
             pending: store.pending_attachments(space)?,

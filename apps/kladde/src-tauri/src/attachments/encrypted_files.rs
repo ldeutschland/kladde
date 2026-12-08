@@ -188,7 +188,7 @@ pub(crate) fn stored_in(store: &Store, dir: &Path, space: Uuid, id: Uuid) -> Res
 pub fn is_stored(app: &AppHandle, vault: &Vault, space: Uuid, id: Uuid) -> Result<bool, String> {
     let dir = part_files::folder(app)?;
 
-    vault.with(app, |store| stored_in(store, &dir, space, id))
+    vault.read_with(app, |store| stored_in(store, &dir, space, id))
 }
 
 fn doc_key(access: &Access, doc: Uuid, epoch: u32) -> Result<c::Key, String> {

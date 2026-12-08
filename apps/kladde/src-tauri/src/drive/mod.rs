@@ -184,7 +184,7 @@ pub async fn drive_add_part(app: AppHandle, request: Request<'_>) -> Result<Uuid
 }
 
 fn checked_file(app: &AppHandle, vault: &Vault, space: Uuid, doc: Uuid) -> Result<(), String> {
-    if vault.access(app, |store| is_drive_file(store, space, doc))? {
+    if vault.read(app, |store| is_drive_file(store, space, doc))? {
         return Ok(());
     }
 
@@ -206,7 +206,7 @@ pub async fn drive_thumbnail(
     use base64::{Engine, engine::general_purpose::STANDARD};
 
     checked_file(&app, &vault, space, doc)?;
-    let derived = vault.access(&app, |store| store.derived_of(space, doc, file))?;
+    let derived = vault.read(&app, |store| store.derived_of(space, doc, file))?;
 
     if let Some(card) = derived.card {
         let thumb = derive::derived_thumbnail(&app, &vault, space, doc, card).await;

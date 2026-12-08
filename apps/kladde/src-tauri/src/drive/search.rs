@@ -48,7 +48,7 @@ pub fn drive_search(
 ) -> Result<DriveResults, String> {
     let filter = DriveFilter::from(filter);
 
-    vault.access(&app, |store| {
+    vault.read(&app, |store| {
         if store.root_kind(space)?.as_deref() != Some(DRIVE) {
             return Err(kladde_store::Error::Invalid);
         }

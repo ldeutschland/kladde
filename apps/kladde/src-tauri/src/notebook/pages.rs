@@ -8,12 +8,12 @@ const TOO_MANY_NOTES: &str = "Too many notes to check";
 
 #[tauri::command(async)]
 pub fn spaces(app: AppHandle, vault: State<Vault>) -> Result<Vec<(Uuid, String)>, String> {
-    vault.access(&app, |store| store.spaces())
+    vault.read(&app, |store| store.spaces())
 }
 
 #[tauri::command(async)]
 pub fn load(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Option<Note>, String> {
-    vault.access(&app, |store| store.get(id))
+    vault.read(&app, |store| store.get(id))
 }
 
 #[tauri::command(async)]
@@ -34,7 +34,7 @@ pub fn load_manifest(
 
 fn root_note(app: &AppHandle, vault: &Vault, id: Uuid, kind: &str) -> Result<Note, String> {
     let note = vault
-        .access(app, |store| store.get(id))?
+        .read(app, |store| store.get(id))?
         .ok_or("Unknown notebook")?;
 
     if !kladde_store::is_root(kind) || note.kind != kind || note.space != id {
@@ -48,7 +48,7 @@ const OPENED_SPACE: &str = "opened";
 
 #[tauri::command(async)]
 pub fn opened_space(app: AppHandle, vault: State<Vault>) -> Result<Option<Uuid>, String> {
-    let stored = vault.access(&app, |store| store.state(OPENED_SPACE))?;
+    let stored = vault.read(&app, |store| store.state(OPENED_SPACE))?;
 
     Ok(stored.and_then(|bytes| Uuid::from_slice(&bytes).ok()))
 }
@@ -78,7 +78,7 @@ pub fn load_state(
     kind: String,
     after: i64,
 ) -> Result<tauri::ipc::Response, String> {
-    let found = vault.access(&app, |store| {
+    let found = vault.read(&app, |store| {
         let Some((owner, stored, rev)) = store.revision(id)? else {
             return Ok(None);
         };
@@ -119,17 +119,21 @@ pub fn search(
     space: Uuid,
     query: String,
 ) -> Result<Vec<Uuid>, String> {
-    vault.access(&app, |store| store.search(space, &query))
+    vault.read(&app, |store| store.search(space, &query))
 }
 
 #[tauri::command(async)]
 pub fn backlinks(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Vec<Uuid>, String> {
-    vault.access(&app, |store| store.backlinks(id))
+    vault.read(&app, |store| store.backlinks(id))
 }
 
 #[tauri::command(async)]
 pub fn forget(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
-    vault.access(&app, |store| store.forget(id))
+    vault.access(&app, |store| {
+        store.forget(id)?;
+
+        store.checkpoint().map(drop)
+    })
 }
 
 #[tauri::command(async)]
@@ -142,5 +146,5 @@ pub fn erased_notes(
         return Err(TOO_MANY_NOTES.into());
     }
 
-    vault.access(&app, |store| store.erased(&ids))
+    vault.read(&app, |store| store.erased(&ids))
 }

@@ -17,11 +17,19 @@ const KEY_NAME: &str = "local-db-v1";
 const UNAVAILABLE: &str = "Storage unavailable";
 const MISSING_KEY: &str = "Missing database key";
 const AWAITING_RELOAD: &str = "The notebook was restored and is reopening";
+const UNSETTLED: &str = "The notebook is still writing, try again in a moment";
 
 #[derive(Default)]
 pub struct Vault {
     store: Mutex<Option<Store>>,
+    reader: Mutex<Option<Store>>,
+    readable: AtomicBool,
     awaiting_reload: AtomicBool,
+}
+
+pub struct Held<'a> {
+    _store: MutexGuard<'a, Option<Store>>,
+    _reader: MutexGuard<'a, Option<Store>>,
 }
 
 pub fn folder(app: &AppHandle) -> Result<PathBuf, String> {
@@ -92,9 +100,54 @@ impl Vault {
             let path = database_path(&folder(app)?);
 
             *guard = Some(database(&path, &service(app))?);
+            self.readable.store(true, Ordering::SeqCst);
         }
 
         Ok(guard)
+    }
+
+    pub fn read<T>(
+        &self,
+        app: &AppHandle,
+        work: impl FnOnce(&Store) -> Result<T, kladde_store::Error>,
+    ) -> Result<T, String> {
+        self.read_with(app, |store| work(store).map_err(|e| e.to_string()))
+    }
+
+    pub fn read_with<T>(
+        &self,
+        app: &AppHandle,
+        work: impl FnOnce(&Store) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut reader = self.reader.lock().map_err(|_| UNAVAILABLE)?;
+
+        if self.awaiting_reload.load(Ordering::SeqCst) {
+            return Err(AWAITING_RELOAD.into());
+        }
+
+        if reader.is_none() && self.readable.load(Ordering::SeqCst) {
+            *reader = self.opened_reader(app);
+        }
+
+        let Some(store) = reader.as_ref() else {
+            drop(reader);
+
+            return self.with(app, |store| work(store));
+        };
+
+        work(store)
+    }
+
+    fn opened_reader(&self, app: &AppHandle) -> Option<Store> {
+        let path = database_path(&folder(app).ok()?);
+        let opened = stored_key(app)
+            .and_then(|key| Store::open_reader(&path, &key).map_err(|e| e.to_string()));
+
+        if opened.is_err() {
+            self.readable.store(false, Ordering::SeqCst);
+        }
+
+        opened.ok()
     }
 
     pub fn access<T>(
@@ -117,12 +170,45 @@ impl Vault {
         work(guard.as_mut().ok_or(UNAVAILABLE)?)
     }
 
-    pub fn closed(&self) -> Result<MutexGuard<'_, Option<Store>>, String> {
-        let mut guard = self.store.lock().map_err(|_| UNAVAILABLE)?;
+    #[cfg(target_os = "ios")]
+    pub fn trim_log(&self, app: &AppHandle) {
+        let _ = self.access(app, |store| store.checkpoint());
+    }
 
-        guard.take();
+    pub fn settled(&self, app: &AppHandle) -> Result<Option<Held<'_>>, String> {
+        let store = self.lock(app)?;
+        let reader = self.reader.lock().map_err(|_| UNAVAILABLE)?;
+        let open = store.as_ref().ok_or(UNAVAILABLE)?;
 
-        Ok(guard)
+        if !open.is_idle() || !open.checkpoint().map_err(|e| e.to_string())? {
+            return Ok(None);
+        }
+
+        Ok(Some(Held {
+            _store: store,
+            _reader: reader,
+        }))
+    }
+
+    pub fn closed(&self) -> Result<Held<'_>, String> {
+        let mut store = self.store.lock().map_err(|_| UNAVAILABLE)?;
+        let mut reader = self.reader.lock().map_err(|_| UNAVAILABLE)?;
+        let checkpointed = store
+            .as_ref()
+            .is_none_or(|open| open.checkpoint().unwrap_or(false));
+
+        if !checkpointed {
+            return Err(UNSETTLED.into());
+        }
+
+        reader.take();
+        store.take();
+        self.readable.store(false, Ordering::SeqCst);
+
+        Ok(Held {
+            _store: store,
+            _reader: reader,
+        })
     }
 
     pub fn await_reload(&self) {

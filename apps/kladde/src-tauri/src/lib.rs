@@ -13,6 +13,7 @@ mod notebook;
 mod platform;
 mod sync;
 use notebook::vault::Vault;
+use tauri::{AppHandle, Manager, RunEvent};
 
 pub fn start() {
     #[cfg(feature = "browser-extension")]
@@ -265,8 +266,15 @@ pub fn run() {
         )
         .setup(start_background_work)
         .invoke_handler(commands())
-        .run(tauri::generate_context!())
-        .expect("Kladde could not start");
+        .build(tauri::generate_context!())
+        .expect("Kladde could not start")
+        .run(close_on_exit);
+}
+
+fn close_on_exit(app: &AppHandle, event: RunEvent) {
+    if matches!(event, RunEvent::Exit) {
+        let _ = app.state::<Vault>().closed();
+    }
 }
 
 #[cfg(test)]

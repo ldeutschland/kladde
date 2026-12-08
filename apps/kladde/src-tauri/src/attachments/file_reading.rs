@@ -125,7 +125,7 @@ pub fn parts_of(
         return Ok(vec![id]);
     }
 
-    let listed = vault.access(app, |store| store.file_parts(space, doc, id));
+    let listed = vault.read(app, |store| store.file_parts(space, doc, id));
     let parts = listed.map_err(|_| FileReadError::Invalid)?;
 
     Ok(parts.unwrap_or_else(|| vec![id]))

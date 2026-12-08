@@ -55,6 +55,7 @@ pub use drive_versions::{
 pub use history::Version;
 pub use local_parts::{CachedPart, PART_KEY_BYTES, PartKey};
 pub use merge::{Incoming, wire_form};
+pub use opening::use_rollback_journal;
 pub use part_hashes::{Hash, Listing};
 pub use parts::MAX_FILE_PARTS;
 pub use passages::{EmbeddedPassage, PassageProgress, PassageSource, PassageVector};
