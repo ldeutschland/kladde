@@ -109,14 +109,16 @@ fn client_headers() -> Result<reqwest::header::HeaderMap, Error> {
     Ok(headers)
 }
 
+#[cfg(feature = "native-acceptance")]
+fn acceptance_root() -> Result<reqwest::Certificate, Error> {
+    reqwest::Certificate::from_der(include_bytes!(env!("KLADDE_QA_CA"))).map_err(|_| Error::Network)
+}
+
 pub fn http() -> Result<reqwest::Client, Error> {
     let builder = reqwest::Client::builder().default_headers(client_headers()?);
 
     #[cfg(feature = "native-acceptance")]
-    let builder = builder.tls_built_in_root_certs(false).add_root_certificate(
-        reqwest::Certificate::from_der(include_bytes!(env!("KLADDE_QA_CA")))
-            .map_err(|_| Error::Network)?,
-    );
+    let builder = builder.tls_certs_only([acceptance_root()?]);
     builder
         .https_only(!cfg!(feature = "loopback-test"))
         .redirect(reqwest::redirect::Policy::none())

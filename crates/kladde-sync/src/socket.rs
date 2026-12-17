@@ -18,6 +18,8 @@ pub(crate) type Stream =
 
 type ClientRequest = tokio_tungstenite::tungstenite::handshake::client::Request;
 
+type TlsBuilder = rustls::ConfigBuilder<rustls::ClientConfig, rustls::WantsVerifier>;
+
 type Handshake = Result<
     (
         Stream,
@@ -56,23 +58,8 @@ fn socket_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig 
         .max_frame_size(Some(p::MAX_WIRE))
 }
 
-#[cfg(not(feature = "native-acceptance"))]
-async fn open_websocket(request: ClientRequest, _: &url::Url) -> Result<Handshake, Error> {
-    tokio::time::timeout(
-        CONNECT_TIMEOUT,
-        tokio_tungstenite::connect_async_with_config(request, Some(socket_config()), false),
-    )
-    .await
-    .map_err(|_| Error::Network)
-}
-
-#[cfg(feature = "native-acceptance")]
 async fn open_websocket(request: ClientRequest, url: &url::Url) -> Result<Handshake, Error> {
-    if url.host_str() != Some("127.0.0.1") {
-        return Err(Error::Url);
-    }
-
-    let tls = acceptance_tls()?;
+    let tls = relay_tls(url)?;
 
     tokio::time::timeout(
         CONNECT_TIMEOUT,
@@ -87,8 +74,30 @@ async fn open_websocket(request: ClientRequest, url: &url::Url) -> Result<Handsh
     .map_err(|_| Error::Network)
 }
 
+fn tls_builder() -> Result<TlsBuilder, Error> {
+    rustls::ClientConfig::builder_with_provider(
+        rustls::crypto::aws_lc_rs::default_provider().into(),
+    )
+    .with_safe_default_protocol_versions()
+    .map_err(|_| Error::Network)
+}
+
+#[cfg(not(feature = "native-acceptance"))]
+fn relay_tls(_: &url::Url) -> Result<rustls::ClientConfig, Error> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+
+    Ok(tls_builder()?
+        .with_platform_verifier()
+        .map_err(|_| Error::Network)?
+        .with_no_client_auth())
+}
+
 #[cfg(feature = "native-acceptance")]
-fn acceptance_tls() -> Result<rustls::ClientConfig, Error> {
+fn relay_tls(url: &url::Url) -> Result<rustls::ClientConfig, Error> {
+    if url.host_str() != Some("127.0.0.1") {
+        return Err(Error::Url);
+    }
+
     let mut roots = rustls::RootCertStore::empty();
 
     roots
@@ -97,15 +106,9 @@ fn acceptance_tls() -> Result<rustls::ClientConfig, Error> {
         ))
         .map_err(|_| Error::Network)?;
 
-    Ok(
-        rustls::ClientConfig::builder_with_provider(
-            rustls::crypto::ring::default_provider().into(),
-        )
-        .with_safe_default_protocol_versions()
-        .map_err(|_| Error::Network)?
+    Ok(tls_builder()?
         .with_root_certificates(roots)
-        .with_no_client_auth(),
-    )
+        .with_no_client_auth())
 }
 
 fn handshake_error(error: tokio_tungstenite::tungstenite::Error) -> Error {

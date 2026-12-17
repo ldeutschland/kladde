@@ -2,7 +2,7 @@
   "name": "kladde-workspace",
   "private": true,
   "license": "AGPL-3.0-only",
-  "packageManager": "pnpm@11.25.0",
+  "packageManager": "pnpm@11.29.1",
   "scripts": {
     "dev": "pnpm --filter kladde dev",
     "build": "pnpm --filter kladde build",
@@ -13,11 +13,11 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.65.1",
-    "@types/node": "26.6.11",
-    "eslint": "10.16.0",
-    "prettier": "3.10.1",
-    "typescript-eslint": "8.74.0",
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
   }
 }

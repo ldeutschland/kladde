@@ -1,2 +1,5 @@
 [build]
 jobs = 4
+
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init"

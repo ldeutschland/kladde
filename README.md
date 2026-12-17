@@ -386,7 +386,7 @@ It listens on `127.0.0.1:7341` by default and needs PostgreSQL. The proxy must t
 
 ## Building the app
 
-**Requirements:** macOS with Xcode, Node 24+, pnpm 11.25.0 and Rust via rustup.
+**Requirements:** macOS with Xcode, Node 24+, pnpm 11.29.1 and Rust via rustup.
 
 ```sh
 pnpm install --frozen-lockfile

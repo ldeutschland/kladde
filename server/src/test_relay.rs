@@ -8,7 +8,7 @@ use kladde_crypto::opaque::{ServerSetup, Suite};
 use kladde_protocol::account::PROOF_HEADER;
 use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
-use sqlx_core::{query::query, raw_sql::raw_sql, row::Row};
+use sqlx_core::{query::query, raw_sql::raw_sql, row::Row, sql_str::AssertSqlSafe};
 use sqlx_postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use std::{
     net::SocketAddr,
@@ -97,7 +97,10 @@ async fn administer(admin: &PgConnectOptions, statement: &str) {
         .await
         .unwrap();
 
-    raw_sql(statement).execute(&pool).await.unwrap();
+    raw_sql(AssertSqlSafe(statement))
+        .execute(&pool)
+        .await
+        .unwrap();
     pool.close().await;
 }
 

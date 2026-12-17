@@ -12,11 +12,11 @@ jobs:
   apple:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: {node-version: 24}
-      - run: npm install -g pnpm@11.25.0 && pnpm install --frozen-lockfile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: {node-version: 26}
+      - run: npm install -g pnpm@11.29.1 && pnpm install --frozen-lockfile
       - run: rustup update stable && rustup component add clippy rustfmt && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - run: pnpm build && pnpm lint && pnpm test
       - run: cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace
@@ -46,7 +46,7 @@ jobs:
   postgres:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
       - run: sudo apt-get update && sudo apt-get install -y ripgrep && rustup update stable
       - run: sh scripts/test-postgres-container.sh
@@ -58,19 +58,19 @@ jobs:
       matrix:
         target: [backup_stream, clip_address, clip_html, clip_message, download_names, drive_text, drive_versions, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_headers, relay_json, share_chunks, snapshot, sync_cursor, sync_keys]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
       - run: rustup toolchain install nightly && cargo install --locked cargo-fuzz@0.13.2
       - run: FUZZ_SECONDS=120 sh scripts/fuzz.sh ${{ matrix.target }}
   supply-chain:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: {node-version: 24}
-      - run: npm install -g pnpm@11.25.0 && pnpm install --frozen-lockfile && pnpm audit --audit-level moderate
-      - run: cargo install --locked cargo-deny@0.20.2 cargo-audit@0.23.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: {node-version: 26}
+      - run: npm install -g pnpm@11.29.1 && pnpm install --frozen-lockfile && pnpm audit --audit-level moderate
+      - run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
       - run: cargo deny check
       - if: "${{ !cancelled() }}"
         run: cargo audit

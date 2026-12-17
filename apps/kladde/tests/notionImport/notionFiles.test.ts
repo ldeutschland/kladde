@@ -149,7 +149,7 @@ describe("unpacking an export", () => {
     await expect(exportFiles([beyond])).rejects.toThrow("Import limit");
   });
 
-  it("counts the stored bytes of an entry that declares no unpacked size", async () => {
+  it("refuses an entry whose stored size runs past the archive", async () => {
     const bytes = declaringSize(
       zipSync({ "a.md": strToU8("klein") }, { level: 0 }),
       0,
@@ -159,7 +159,7 @@ describe("unpacking an export", () => {
       "stored.zip",
     );
 
-    await expect(exportFiles([zip])).rejects.toThrow("Import limit");
+    await expect(exportFiles([zip])).rejects.toThrow("invalid zip data");
   });
 
   it("keeps archives nested deeper than two levels as plain files", async () => {
