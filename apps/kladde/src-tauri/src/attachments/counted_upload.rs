@@ -1,5 +1,6 @@
 use super::{
     relay_blobs::transfer_time,
+    transfer_gate,
     transfers::{self, Direction, Watched},
 };
 
@@ -30,6 +31,7 @@ pub(super) async fn send_counted(
     part: Uuid,
     body: &Arc<[u8]>,
 ) -> Result<StatusCode, String> {
+    transfer_gate::pass().await;
     let response = client
         .put(url)
         .bearer_auth(token)
@@ -39,6 +41,8 @@ pub(super) async fn send_counted(
         .send()
         .await
         .map_err(|_| UPLOAD_FAILED)?;
+
+    transfer_gate::note(response.status());
 
     Ok(response.status())
 }

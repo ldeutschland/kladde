@@ -11,7 +11,7 @@ use crate::{
     compat::unproven,
     request_owner, require_member,
     space_documents::MAX_LISTED,
-    space_owner,
+    space_owner, transfer_owner,
 };
 
 use axum::{
@@ -53,7 +53,7 @@ pub async fn put_blob(
         return Err(bad());
     }
 
-    let (account, _) = request_owner(&relay, request.headers()).await?;
+    let (account, _) = transfer_owner(&relay, request.headers()).await?;
     let owner = owner_for_member(&relay, account, space).await?;
     let declared = declared_size(request.headers())?;
 
@@ -408,7 +408,7 @@ pub async fn get_blob(
     headers: HeaderMap,
     Path((space, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response> {
-    let (account, _) = request_owner(&relay, &headers).await?;
+    let (account, _) = transfer_owner(&relay, &headers).await?;
     let owner = owner_for_member(&relay, account, space).await?;
 
     query("SELECT 1 FROM blobs WHERE id=$1 AND space=$2")

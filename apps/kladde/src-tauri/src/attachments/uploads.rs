@@ -5,7 +5,7 @@ use super::{
     network::{self, Hold},
     part_files,
     relay_blobs::{endpoint, fetch_blob, transfer_time},
-    shared_texts,
+    shared_texts, transfer_gate,
     transfers::{self, Direction, Watched},
 };
 
@@ -625,6 +625,7 @@ async fn send_blob(
     id: Uuid,
     body: Vec<u8>,
 ) -> Result<reqwest::StatusCode, String> {
+    transfer_gate::pass().await;
     let response = client
         .put(endpoint(access, id)?)
         .bearer_auth(&access.token)
@@ -633,6 +634,8 @@ async fn send_blob(
         .send()
         .await
         .map_err(|_| UPLOAD_FAILED)?;
+
+    transfer_gate::note(response.status());
 
     Ok(response.status())
 }

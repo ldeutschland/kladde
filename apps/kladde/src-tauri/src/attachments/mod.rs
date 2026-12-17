@@ -20,6 +20,7 @@ pub mod relay_blobs;
 pub mod search_index;
 pub mod shared_texts;
 pub mod text_and_previews;
+mod transfer_gate;
 pub mod transfers;
 pub mod uploads;
 

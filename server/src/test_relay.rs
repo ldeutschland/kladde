@@ -131,6 +131,8 @@ fn shared(pool: PgPool, blobs: PathBuf, quota: i64, max_blobs: i64) -> App {
         client_requests: None,
         account_requests: Throttle::account_requests(),
         account_messages: Throttle::account_messages(),
+        client_transfers: None,
+        account_transfers: Throttle::account_transfers(),
         sockets: Mutex::default(),
         uploads: Mutex::default(),
         downloads: Mutex::default(),

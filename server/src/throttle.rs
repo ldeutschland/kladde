@@ -15,6 +15,8 @@ const CLIENT_STARTS: u32 = 30;
 const CLIENT_REQUESTS: u32 = 3000;
 const ACCOUNT_REQUESTS: u32 = 1800;
 const ACCOUNT_MESSAGES: u32 = 12000;
+const CLIENT_TRANSFERS: u32 = 24000;
+const ACCOUNT_TRANSFERS: u32 = 12000;
 const FORWARDED_FOR: &str = "x-forwarded-for";
 
 struct Window {
@@ -81,6 +83,14 @@ impl Throttle {
 
     pub fn account_messages() -> Self {
         Self::new(ACCOUNT_MESSAGES, MINUTE)
+    }
+
+    pub fn client_transfers() -> Self {
+        Self::new(CLIENT_TRANSFERS, MINUTE)
+    }
+
+    pub fn account_transfers() -> Self {
+        Self::new(ACCOUNT_TRANSFERS, MINUTE)
     }
 
     pub fn allow(&self, key: &str) -> bool {

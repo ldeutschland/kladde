@@ -2,7 +2,7 @@ use super::{
     encrypted_files::{
         Blob, Local, content_hash, decrypt_local, store_locally, stored_in, unwrap_file_key,
     },
-    part_files, search_index,
+    part_files, search_index, transfer_gate,
     transfers::{Direction, Watched},
     uploads::upload_marker,
 };
@@ -131,6 +131,7 @@ async fn send_get(
     access: &Access,
     url: url::Url,
 ) -> Result<reqwest::Response, Refusal> {
+    transfer_gate::pass().await;
     let response = client
         .get(url)
         .bearer_auth(&access.token)
@@ -138,6 +139,8 @@ async fn send_get(
         .send()
         .await
         .map_err(|_| Refusal::Unreachable)?;
+
+    transfer_gate::note(response.status());
 
     if response.status().is_success() {
         return Ok(response);
@@ -245,6 +248,7 @@ pub async fn fetch_small_blob(
     doc: Uuid,
     limit: usize,
 ) -> Result<Local, SmallFetch> {
+    transfer_gate::pass().await;
     let response = client
         .get(endpoint(access, id).map_err(|_| SmallFetch::Failed)?)
         .bearer_auth(&access.token)
@@ -252,6 +256,8 @@ pub async fn fetch_small_blob(
         .send()
         .await
         .map_err(|_| SmallFetch::Failed)?;
+
+    transfer_gate::note(response.status());
 
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(SmallFetch::Missing);

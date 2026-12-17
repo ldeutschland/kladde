@@ -98,6 +98,8 @@ struct Shared {
     client_requests: Option<throttle::Throttle>,
     account_requests: throttle::Throttle,
     account_messages: throttle::Throttle,
+    client_transfers: Option<throttle::Throttle>,
+    account_transfers: throttle::Throttle,
     sockets: Mutex<HashMap<Uuid, sync_socket::AccountSockets>>,
     uploads: Mutex<HashMap<Uuid, u8>>,
     downloads: Mutex<HashMap<Uuid, u8>>,
@@ -196,15 +198,32 @@ fn admit_forwarded(clients: Option<&throttle::Throttle>, headers: &HeaderMap) ->
     Ok(())
 }
 
-async fn request_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
-    admit_forwarded(relay.client_requests.as_ref(), headers)?;
+async fn admitted_owner(
+    relay: &Shared,
+    headers: &HeaderMap,
+    clients: Option<&throttle::Throttle>,
+    accounts: &throttle::Throttle,
+) -> Result<(Uuid, Uuid)> {
+    admit_forwarded(clients, headers)?;
     let owner = session_owner(relay, &token_hash(headers)?).await?;
 
-    if !relay.account_requests.allow(&owner.0.to_string()) {
+    if !accounts.allow(&owner.0.to_string()) {
         return Err(throttled());
     }
 
     Ok(owner)
+}
+
+async fn request_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
+    let clients = relay.client_requests.as_ref();
+
+    admitted_owner(relay, headers, clients, &relay.account_requests).await
+}
+
+async fn transfer_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
+    let clients = relay.client_transfers.as_ref();
+
+    admitted_owner(relay, headers, clients, &relay.account_transfers).await
 }
 
 fn parsed_quota(value: &str) -> std::result::Result<i64, &'static str> {
@@ -335,6 +354,8 @@ async fn shared_state() -> Startup<App> {
         client_requests: forwarded.then(throttle::Throttle::client_requests),
         account_requests: throttle::Throttle::account_requests(),
         account_messages: throttle::Throttle::account_messages(),
+        client_transfers: forwarded.then(throttle::Throttle::client_transfers),
+        account_transfers: throttle::Throttle::account_transfers(),
         sockets: Mutex::default(),
         uploads: Mutex::default(),
         downloads: Mutex::default(),
