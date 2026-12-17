@@ -19,6 +19,30 @@ const TURN: i64 = 360;
 struct Packed {
     data: Vec<u8>,
     offsets: Vec<(u32, usize)>,
+    first_offsets: BTreeMap<u32, usize>,
+}
+
+impl Packed {
+    fn new(data: Vec<u8>, offsets: Vec<(u32, usize)>) -> Self {
+        let mut first_offsets = BTreeMap::new();
+
+        for &(num, offset) in &offsets {
+            first_offsets.entry(num).or_insert(offset);
+        }
+
+        Self {
+            data,
+            offsets,
+            first_offsets,
+        }
+    }
+
+    fn offset_of(&self, index: usize, num: u32) -> Option<usize> {
+        match self.offsets.get(index) {
+            Some(&(found, offset)) if found == num => Some(offset),
+            _ => self.first_offsets.get(&num).copied(),
+        }
+    }
 }
 
 pub struct Page {
@@ -126,13 +150,7 @@ impl<'a> Reader<'a> {
         }
 
         let packed = self.packed.get(&stream).ok_or(Unreadable)?;
-        let offset = packed
-            .offsets
-            .get(index)
-            .filter(|(found, _)| *found == num)
-            .or_else(|| packed.offsets.iter().find(|(found, _)| *found == num))
-            .map(|(_, offset)| *offset)
-            .ok_or(Unreadable)?;
+        let offset = packed.offset_of(index, num).ok_or(Unreadable)?;
 
         Cursor::at(&packed.data, offset).object(0)
     }
@@ -160,7 +178,7 @@ impl<'a> Reader<'a> {
         let data = decoded(&dict, &data, &mut self.budget)?;
         let offsets = packed_offsets(&dict, &data)?;
 
-        Ok(Packed { data, offsets })
+        Ok(Packed::new(data, offsets))
     }
 
     pub fn pages(&mut self) -> Result<(Ref, Vec<Page>), Unreadable> {
@@ -269,15 +287,17 @@ fn packed_offsets(dict: &Dict, data: &[u8]) -> Result<Vec<(u32, usize)>, Unreada
         .ok_or(Unreadable)?;
     let mut cursor = Cursor::at(data, 0);
     let mut offsets = Vec::with_capacity(count.min(data.len()));
+    let mut earliest_start = first;
 
     for _ in 0..count {
         let num: u32 = cursor.number()?;
         let offset: usize = cursor.number()?;
         let start = first
             .checked_add(offset)
-            .filter(|start| *start < data.len())
+            .filter(|start| *start >= earliest_start && *start < data.len())
             .ok_or(Unreadable)?;
 
+        earliest_start = start + 1;
         offsets.push((num, start));
     }
 

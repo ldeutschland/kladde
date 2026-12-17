@@ -92,7 +92,7 @@ fn changed_page(
     if change.turn.rem_euclid(TURN) != 0 {
         dict.set(
             b"Rotate",
-            Object::number((page.rotate + change.turn).rem_euclid(TURN)),
+            Object::number((page.rotate + change.turn.rem_euclid(TURN)).rem_euclid(TURN)),
         );
         changed = true;
     }

@@ -25,6 +25,7 @@ const { addFile, childPages, createFolder } =
   await import("../../src/drive/drive");
 const { AgentRun } = await import("../../src/ai/AgentRun");
 const { undoChanges } = await import("../../src/ai/aiUndo");
+const { ensureInbox } = await import("../../src/drive/sharedDrive");
 
 type Drive = Awaited<ReturnType<typeof Notebook.create>>;
 
@@ -240,5 +241,39 @@ describe("Drive files for the AI", () => {
     await expect(run.call("read_page", { id: bill.id })).rejects.toThrow(
       "read_attachment",
     );
+  });
+
+  it("never moves, renames or trashes the Drive inbox", async () => {
+    const { run, drive, bills } = await setUp("auto");
+    const inbox = await ensureInbox(drive, "Eingang");
+
+    await expect(
+      run.call("move_page", { id: inbox, parent: bills.id }),
+    ).rejects.toThrow("fixed");
+    await expect(
+      run.call("move_page", { id: inbox, title: "Anders" }),
+    ).rejects.toThrow("fixed");
+    await expect(run.call("archive_page", { id: inbox })).rejects.toThrow(
+      "fixed",
+    );
+    expect(drive.pages.get(inbox)).toMatchObject({
+      title: "Eingang",
+      parent: null,
+      archived: null,
+    });
+  });
+
+  it("brings a trashed folder back with its contents on undo", async () => {
+    const { run, drive, bills, bill, book } = await setUp("auto");
+
+    await run.call("archive_page", { id: bills.id });
+    expect(drive.pages.get(bill.id)!.archived).toBeTruthy();
+
+    expect(await undoChanges(book, run.appliedChanges())).toEqual([]);
+    expect(drive.pages.get(bills.id)!.archived).toBeNull();
+    expect(drive.pages.get(bill.id)!.archived).toBeNull();
+    expect(childPages(drive, bills.id).map((page) => page.id)).toEqual([
+      bill.id,
+    ]);
   });
 });

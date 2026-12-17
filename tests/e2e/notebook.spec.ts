@@ -288,6 +288,7 @@ test("changes the cover of a page that also has an icon", async ({
 
   await head.hover();
   await page.getByRole("button", { name: "Titelbild hinzufügen" }).click();
+  await page.locator(".covertone").first().click();
   await head.hover();
   await page.getByRole("button", { name: "Symbol hinzufügen" }).click();
   const cover = page.locator(".cover");
@@ -297,7 +298,7 @@ test("changes the cover of a page that also has an icon", async ({
   if (info.project.name.includes("iphone"))
     await cover.click({ position: { x: 150, y: 150 } });
   await page.getByRole("button", { name: "Titelbild ändern" }).click();
-  await page.locator('.swatch[aria-pressed="false"]').first().click();
+  await page.locator('.covertone[aria-pressed="false"]').first().click();
   await expect(cover).not.toHaveAttribute("data-tone", before ?? "");
 });
 

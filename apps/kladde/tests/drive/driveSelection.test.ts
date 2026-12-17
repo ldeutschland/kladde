@@ -34,6 +34,21 @@ describe("drive selection", () => {
     expect(clicked(start, ORDER, "a", "range").ids).toEqual(["a", "b"]);
   });
 
+  it("grows a range from its first row when there was no anchor", () => {
+    const first = clicked(NOTHING, ORDER, "c", "range");
+
+    expect(first).toEqual({ ids: ["c"], anchor: "c" });
+    expect(clicked(first, ORDER, "e", "range")).toEqual({
+      ids: ["c", "d", "e"],
+      anchor: "c",
+    });
+
+    const lost = stillShown({ ids: ["a", "b"], anchor: "a" }, ["b", "c"]);
+
+    expect(lost.anchor).toBeNull();
+    expect(clicked(lost, ["b", "c"], "b", "range").anchor).toBe("b");
+  });
+
   it("selects everything and forgets what is no longer listed", () => {
     const all = everything(ORDER);
 

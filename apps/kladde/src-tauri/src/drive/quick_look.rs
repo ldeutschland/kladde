@@ -365,3 +365,6 @@ mod native {
         false
     }
 }
+
+#[cfg(test)]
+mod tests;

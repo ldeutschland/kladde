@@ -343,3 +343,37 @@ fn large_downloads_can_be_held_back() {
     assert_eq!(limited[0].size, SMALL);
     assert_eq!(drive.next(NOW), vec![large, small]);
 }
+
+#[test]
+fn a_download_counts_as_queued_only_while_nothing_stopped_it() {
+    let mut drive = Drive::open();
+    let file = drive.add(FILE);
+    let (old, new) = (Uuid::new_v4(), Uuid::new_v4());
+
+    assert!(!drive.store.download_queued(file).unwrap());
+
+    drive.plan(&[(file, old, PINNED)]);
+    assert!(drive.store.download_queued(file).unwrap());
+
+    drive.store.pause_transfer(file, Direction::Down).unwrap();
+    assert!(!drive.store.download_queued(file).unwrap());
+
+    drive.store.resume_transfer(file, Direction::Down).unwrap();
+    drive
+        .store
+        .fail_transfer(file, Direction::Down, "Download denied")
+        .unwrap();
+    assert!(!drive.store.download_queued(file).unwrap());
+
+    drive.store.retry_transfer(file, Direction::Down).unwrap();
+    assert!(drive.store.download_queued(file).unwrap());
+
+    drive.store.cancel_download(file).unwrap();
+    assert!(!drive.store.download_queued(file).unwrap());
+
+    drive.plan(&[(file, new, PINNED)]);
+    assert!(drive.store.download_queued(file).unwrap());
+
+    drive.store.finish_download(file, new).unwrap();
+    assert!(!drive.store.download_queued(file).unwrap());
+}

@@ -220,3 +220,28 @@ fn notebook_pages_keep_their_own_file_rules() {
             .is_ok()
     );
 }
+
+#[test]
+fn a_revision_counts_only_under_its_canonical_lowercase_id() {
+    let (id, base) = (Uuid::new_v4(), Uuid::new_v4());
+    let with_base = |spelled: String| {
+        let mut entry = fields(1, 10);
+
+        entry.insert("base".into(), Any::from(spelled));
+
+        Any::from(entry)
+    };
+
+    assert!(!saves(data(&[(
+        id.to_string().to_uppercase(),
+        Any::from(fields(1, 10))
+    )])));
+    assert!(!saves(data(&[(
+        id.to_string(),
+        with_base(base.to_string().to_uppercase())
+    )])));
+    assert!(saves(data(&[(
+        id.to_string(),
+        with_base(base.to_string())
+    )])));
+}

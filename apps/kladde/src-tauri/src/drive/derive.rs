@@ -422,3 +422,6 @@ pub async fn derive_locally(
 
     made.found
 }
+
+#[cfg(test)]
+mod tests;

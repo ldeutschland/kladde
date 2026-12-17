@@ -355,3 +355,6 @@ pub async fn fetch_for_backup(
 
     Ok(kladde_store::Record::File { id, doc, bytes })
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,16 +1,19 @@
 use super::{
-    Source, clean_name, discard, gather, is_junk, opened, remember, take, valid_media,
-    walking::MAX_IMPORT_DEPTH,
+    Capped, Source, TOO_LARGE, clean_name, discard, gather, is_junk, opened, remember, take,
+    valid_media, walking::MAX_IMPORT_DEPTH,
 };
 
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io::{Read, Write},
     os::unix::fs::{MetadataExt, symlink},
     path::{Path, PathBuf},
     time::Instant,
 };
 
 use uuid::Uuid;
+
+const LIMIT_BYTES: usize = 8;
 
 struct Scratch(PathBuf);
 
@@ -168,4 +171,42 @@ fn file_types_come_from_the_system() {
     assert_eq!(media_type("pdf").as_deref(), Some("application/pdf"));
     assert_eq!(media_type("jpg").as_deref(), Some("image/jpeg"));
     assert_eq!(media_type(""), None);
+}
+
+fn capped(path: &Path) -> Capped {
+    Capped {
+        file: fs::File::open(path).unwrap(),
+        left: LIMIT_BYTES as u64,
+    }
+}
+
+#[test]
+fn a_file_is_read_whole_up_to_the_size_limit() {
+    let scratch = Scratch::new();
+    let path = scratch.file("a.bin", &[7; LIMIT_BYTES]);
+    let mut read = Vec::new();
+
+    capped(&path).read_to_end(&mut read).unwrap();
+
+    assert_eq!(read, [7; LIMIT_BYTES]);
+}
+
+#[test]
+fn a_file_that_grows_while_it_is_read_is_refused_at_the_size_limit() {
+    let scratch = Scratch::new();
+    let path = scratch.file("a.bin", &[7; LIMIT_BYTES]);
+    let mut reader = capped(&path);
+    let mut first = [0; LIMIT_BYTES];
+
+    reader.read_exact(&mut first).unwrap();
+    OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(&[8])
+        .unwrap();
+
+    let refused = reader.read_to_end(&mut Vec::new()).unwrap_err();
+
+    assert_eq!(refused.to_string(), TOO_LARGE);
 }

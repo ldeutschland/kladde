@@ -1,6 +1,14 @@
-use super::{GRACE, PRIVATE_FILE, PRIVATE_FOLDER, STAGING, collect, exists, path_of, read, write};
+use super::{
+    GRACE, PRIVATE_FILE, PRIVATE_FOLDER, STAGING, collect, exists, path_of, read, read_span, size,
+    write,
+};
+
 use crate::attachments::scratch::Scratch;
-use kladde_crypto::{self as c, files::File as EncryptedFile};
+use kladde_crypto::{
+    self as c,
+    files::{CHUNK, File as EncryptedFile, LAYOUT_HEAD, Layout},
+};
+
 use kladde_protocol::MAX_ENCODED_ATTACHMENT;
 use std::{
     collections::BTreeSet,
@@ -14,6 +22,8 @@ use uuid::Uuid;
 
 const CONTENT: usize = c::files::CHUNK + 10;
 const PERMISSION_BITS: u32 = 0o777;
+const CHUNKED: usize = 2 * CHUNK + 10;
+const PATTERN_PERIOD: usize = 251;
 
 fn encrypted() -> EncryptedFile {
     c::files::encrypt(&c::key(), &[3; CONTENT]).unwrap()
@@ -130,4 +140,80 @@ fn collecting_clears_abandoned_writes_and_ignores_strangers() {
     assert!(!partial.exists());
     assert!(stranger.exists());
     assert!(exists(dir.path(), id));
+}
+
+fn chunked_plain() -> Vec<u8> {
+    (0..CHUNKED).map(|at| (at % PATTERN_PERIOD) as u8).collect()
+}
+
+fn opened_chunk(
+    dir: &Path,
+    id: Uuid,
+    key: &c::Key,
+    layout: &Layout,
+    index: usize,
+) -> Option<Vec<u8>> {
+    let span = layout.span(index)?;
+    let sealed = read_span(dir, id, span.offset, span.length).unwrap()?;
+    let opened = layout.opened(key, index, &sealed).ok()?;
+
+    Some(opened.to_vec())
+}
+
+#[test]
+fn each_chunk_of_a_stored_part_is_read_and_decrypted_on_its_own() {
+    let dir = Scratch::new();
+    let (id, key, plain) = (Uuid::new_v4(), c::key(), chunked_plain());
+
+    write(dir.path(), id, &c::files::encrypt(&key, &plain).unwrap()).unwrap();
+
+    let head = read_span(dir.path(), id, 0, LAYOUT_HEAD).unwrap().unwrap();
+    let layout = Layout::of(&head).unwrap();
+    let stored = size(dir.path(), id).unwrap();
+
+    assert_eq!(layout.plain_length(stored), Some(CHUNKED));
+
+    for (index, expected) in plain.chunks(CHUNK).enumerate().rev() {
+        let opened = opened_chunk(dir.path(), id, &key, &layout, index);
+
+        assert_eq!(opened.as_deref(), Some(expected), "{index}");
+    }
+
+    assert!(opened_chunk(dir.path(), id, &key, &layout, layout.chunks()).is_none());
+    assert!(
+        read_span(dir.path(), id, stored, CHUNK)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_damaged_chunk_on_disk_fails_alone() {
+    let dir = Scratch::new();
+    let (id, key, plain) = (Uuid::new_v4(), c::key(), chunked_plain());
+
+    write(dir.path(), id, &c::files::encrypt(&key, &plain).unwrap()).unwrap();
+
+    let head = read_span(dir.path(), id, 0, LAYOUT_HEAD).unwrap().unwrap();
+    let layout = Layout::of(&head).unwrap();
+    let middle = layout.span(1).unwrap();
+    let path = path_of(dir.path(), id);
+    let mut bytes = fs::read(&path).unwrap();
+    let damaged_at = middle.offset as usize + middle.length / 2;
+
+    bytes[damaged_at] ^= 1;
+    fs::write(&path, bytes).unwrap();
+
+    let expected: Vec<&[u8]> = plain.chunks(CHUNK).collect();
+
+    assert_eq!(opened_chunk(dir.path(), id, &key, &layout, 1), None);
+    assert_eq!(
+        opened_chunk(dir.path(), id, &key, &layout, 0).as_deref(),
+        Some(expected[0])
+    );
+    assert_eq!(
+        opened_chunk(dir.path(), id, &key, &layout, 2).as_deref(),
+        Some(expected[2])
+    );
 }

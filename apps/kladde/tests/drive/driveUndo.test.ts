@@ -16,9 +16,16 @@ const {
   createdStep,
   pushed,
   taken,
+  withdrawn,
 } = await import("../../src/drive/driveUndo");
-const { recorded, recordedCreation, remember, stepDrive } =
-  await import("../../src/drive/useDriveUndo");
+const {
+  recorded,
+  recordedCreation,
+  recordedStep,
+  remember,
+  stepDrive,
+  undoStep,
+} = await import("../../src/drive/useDriveUndo");
 const { createFolder, renameItem } = await import("../../src/drive/drive");
 
 type Book = InstanceType<typeof Notebook>;
@@ -64,6 +71,16 @@ describe("the undo stack", () => {
     expect(pushed(moved.stack, moved.step).redo).toEqual([]);
     expect(pushed(stack, [])).toBe(stack);
     expect(taken(EMPTY_STACK, "redo")).toBeNull();
+  });
+
+  it("withdraw exactly the given step and move it to redo", () => {
+    const first = [{ id: "a", before: STATE, after: STATE }];
+    const second = [{ id: "b", before: STATE, after: STATE }];
+    const stack = pushed(pushed(EMPTY_STACK, first), second);
+
+    expect(withdrawn(stack, first)).toEqual({ undo: [second], redo: [first] });
+    expect(withdrawn(stack, [...first])).toBeNull();
+    expect(withdrawn(EMPTY_STACK, first)).toBeNull();
   });
 });
 
@@ -125,5 +142,45 @@ describe("undoing Drive changes", () => {
 
     await stepDrive(drive, "undo");
     expect(drive.pages.get(outer.id)?.parent).toBeNull();
+  });
+
+  it("take back only the toast's own step even after a later one", async () => {
+    const first = createFolder(drive, "Eins", null);
+    const second = createFolder(drive, "Zwei", null);
+    const firstStep = await recordedStep(drive, [first.id], () =>
+      renameItem(drive, first.id, "Eins neu"),
+    );
+
+    await recordedStep(drive, [second.id], () =>
+      renameItem(drive, second.id, "Zwei neu"),
+    );
+
+    expect(await undoStep(drive, firstStep)).toBe("done");
+    expect(drive.pages.get(first.id)?.title).toBe("Eins");
+    expect(drive.pages.get(second.id)?.title).toBe("Zwei neu");
+    expect(await undoStep(drive, firstStep)).toBe("none");
+    expect(await stepDrive(drive, "undo")).toBe("done");
+    expect(drive.pages.get(second.id)?.title).toBe("Zwei");
+  });
+
+  it("redo a step the toast took back", async () => {
+    const folder = createFolder(drive, "Alt", null);
+    const step = await recordedStep(drive, [folder.id], () =>
+      renameItem(drive, folder.id, "Neu"),
+    );
+
+    await undoStep(drive, step);
+    expect(await stepDrive(drive, "redo")).toBe("done");
+    expect(drive.pages.get(folder.id)?.title).toBe("Neu");
+  });
+
+  it("record no step when nothing changed", async () => {
+    const folder = createFolder(drive, "Gleich", null);
+    const step = await recordedStep(drive, [folder.id], () =>
+      renameItem(drive, folder.id, "Gleich"),
+    );
+
+    expect(step).toEqual([]);
+    expect(await stepDrive(drive, "undo")).toBe("none");
   });
 });

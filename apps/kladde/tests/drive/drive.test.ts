@@ -7,6 +7,7 @@ const native = vi.hoisted(() => ({
   >(),
   calls: [] as [string, Record<string, unknown>][],
   answers: new Map<string, unknown>(),
+  failUploads: false,
 }));
 
 vi.mock("../../src/platform/native", () => ({
@@ -20,6 +21,7 @@ vi.mock("../../src/platform/native", () => ({
   rawCommand: vi.fn(
     async (name: string, body: Uint8Array, headers: Record<string, string>) => {
       if (name !== "drive_add_part") throw Error("Unknown command");
+      if (native.failUploads) throw Error("Upload failed");
       const id = crypto.randomUUID();
 
       native.parts.set(id, { bytes: body, headers });
@@ -31,7 +33,7 @@ vi.mock("../../src/platform/native", () => ({
 
 const { Notebook } = await import("../../src/notebook/notebook");
 const { FILE_PART_BYTES } = await import("../../src/files/attachments");
-const { fileState } = await import("../../src/drive/revisions");
+const { MAX_FILE_BYTES, fileState } = await import("../../src/drive/revisions");
 const {
   addFile,
   connectDrive,
@@ -52,7 +54,14 @@ beforeEach(() => {
   native.parts.clear();
   native.calls.length = 0;
   native.answers.clear();
+  native.failUploads = false;
 });
+
+function oversized(name: string) {
+  const size = MAX_FILE_BYTES + 1;
+
+  return { name, size, type: "", lastModified: 0 } as File;
+}
 
 function called(name: string) {
   return native.calls
@@ -105,6 +114,34 @@ describe("drive", () => {
 
     expect(fileState(entry).current).toMatchObject({ size: 0 });
     expect(fileState(entry).current?.parts.length).toBe(1);
+  });
+
+  it("refuses a file over the size limit before listing it", async () => {
+    const book = await drive();
+    const known = book.pages.size;
+
+    await expect(addFile(book, oversized("riesig.bin"), null)).rejects.toThrow(
+      "File too large",
+    );
+    expect(book.pages.size).toBe(known);
+    expect(native.parts.size).toBe(0);
+  });
+
+  it("moves a file whose upload failed to the trash instead of leaving it empty", async () => {
+    const book = await drive();
+
+    native.failUploads = true;
+
+    await expect(
+      addFile(book, new File(["inhalt"], "kaputt.txt"), null),
+    ).rejects.toThrow("Upload failed");
+
+    const listed = [...book.pages.values()].filter(
+      (page) => page.title === "kaputt.txt",
+    );
+
+    expect(listed).toHaveLength(1);
+    expect(listed[0].archived).toBeTruthy();
   });
 
   it("builds a replaced file on its current revision", async () => {

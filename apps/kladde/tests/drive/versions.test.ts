@@ -28,7 +28,7 @@ vi.mock("../../src/platform/native", () => ({
 }));
 
 const { Notebook } = await import("../../src/notebook/notebook");
-const { addFile, addVersion, TOO_MANY_VERSIONS } =
+const { addFile, addVersion, editedVersion, TOO_MANY_VERSIONS } =
   await import("../../src/drive/drive");
 const { fileState, hasRoom, partCount, MAX_KEPT_REVISIONS, MAX_REVISIONS } =
   await import("../../src/drive/revisions");
@@ -125,6 +125,74 @@ describe("new versions", () => {
       addVersion(drive, entry.id, new File(["zwei"], "x")),
     ).rejects.toThrow(TOO_MANY_VERSIONS);
     expect(fileState(entry).revisions).toHaveLength(1);
+  });
+});
+
+const ADDED_HASH = "ab".repeat(32);
+const EDITED_BYTES = FILE_PART_BYTES + 42;
+
+function editedParts(base: { parts: string[]; sha256: string[] }) {
+  return {
+    stored: {
+      parts: [...base.parts, crypto.randomUUID()],
+      sha256: [...base.sha256, ADDED_HASH],
+    },
+    size: EDITED_BYTES,
+  };
+}
+
+describe("edited versions", () => {
+  it("build on the version that was edited and reuse its parts", async () => {
+    const { drive, entry, first } = await fileWith("eins");
+    const edited = editedParts(first);
+    const saved = await editedVersion(drive, entry.id, first, edited);
+
+    expect(saved.base).toBe(first.id);
+    expect(saved.parts).toEqual(edited.stored.parts);
+    expect(saved.parts[0]).toBe(first.parts[0]);
+    expect(saved.name).toBe("Bericht.txt");
+    expect(saved.size).toBe(EDITED_BYTES);
+    expect(fileState(entry).current?.id).toBe(saved.id);
+    expect(drive.pages.get(entry.id)).toMatchObject({
+      revision: saved.id,
+      size: EDITED_BYTES,
+    });
+  });
+
+  it("show a version that arrived meanwhile as a conflict", async () => {
+    const { drive, entry, first } = await fileWith("eins");
+    const meanwhile = await addVersion(drive, entry.id, new File(["b"], "x"));
+    const saved = await editedVersion(
+      drive,
+      entry.id,
+      first,
+      editedParts(first),
+    );
+    const state = fileState(entry);
+
+    expect(saved.base).toBe(first.id);
+    expect(state.conflict).toBe(true);
+    expect([...state.heads].sort()).toEqual([meanwhile.id, saved.id].sort());
+  });
+
+  it("refuse an edit the file has no room for", async () => {
+    const { drive, entry, first } = await fileWith("eins");
+
+    native.answers.set("drive_prune_file", false);
+
+    await expect(
+      editedVersion(drive, entry.id, first, editedParts(first)),
+    ).rejects.toThrow(TOO_MANY_VERSIONS);
+    expect(fileState(entry).revisions).toHaveLength(1);
+  });
+
+  it("refuse to add an edited version to a folder", async () => {
+    const { drive, first } = await fileWith("eins");
+    const folder = drive.add("Ordner", "folder", null);
+
+    await expect(
+      editedVersion(drive, folder.id, first, editedParts(first)),
+    ).rejects.toThrow("Not a file");
   });
 });
 

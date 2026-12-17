@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  LEADING_EMOJI,
   emojiIcon,
   markCallouts,
   styleCallouts,
@@ -127,5 +128,18 @@ describe("Page icons from the agent", () => {
     for (const icon of invalid)
       expect(() => emojiIcon(icon), String(icon)).toThrow(/single emoji/);
     expect(() => emojiIcon("🧳".repeat(9))).toThrow(/single emoji/);
+  });
+});
+
+describe("Leading emoji of a callout", () => {
+  it("takes the whole emoji at the start, also joined ones, flags and skin tones", () => {
+    const leading = (text: string) => LEADING_EMOJI.exec(text)?.[0] ?? null;
+
+    expect(leading("👩‍💻 Code")).toBe("👩‍💻");
+    expect(leading("🇩🇪 Reise")).toBe("🇩🇪");
+    expect(leading("ℹ️ Hinweis")).toBe("ℹ️");
+    expect(leading("👍🏽gut")).toBe("👍🏽");
+    expect(leading("Text 💡")).toBeNull();
+    expect(leading(" 💡 Tipp")).toBeNull();
   });
 });

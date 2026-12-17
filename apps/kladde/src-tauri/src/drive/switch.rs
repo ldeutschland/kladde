@@ -142,3 +142,6 @@ pub async fn drive_switch(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

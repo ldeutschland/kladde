@@ -1,12 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const partCopies = vi.hoisted(() => ({ left: Infinity }));
 
 vi.mock("../../src/platform/native", () => ({
   fileBase64: async () => "",
   command: vi.fn(async (name: string) => {
     if (name === "load_state") return new ArrayBuffer(0);
-    if (name === "drive_copy_part") return crypto.randomUUID();
+    if (name !== "drive_copy_part") return undefined;
+    if (partCopies.left-- <= 0) throw Error("Relay unavailable");
 
-    return undefined;
+    return crypto.randomUUID();
   }),
   rawCommand: vi.fn(async () => crypto.randomUUID()),
 }));
@@ -16,6 +19,8 @@ const { addFile, childPages, createFolder } =
   await import("../../src/drive/drive");
 const { copyItems, copyName } = await import("../../src/drive/copying");
 const { fileState } = await import("../../src/drive/revisions");
+const { recordedCreationStep, undoStep } =
+  await import("../../src/drive/useDriveUndo");
 
 type Drive = InstanceType<typeof Notebook>;
 
@@ -27,6 +32,27 @@ function titles(drive: Drive, parent: string | null) {
 
 function named(drive: Drive, parent: string | null, title: string) {
   return childPages(drive, parent).find((page) => page.title === title)!;
+}
+
+beforeEach(() => {
+  partCopies.left = Infinity;
+});
+
+async function twoFilledFolders(drive: Drive) {
+  const first = createFolder(drive, "Eins", null);
+  const second = createFolder(drive, "Zwei", null);
+
+  await addFile(drive, new File(["a"], "a.txt"), first.id);
+  await addFile(drive, new File(["b"], "b.txt"), first.id);
+  await addFile(drive, new File(["c"], "c.txt"), second.id);
+
+  return { first, second };
+}
+
+function trashedAmong(drive: Drive, before: ReadonlySet<string>) {
+  return [...drive.pages.values()]
+    .filter((page) => !before.has(page.id))
+    .every((page) => Boolean(page.archived));
 }
 
 describe("drive copies", () => {
@@ -91,5 +117,51 @@ describe("drive copies", () => {
       "Too many files",
     );
     expect(titles(drive, null)).toEqual(["0"]);
+  });
+
+  it("return the copies made at the target and nothing below them", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const { first, second } = await twoFilledFolders(drive);
+
+    const copies = await copyItems(drive, [first.id, second.id], null, "Kopie");
+
+    expect(copies.map((copy) => drive.pages.get(copy.id)?.title)).toEqual([
+      "Eins Kopie",
+      "Zwei Kopie",
+    ]);
+  });
+
+  it("leave nothing outside the trash when a copy fails midway", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const { first, second } = await twoFilledFolders(drive);
+    const before = new Set(drive.pages.keys());
+
+    partCopies.left = 2;
+
+    await expect(
+      copyItems(drive, [first.id, second.id], null, "Kopie"),
+    ).rejects.toThrow("Relay unavailable");
+    expect(titles(drive, null)).toEqual(["Eins", "Zwei"]);
+    expect(titles(drive, first.id)).toEqual(["a.txt", "b.txt"]);
+    expect(drive.pages.size).toBeGreaterThan(before.size);
+    expect(trashedAmong(drive, before)).toBe(true);
+  });
+
+  it("undo a copy by trashing only the copies and what they hold", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const { first } = await twoFilledFolders(drive);
+    const before = new Set(drive.pages.keys());
+
+    const step = await recordedCreationStep(drive, () =>
+      copyItems(drive, [first.id], null, "Kopie"),
+    );
+
+    expect(step.map((change) => drive.pages.get(change.id)?.title)).toEqual([
+      "Eins Kopie",
+    ]);
+    expect(await undoStep(drive, step)).toBe("done");
+    expect(titles(drive, null)).toEqual(["Eins", "Zwei"]);
+    expect(titles(drive, first.id)).toEqual(["a.txt", "b.txt"]);
+    expect(trashedAmong(drive, before)).toBe(true);
   });
 });

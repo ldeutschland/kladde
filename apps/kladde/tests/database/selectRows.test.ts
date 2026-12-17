@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { rowTint, selectRows, summarize } from "../../src/database/selectRows";
-import type {
-  Field,
-  FieldType,
-  Row,
-  Rule,
-  Tint,
-  View,
+import {
+  MANUAL_ORDER,
+  type Field,
+  type FieldType,
+  type Row,
+  type Rule,
+  type Tint,
+  type View,
 } from "../../src/database/types";
 
 const TODAY = "2026-11-22";
@@ -208,6 +209,41 @@ describe("row sorting", () => {
       "n/a",
       "x",
     ]);
+  });
+});
+
+describe("manual row order", () => {
+  const rows = [
+    row("a", { state: "open" }, { created: 1 }),
+    row("b", { state: "open" }, { created: 2 }),
+    row("c", { state: "done" }, { created: 3 }),
+    row("d", { state: "open" }, { created: 4 }),
+  ];
+
+  function manual(order: readonly unknown[], query = "") {
+    return ids(
+      selectRows(rows, { ...baseView, sort: MANUAL_ORDER }, query, [], order),
+    );
+  }
+
+  it("follows the stored order and puts rows it misses last by creation", () => {
+    expect(manual(["c", 7, "a", "c", null, "gone"])).toEqual([
+      "c",
+      "a",
+      "b",
+      "d",
+    ]);
+    expect(manual([])).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("still filters and searches the rows it orders", () => {
+    expect(manual(["d", "c", "b", "a"], "open")).toEqual(["d", "b", "a"]);
+  });
+
+  it("is ignored by views sorted another way", () => {
+    const sorted = selectRows(rows, baseView, "", [], ["d", "c", "b", "a"]);
+
+    expect(ids(sorted)).toEqual(["a", "b", "c", "d"]);
   });
 });
 

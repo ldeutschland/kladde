@@ -4,6 +4,7 @@ import {
   DEFAULT_VIEW,
   jumpTarget,
   parsedView,
+  rowsInList,
   sortedItems,
   stepped,
   visibleRows,
@@ -128,6 +129,33 @@ describe("drive layout", () => {
     });
     expect(visibleRows(-300, 700, 35, 1500)).toEqual({ first: 0, last: 20 });
     expect(visibleRows(0, 700, 0, 12)).toEqual({ first: 0, last: 12 });
+  });
+
+  it("keeps drawing rows when the shown range ends up past the list", () => {
+    expect(rowsInList({ first: 10, last: 30 }, 100)).toEqual({
+      first: 10,
+      last: 30,
+    });
+    expect(rowsInList({ first: 992, last: 1028 }, 50)).toEqual({
+      first: 42,
+      last: 50,
+    });
+    expect(rowsInList({ first: 1500, last: 1500 }, 10)).toEqual({
+      first: 2,
+      last: 10,
+    });
+    expect(rowsInList({ first: 40, last: 80 }, 3)).toEqual({
+      first: 0,
+      last: 3,
+    });
+    expect(rowsInList({ first: 5, last: 5 }, 100)).toEqual({
+      first: 5,
+      last: 6,
+    });
+    expect(rowsInList({ first: 0, last: 0 }, 0)).toEqual({
+      first: 0,
+      last: 0,
+    });
   });
 
   it("jumps to the first name that starts with what was typed", () => {

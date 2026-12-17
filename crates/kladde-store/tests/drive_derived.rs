@@ -17,6 +17,7 @@ const PART_KEY: [u8; 32] = [9; 32];
 const CONTENT_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const CARD_HASH: [u8; 32] = [0xab; 32];
 const TEXT_HASH: [u8; 32] = [0xcd; 32];
+const THUMBED_HASH: [u8; 32] = [0xef; 32];
 const JPEG: [u8; 4] = [0xFF, 0xD8, 0xFF, 0xE0];
 
 struct Drive {
@@ -552,5 +553,166 @@ fn a_waiting_file_names_its_revision() {
     assert_eq!(
         drive.store.remote_revision(drive.file).unwrap(),
         Some(drive.revision)
+    );
+}
+
+fn thumbed_card_of(drive: &Drive) -> Derived {
+    Derived {
+        blob: DerivedBlob {
+            id: Uuid::new_v4(),
+            hash: THUMBED_HASH,
+        },
+        ..card_of(drive)
+    }
+}
+
+fn text_of(card: Derived) -> Derived {
+    Derived {
+        role: Role::Text,
+        blob: DerivedBlob {
+            id: Uuid::new_v4(),
+            hash: TEXT_HASH,
+        },
+        ..card
+    }
+}
+
+#[test]
+fn a_card_without_a_thumbnail_is_swapped_for_a_derived_one_and_the_text_stays() {
+    let mut drive = drive();
+    let (space, file) = (drive.space, drive.file);
+    let old = card_of(&drive);
+    let text = text_of(old);
+    let thumbed = thumbed_card_of(&drive);
+
+    drive
+        .store
+        .record_derived(space, file, &[old, text])
+        .unwrap();
+    drive
+        .store
+        .keep_part(space, file, thumbed.blob.id, &PART_KEY)
+        .unwrap();
+
+    assert!(
+        drive
+            .store
+            .replace_card(space, file, old.blob.id, &thumbed)
+            .unwrap()
+    );
+
+    let found = drive.store.derived_of(space, file, drive.revision).unwrap();
+    let derived = drive.store.derived_parts(space).unwrap();
+
+    assert_eq!(
+        found,
+        DerivedBlobs {
+            card: Some(thumbed.blob),
+            text: Some(text.blob),
+        }
+    );
+    assert_eq!(
+        drive.store.blob_listing(space, file, old.blob.id).unwrap(),
+        Listing::Unlisted
+    );
+    assert_eq!(
+        drive
+            .store
+            .blob_listing(space, file, thumbed.blob.id)
+            .unwrap(),
+        Listing::Hashed(THUMBED_HASH)
+    );
+    assert!(derived.contains(&thumbed.blob.id));
+}
+
+#[test]
+fn a_card_that_is_no_longer_listed_is_not_replaced() {
+    let mut drive = drive();
+    let (space, file) = (drive.space, drive.file);
+    let old = card_of(&drive);
+    let text = text_of(old);
+    let first = thumbed_card_of(&drive);
+    let late = thumbed_card_of(&drive);
+    let elsewhere = Derived {
+        of: Uuid::new_v4(),
+        ..thumbed_card_of(&drive)
+    };
+
+    drive
+        .store
+        .record_derived(space, file, &[old, text])
+        .unwrap();
+
+    let unknown = drive
+        .store
+        .replace_card(space, file, Uuid::new_v4(), &first);
+    let not_a_card = drive.store.replace_card(space, file, text.blob.id, &first);
+    let other_revision = drive
+        .store
+        .replace_card(space, file, old.blob.id, &elsewhere);
+
+    assert!(!unknown.unwrap() && !not_a_card.unwrap() && !other_revision.unwrap());
+
+    drive
+        .store
+        .replace_card(space, file, old.blob.id, &first)
+        .unwrap();
+
+    assert!(
+        !drive
+            .store
+            .replace_card(space, file, old.blob.id, &late)
+            .unwrap()
+    );
+    assert_eq!(
+        drive
+            .store
+            .derived_of(space, file, drive.revision)
+            .unwrap()
+            .card,
+        Some(first.blob)
+    );
+}
+
+#[test]
+fn a_replacement_must_be_a_new_card_that_takes_no_content_part() {
+    let mut drive = drive();
+    let (space, file) = (drive.space, drive.file);
+    let old = card_of(&drive);
+    let stolen = Derived {
+        blob: DerivedBlob {
+            id: drive.part,
+            hash: THUMBED_HASH,
+        },
+        ..old
+    };
+
+    drive.store.record_derived(space, file, &[old]).unwrap();
+
+    let refused = [
+        drive
+            .store
+            .replace_card(space, file, old.blob.id, &text_of(old)),
+        drive.store.replace_card(space, file, old.blob.id, &old),
+        drive.store.replace_card(space, file, old.blob.id, &stolen),
+        drive
+            .store
+            .replace_card(Uuid::new_v4(), file, old.blob.id, &thumbed_card_of(&drive)),
+        drive
+            .store
+            .replace_card(space, space, old.blob.id, &thumbed_card_of(&drive)),
+    ];
+
+    for (index, outcome) in refused.into_iter().enumerate() {
+        assert!(matches!(outcome, Err(Error::Invalid)), "{index}");
+    }
+
+    assert_eq!(
+        drive
+            .store
+            .derived_of(space, file, drive.revision)
+            .unwrap()
+            .card,
+        Some(old.blob)
     );
 }

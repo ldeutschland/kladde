@@ -1,9 +1,15 @@
-use super::{Claim, JobView, backoff, cancel_running, download_problem, held, listed, retry_after};
+use super::{
+    Claim, JobView, Stop, backoff, cancel_running, download_problem, held, listed, retry_after,
+    without_access,
+};
 
-use crate::attachments::{
-    network::{Hold, LARGE_FILE_BYTES, Network, Rules, hold, largest_allowed},
-    relay_blobs::Refusal,
-    uploads::fails_one_file,
+use crate::{
+    attachments::{
+        network::{Hold, LARGE_FILE_BYTES, Network, Rules, hold, largest_allowed},
+        relay_blobs::Refusal,
+        uploads::fails_one_file,
+    },
+    sync::stored_account::UNCONFIRMED,
 };
 
 use kladde_store::{Direction, JobState, PINNED, TransferJob};
@@ -206,4 +212,16 @@ fn the_network_problem_wins_over_a_full_device() {
     assert_eq!(download_problem(true, true, true), Some("device"));
     assert_eq!(download_problem(true, false, true), None);
     assert_eq!(download_problem(false, true, false), None);
+}
+
+#[test]
+fn downloads_wait_while_new_keys_are_unconfirmed_and_are_refused_without_access() {
+    assert!(matches!(
+        without_access(UNCONFIRMED.to_string()),
+        Stop::Local
+    ));
+    assert!(matches!(
+        without_access("Not signed in".to_string()),
+        Stop::Refused(Refusal::Denied)
+    ));
 }

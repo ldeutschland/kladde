@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  ALL_PAGES,
+  NOTHING_GATHERED,
+  currentMatch,
   fileMatches,
   firstFrom,
+  foundPages,
+  gathered,
   pageMarks,
+  searchRange,
   type FileMatch,
 } from "../../src/viewer/fileFind";
 import type { FoundBox } from "../../src/viewer/foundMarks";
@@ -115,5 +121,95 @@ describe("marks per page", () => {
       boxes: [],
       current: [],
     });
+  });
+});
+
+describe("finding step by step", () => {
+  const PAGES = 5;
+  const STEP = 2;
+  const nothing = { matches: [], next: 0, pages: 0 };
+
+  function stepping(first: number) {
+    return {
+      matches: [{ page: first, boxes: [] }],
+      next: first + STEP,
+      pages: PAGES,
+    };
+  }
+
+  it("reads a step only with whole page numbers within the limit", () => {
+    expect(foundPages(stepping(0))).toEqual({
+      matches: [match(0)],
+      next: STEP,
+      pages: PAGES,
+    });
+
+    for (const answer of [
+      { ...stepping(0), next: -1 },
+      { ...stepping(0), next: 1.5 },
+      { ...stepping(0), pages: MAX_PAGE + 1 },
+      { ...stepping(0), pages: "5" },
+      null,
+      "matches",
+    ])
+      expect(foundPages(answer)).toEqual(nothing);
+  });
+
+  it("asks for the pages after each step up to the end of the file", async () => {
+    const ask = vi.fn(async (first: number) => stepping(first));
+    const pages: number[] = [];
+    const done = await searchRange(ask, 0, ALL_PAGES, (matches) => {
+      pages.push(...matches.map((found) => found.page));
+
+      return true;
+    });
+
+    expect(done).toBe(true);
+    expect(ask.mock.calls).toEqual([
+      [0, ALL_PAGES],
+      [2, PAGES],
+      [4, PAGES],
+    ]);
+    expect(pages).toEqual([0, 2, 4]);
+  });
+
+  it("stops once the term changed or the backend makes no progress", async () => {
+    const changed = vi.fn(async (first: number) => stepping(first));
+    const stuck = vi.fn(async () => ({ matches: [], next: 0, pages: PAGES }));
+    const broken = vi.fn(async () => "oops");
+
+    expect(await searchRange(changed, 0, ALL_PAGES, () => false)).toBe(false);
+    expect(await searchRange(stuck, 0, ALL_PAGES, () => true)).toBe(true);
+    expect(await searchRange(broken, 0, ALL_PAGES, () => true)).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(stuck).toHaveBeenCalledTimes(1);
+    expect(broken).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the chosen match while matches from earlier pages arrive", () => {
+    const later = gathered(NOTHING_GATHERED, [match(5), match(7)], false);
+    const fresh = gathered(later, [match(1), match(2)], true);
+    const stepped = gathered(
+      { ...later, chosen: 1 },
+      [match(1), match(2)],
+      true,
+    );
+    const shown = (found: typeof fresh) => [...found.before, ...found.after];
+
+    expect(shown(fresh)[currentMatch(fresh)]).toEqual(match(5));
+    expect(shown(stepped)[currentMatch(stepped)]).toEqual(match(7));
+    expect(currentMatch(gathered(NOTHING_GATHERED, [match(1)], true))).toBe(0);
+  });
+
+  it("gathers no more than the match limit", () => {
+    const almost = gathered(
+      NOTHING_GATHERED,
+      Array.from({ length: MAX_MATCHES - 1 }, (_, page) => match(page)),
+      false,
+    );
+    const full = gathered(almost, [match(1), match(2), match(3)], true);
+
+    expect(full.before).toEqual([match(1)]);
+    expect(gathered(full, [match(4)], false)).toBe(full);
   });
 });

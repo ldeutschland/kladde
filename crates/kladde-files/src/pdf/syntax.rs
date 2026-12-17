@@ -3,6 +3,8 @@ use super::{
     object::{Dict, Object, Ref},
 };
 
+use std::collections::HashMap;
+
 const MAX_DEPTH: usize = 32;
 const MAX_ITEMS: usize = 1 << 20;
 const MAX_ENTRIES: usize = 4096;
@@ -332,6 +334,7 @@ impl<'a> Cursor<'a> {
 
     fn dict(&mut self, depth: usize) -> Result<Dict, Unreadable> {
         let mut dict = Dict::default();
+        let mut positions = HashMap::new();
 
         loop {
             self.skip_space();
@@ -349,7 +352,7 @@ impl<'a> Cursor<'a> {
             let key = self.name()?;
             let value = self.object(depth + 1)?;
 
-            dict.set(&key, value);
+            put_entry(&mut dict, &mut positions, key, value);
         }
     }
 
@@ -364,6 +367,22 @@ impl<'a> Cursor<'a> {
             _ => None,
         }
     }
+}
+
+fn put_entry(
+    dict: &mut Dict,
+    positions: &mut HashMap<Vec<u8>, usize>,
+    key: Vec<u8>,
+    value: Object,
+) {
+    if let Some(&at) = positions.get(&key) {
+        dict.0[at].1 = value;
+
+        return;
+    }
+
+    positions.insert(key.clone(), dict.0.len());
+    dict.0.push((key, value));
 }
 
 pub fn indirect(

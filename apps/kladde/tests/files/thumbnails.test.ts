@@ -55,6 +55,52 @@ describe("thumbnails", () => {
     expect(results[3]).toEqual([1, "QkJC"]);
   });
 
+  it("ask again once the file's document changed and share loads otherwise", async () => {
+    const before = vi.mocked(native.command).mock.calls.length;
+    const first = loadThumbnail(
+      "drive_thumbnail",
+      source("changing"),
+      false,
+      0,
+    );
+    const same = loadThumbnail("drive_thumbnail", source("changing"), false, 0);
+    const later = loadThumbnail(
+      "drive_thumbnail",
+      source("changing"),
+      false,
+      1,
+    );
+
+    await settled();
+    expect(vi.mocked(native.command).mock.calls.length - before).toBe(2);
+    pending.shift()?.([1, "QUFB"]);
+    pending.shift()?.([2, "QkJC"]);
+    expect(await first).toEqual([1, "QUFB"]);
+    expect(same).toBe(first);
+    expect(await later).toEqual([2, "QkJC"]);
+  });
+
+  it("forget an empty answer only when asked to", async () => {
+    const kept = loadThumbnail("drive_thumbnail", source("empty-kept"));
+    const forgotten = loadThumbnail(
+      "drive_thumbnail",
+      source("empty-forgotten"),
+      true,
+    );
+
+    await settled();
+    pending.shift()?.(null);
+    pending.shift()?.(null);
+    expect(await kept).toBeNull();
+    expect(await forgotten).toBeNull();
+    expect(loadThumbnail("drive_thumbnail", source("empty-kept"))).toBe(kept);
+    expect(
+      loadThumbnail("drive_thumbnail", source("empty-forgotten"), true),
+    ).not.toBe(forgotten);
+    await settled();
+    pending.shift()?.([1, "Q0ND"]);
+  });
+
   it("forget a failed load so the next try asks again", async () => {
     failing.add("broken");
     expect(await loadThumbnail("drive_thumbnail", source("broken"))).toBeNull();

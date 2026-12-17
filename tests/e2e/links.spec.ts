@@ -152,11 +152,13 @@ test("turns stored page links into references named after the page", async ({
       const note = JSON.parse(
         localStorage.getItem("kladde-test-notes") ?? "{}",
       )[id];
+      type Reference = { getAttributes: () => Record<string, string> };
+      const blocks = unpack(note.data).getXmlFragment("blocks");
+      const references = [
+        ...blocks.createTreeWalker((node) => node.nodeName === "pageLink"),
+      ].map((node) => (node as unknown as Reference).getAttributes());
 
-      return {
-        blocks: unpack(note.data).getXmlFragment("blocks").toString(),
-        body: String(note.body),
-      };
+      return { blocks: blocks.toString(), references, body: String(note.body) };
     }, ids.source);
 
   expect((await stored()).blocks).toContain(
@@ -169,8 +171,9 @@ test("turns stored page links into references named after the page", async ({
     .click();
   await expect(reference).toHaveText("Ziel");
   await expect
-    .poll(async () => (await stored()).blocks)
-    .toContain(`<pagelink page="${ids.target}"></pagelink>`);
+    .poll(async () => (await stored()).references)
+    .toEqual([{ page: ids.target }]);
+  expect((await stored()).blocks).not.toContain("<link ");
   await expect
     .poll(async () => (await stored()).body)
     .toContain(`[Ziel](kladde:${ids.target})`);

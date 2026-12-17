@@ -824,3 +824,253 @@ fn revision_hashes_pair_parts_with_their_digests() {
             .is_none()
     );
 }
+
+const DAY_SECONDS: i64 = 24 * 60 * 60;
+const LATER: i64 = NOW + 7 * DAY_SECONDS;
+
+fn second_file(drive: &mut Drive, entries: &[(Uuid, Any)]) -> Uuid {
+    let [file] = ids();
+
+    drive
+        .store
+        .save(
+            &[note(drive.space, file, FILE, None, file_data(entries))],
+            false,
+        )
+        .unwrap();
+
+    file
+}
+
+fn notebook_page(drive: &mut Drive) -> (Uuid, Uuid) {
+    let [notebook, page] = ids();
+
+    drive
+        .store
+        .save(
+            &[
+                note(notebook, notebook, "workspace", None, root_data(None)),
+                note(notebook, page, "page", None, file_data(&[])),
+            ],
+            false,
+        )
+        .unwrap();
+
+    (notebook, page)
+}
+
+fn orphan_card() -> Any {
+    Any::from(HashMap::from([
+        ("of".to_string(), Any::from(Uuid::new_v4().to_string())),
+        ("role".to_string(), Any::from("card")),
+        ("sha256".to_string(), Any::from(vec![Any::from(HASH)])),
+    ]))
+}
+
+fn with_orphan(data: &[u8], blob: Uuid) -> Vec<u8> {
+    let doc = Doc::new();
+    let derived = doc.get_or_insert_map("derived");
+
+    doc.transact_mut()
+        .apply_update(Update::decode_complete_v1(data).unwrap())
+        .unwrap();
+    derived.insert(&mut doc.transact_mut(), blob.to_string(), orphan_card());
+
+    state(&doc)
+}
+
+fn add_orphan(drive: &mut Drive, blob: Uuid) {
+    let stored = drive.store.get(drive.file).unwrap().unwrap();
+
+    merge_into(drive, &with_orphan(&stored.data, blob));
+}
+
+#[test]
+fn a_part_another_file_keeps_here_is_never_remembered_for_erasing() {
+    let parts = ids();
+    let (_, entries) = chain(parts);
+    let mut drive = open_drive(root_data(Some(retention(0, 5))), &entries);
+    let other = second_file(&mut drive, &[]);
+    let (space, docs) = (drive.space, [drive.file]);
+
+    drive
+        .store
+        .keep_part(space, other, parts[0], &PART_KEY)
+        .unwrap();
+    drive.store.prune_drive(space, &run(&docs, NOW)).unwrap();
+
+    assert_eq!(pruned_ids(&drive), BTreeSet::from([parts[1]]));
+
+    let erased = drive
+        .store
+        .erase_due(space, NOW + PRUNE_GRACE_SECONDS)
+        .unwrap();
+
+    assert_eq!(erased, vec![parts[1]]);
+    assert!(drive.store.has_part(space, parts[0]).unwrap());
+}
+
+#[test]
+fn a_part_another_file_claims_after_pruning_is_not_erased() {
+    let parts = ids();
+    let (_, entries) = chain(parts);
+    let mut drive = open_drive(root_data(Some(retention(0, 5))), &entries);
+    let other = second_file(&mut drive, &[]);
+    let (space, docs) = (drive.space, [drive.file]);
+
+    drive.store.prune_drive(space, &run(&docs, NOW)).unwrap();
+    drive
+        .store
+        .keep_part(space, other, parts[0], &PART_KEY)
+        .unwrap();
+
+    let erased = drive
+        .store
+        .erase_due(space, NOW + PRUNE_GRACE_SECONDS)
+        .unwrap();
+
+    assert_eq!(erased, vec![parts[1]]);
+    assert_eq!(drive.store.erased_files(space).unwrap(), vec![parts[1]]);
+    assert!(drive.store.has_part(space, parts[0]).unwrap());
+    assert!(pruned_ids(&drive).is_empty());
+}
+
+#[test]
+fn a_part_a_notebook_page_holds_on_this_device_is_neither_remembered_nor_erased() {
+    let parts = ids();
+    let (_, entries) = chain(parts);
+    let mut drive = open_drive(root_data(Some(retention(0, 5))), &entries);
+    let (notebook, page) = notebook_page(&mut drive);
+    let (space, docs) = (drive.space, [drive.file]);
+
+    drive
+        .store
+        .store_asset(notebook, page, parts[0], b"Anhang")
+        .unwrap();
+    drive.store.prune_drive(space, &run(&docs, NOW)).unwrap();
+
+    assert_eq!(pruned_ids(&drive), BTreeSet::from([parts[1]]));
+
+    drive
+        .store
+        .erase_due(space, NOW + PRUNE_GRACE_SECONDS)
+        .unwrap();
+
+    assert_eq!(drive.store.erased_files(space).unwrap(), vec![parts[1]]);
+}
+
+#[test]
+fn a_part_pruned_again_waits_a_full_grace_period_from_the_second_pruning() {
+    let parts = ids();
+    let (revisions, entries) = chain(parts);
+    let mut drive = open_drive(root_data(Some(retention(0, 5))), &entries);
+    let before = drive.store.get(drive.file).unwrap().unwrap().data;
+    let (space, docs) = (drive.space, [drive.file]);
+    let [reusing, newest] = ids();
+
+    drive.store.prune_drive(space, &run(&docs, NOW)).unwrap();
+
+    let reused = with_revision(
+        &before,
+        reusing,
+        entry(Some(revisions[2]), OLD_MS + 3, &[parts[0]]),
+    );
+    let from_b = with_revision(
+        &reused,
+        newest,
+        entry(Some(reusing), OLD_MS + 4, &[Uuid::new_v4()]),
+    );
+
+    merge_into(&mut drive, &from_b);
+    drive.store.prune_drive(space, &run(&docs, LATER)).unwrap();
+
+    let remembered = drive.store.pruned_blobs(space).unwrap();
+    let erased = drive
+        .store
+        .erase_due(space, NOW + PRUNE_GRACE_SECONDS)
+        .unwrap();
+
+    assert!(remembered.contains(&(parts[0], LATER + PRUNE_GRACE_SECONDS)));
+    assert_eq!(erased, vec![parts[1]]);
+}
+
+#[test]
+fn another_file_pruning_the_same_part_never_postpones_its_erasure() {
+    let parts = ids();
+    let (_, entries) = chain(parts);
+    let mut drive = open_drive(root_data(Some(retention(0, 5))), &entries);
+    let [first, second] = ids();
+    let other = second_file(
+        &mut drive,
+        &[
+            (first, entry(None, OLD_MS, &[parts[0]])),
+            (second, entry(Some(first), OLD_MS + 1, &[Uuid::new_v4()])),
+        ],
+    );
+    let space = drive.space;
+
+    drive
+        .store
+        .prune_drive(space, &run(&[drive.file], NOW))
+        .unwrap();
+    drive
+        .store
+        .prune_drive(space, &run(&[other], LATER))
+        .unwrap();
+
+    let remembered = drive.store.pruned_blobs(space).unwrap();
+
+    assert!(remembered.contains(&(parts[0], NOW + PRUNE_GRACE_SECONDS)));
+}
+
+#[test]
+fn an_orphan_swept_again_waits_a_full_grace_period_from_the_second_sweep() {
+    let (_, entries) = chain(ids());
+    let mut drive = open_drive(root_data(None), &entries);
+    let [orphan] = ids();
+    let (space, docs) = (drive.space, [drive.file]);
+
+    add_orphan(&mut drive, orphan);
+    drive.store.sweep_drive(space, &run(&docs, NOW)).unwrap();
+    add_orphan(&mut drive, orphan);
+
+    let swept = drive.store.sweep_drive(space, &run(&docs, LATER)).unwrap();
+
+    assert_eq!(swept, vec![drive.file]);
+    assert_eq!(
+        drive.store.pruned_blobs(space).unwrap(),
+        vec![(orphan, LATER + PRUNE_GRACE_SECONDS)]
+    );
+    assert!(
+        drive
+            .store
+            .erase_due(space, NOW + PRUNE_GRACE_SECONDS)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_stale_part_found_again_by_the_sweep_keeps_its_first_due_time() {
+    let (_, entries) = chain(ids());
+    let mut drive = open_drive(root_data(None), &entries);
+    let [unnamed] = ids();
+    let (space, file) = (drive.space, drive.file);
+    let first = real_now() + 2 * DAY_SECONDS;
+    let docs = [file];
+
+    drive
+        .store
+        .keep_part(space, file, unnamed, &PART_KEY)
+        .unwrap();
+    drive.store.sweep_drive(space, &run(&docs, first)).unwrap();
+    drive
+        .store
+        .sweep_drive(space, &run(&docs, first + DAY_SECONDS))
+        .unwrap();
+
+    assert_eq!(
+        drive.store.pruned_blobs(space).unwrap(),
+        vec![(unnamed, first + PRUNE_GRACE_SECONDS)]
+    );
+}
