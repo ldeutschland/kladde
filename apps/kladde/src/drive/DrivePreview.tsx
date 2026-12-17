@@ -16,7 +16,6 @@ import { Panel } from "../ui/dialog";
 import { editedVersion } from "./drive";
 import type { PreviewKind } from "./previewKinds";
 import { fileState, type Revision } from "./revisions";
-import { useSwipeStep } from "./useSwipeStep";
 import { readableVersionError } from "./useVersionUpload";
 import { ConflictBanner } from "./ConflictBanner";
 import { useFileState } from "./useFileState";
@@ -192,7 +191,6 @@ async function savedVersion(props: PreviewProps, file: EditedFile) {
 
 interface ViewedProps extends PreviewProps {
   kind: ViewKind;
-  editingChanged: (editing: boolean) => void;
 }
 
 function ViewedFile(props: ViewedProps) {
@@ -216,7 +214,6 @@ function ViewedFile(props: ViewedProps) {
       notify={props.notify}
       place={(url, _name, _copy, page) => placeRevision(props, url, page)}
       newVersion={editable ? (file) => savedVersion(props, file) : undefined}
-      editingChanged={props.editingChanged}
       close={props.close}
     />
   );
@@ -224,14 +221,9 @@ function ViewedFile(props: ViewedProps) {
 
 export function DrivePreview(props: PreviewProps) {
   const { shown, t, close } = props;
-  const [editing, setEditing] = useState(false);
-
-  useSwipeStep(editing ? null : (props.step ?? null));
 
   if (shown.kind === "image" || shown.kind === "pdf")
-    return (
-      <ViewedFile {...props} kind={shown.kind} editingChanged={setEditing} />
-    );
+    return <ViewedFile {...props} kind={shown.kind} />;
 
   return (
     <Panel title={shown.name} t={t} close={close} className="drivepreview">

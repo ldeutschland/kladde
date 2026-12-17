@@ -1,15 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAsk } from "../ui/dialog";
 import { useUndo } from "./useUndo";
 import type { ViewerProps } from "./viewing";
 
 export function useEditSession<S>(initial: S, props: ViewerProps) {
-  const { t, close, editingChanged } = props;
+  const { t, close } = props;
   const history = useUndo(initial);
   const [editing, setEditing] = useState(!!props.target.edit);
   const [ask, asking] = useAsk(t);
-
-  useEffect(() => editingChanged?.(editing), [editing, editingChanged]);
 
   async function mayDiscard() {
     if (!editing || !history.changed) return true;

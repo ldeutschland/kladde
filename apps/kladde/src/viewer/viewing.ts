@@ -29,7 +29,6 @@ export interface ViewerProps {
   notify: (text: string) => void;
   place: (url: string, name: string, copy: boolean, page?: number) => boolean;
   newVersion?: (edited: EditedFile) => Promise<string>;
-  editingChanged?: (editing: boolean) => void;
   close: () => void;
 }
 
