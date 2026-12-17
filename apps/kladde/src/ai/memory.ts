@@ -9,6 +9,7 @@ import {
   memoryRequest,
 } from "./prompts";
 import type { Entry, Notebook } from "../notebook/notebook";
+import { clippedText } from "../notebook/clippedText";
 import type { T } from "../locale/locale";
 import { keepBefore } from "../versions/versions";
 
@@ -59,8 +60,8 @@ async function localMemory(
 ) {
   const messages = memoryMessages(
     current,
-    exchange.question.slice(0, LOCAL_EXCHANGE_TEXT),
-    exchange.answer.slice(0, LOCAL_EXCHANGE_TEXT),
+    clippedText(exchange.question, LOCAL_EXCHANGE_TEXT),
+    clippedText(exchange.answer, LOCAL_EXCHANGE_TEXT),
   );
 
   try {

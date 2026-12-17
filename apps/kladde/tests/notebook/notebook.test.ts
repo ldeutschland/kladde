@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({
   saved: [] as string[][],
+  sent: [] as string[],
   refused: new Set<string>(),
   stored: new Set<string>(),
 }));
@@ -12,6 +13,8 @@ vi.mock("../../src/platform/native", () => ({
     if (name !== "save") return undefined;
     const ids = (args.notes as { id: string }[]).map((note) => note.id);
 
+    native.sent.push(JSON.stringify(args.notes));
+
     if (ids.some((id) => native.refused.has(id)))
       throw Error("Invalid notebook data");
     for (const id of ids) native.stored.add(id);
@@ -21,10 +24,13 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
-const { Notebook } = await import("../../src/notebook/notebook");
+const { MAX_TITLE, Notebook } = await import("../../src/notebook/notebook");
+
+const LONE_HALF = /\\ud[89a-f][0-9a-f]{2}/i;
 
 beforeEach(() => {
   native.saved = [];
+  native.sent = [];
   native.refused = new Set();
   native.stored = new Set();
 });
@@ -66,6 +72,20 @@ describe("saving", () => {
     await book.flush();
     expect(book.error).toBe("");
     expect(bad.rev).toBe(1);
+  });
+});
+
+describe("titles", () => {
+  it("never cut an emoji in half when a long title is shortened", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const page = book.add("x".repeat(MAX_TITLE - 1) + "😀");
+
+    book.rename("a" + "📚".repeat(MAX_TITLE));
+    await book.flush();
+
+    expect(book.pages.get(page.id)?.title).toBe("x".repeat(MAX_TITLE - 1));
+    expect(book.title).toBe("a" + "📚".repeat(MAX_TITLE / 2 - 1));
+    expect(native.sent.join("")).not.toMatch(LONE_HALF);
   });
 });
 

@@ -13,6 +13,7 @@ import {
   type Entry,
   type Kind,
 } from "../notebook/notebook";
+import { clippedText } from "../notebook/clippedText";
 import { pageBlocks, styleCallouts } from "../notebook/pageMarkdown";
 import { command } from "../platform/native";
 
@@ -63,7 +64,7 @@ function pageInfo(book: Notebook, entry: Entry): PageInfo {
 
 export async function saveQuickNote(book: Notebook, text: string) {
   const body = text.trim();
-  const title = body.split("\n")[0].slice(0, MAX_TITLE);
+  const title = clippedText(body.split("\n")[0], MAX_TITLE);
   const t = translator(notebookLanguage(book));
   const row = addRow(book, await quickNotesDatabase(book, t), title);
 

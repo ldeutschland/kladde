@@ -1,11 +1,13 @@
 import * as Y from "yjs";
 import { command } from "../platform/native";
 import {
+  MAX_TITLE,
   freshPage,
   loadState,
   type Notebook,
   type Stored,
 } from "../notebook/notebook";
+import { clippedText } from "../notebook/clippedText";
 import type { T, Word } from "../locale/locale";
 import { type RowPage, type StoredRow } from "../database/rowIndex";
 
@@ -285,7 +287,6 @@ export function syncDetails(
 }
 
 const NOT_COPIED = new Set(["workspace", "chat", "index"]);
-const MAX_TITLE = 200;
 
 type Known = Pick<Stored, "space" | "kind" | "title" | "parent">;
 
@@ -324,7 +325,7 @@ async function relist(book: Notebook, id: string, rescued: Set<string>) {
 
   book.pages.set(
     id,
-    freshPage(id, known.title.slice(0, MAX_TITLE), known.kind, parent),
+    freshPage(id, clippedText(known.title, MAX_TITLE), known.kind, parent),
   );
 
   return true;
@@ -344,7 +345,7 @@ async function relistRows(book: Notebook, database: string) {
 
     book.pages.setAll(
       missing.map(([id, title]) =>
-        freshPage(id, title.slice(0, MAX_TITLE), "row", database),
+        freshPage(id, clippedText(title, MAX_TITLE), "row", database),
       ),
     );
     after = next;

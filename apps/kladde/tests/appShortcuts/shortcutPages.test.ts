@@ -131,6 +131,14 @@ describe("saving from Shortcuts", () => {
     expect(book.pages.get(capped.id)?.parent).toBe(row?.parent);
   });
 
+  it("never cuts an emoji in half at the end of a long first line", async () => {
+    const kept = "x".repeat(MAX_TITLE - 1);
+    const note = await saveQuickNote(book, kept + "😀 und mehr\nRest");
+
+    expect(note.title).toBe(kept);
+    expect(book.pages.get(note.id)?.title.isWellFormed()).toBe(true);
+  });
+
   it("creates a page with a trimmed title and no blocks for blank text", async () => {
     const saved = await savePage(book, "  Plan  ", "   ");
     const page = entryOf(saved.id);

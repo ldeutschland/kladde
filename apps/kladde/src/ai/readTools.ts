@@ -11,6 +11,7 @@ import {
 } from "../search/search";
 import { blocks } from "../notebook/content";
 import { blockMarkdown } from "../notebook/pageMarkdown";
+import { clippedText } from "../notebook/clippedText";
 import { pagesLinkedIn } from "../notebook/links";
 import { withLinksHidden } from "../editor/pageLinkSpec";
 import { markdownForAi } from "./aiPages";
@@ -347,16 +348,18 @@ async function readPage(run: AgentRun, { id, args, excluded }: ToolRequest) {
   const entry = await run.entry(id, false);
   const offset = Number(args.offset ?? 0);
   const shown = (block: ReturnType<typeof blocks>[number]) =>
-    ("[b:" + block.id + "] " + blockMarkdown(block)).slice(0, BLOCK_TEXT);
+    clippedText("[b:" + block.id + "] " + blockMarkdown(block), BLOCK_TEXT);
 
   run.shared.add(id);
 
   return withLinksHidden(excluded, () =>
-    blocks(entry)
-      .slice(offset, offset + PAGE_BLOCKS)
-      .map(shown)
-      .join("\n")
-      .slice(0, PAGE_TEXT),
+    clippedText(
+      blocks(entry)
+        .slice(offset, offset + PAGE_BLOCKS)
+        .map(shown)
+        .join("\n"),
+      PAGE_TEXT,
+    ),
   );
 }
 

@@ -3,6 +3,7 @@ import { applyAutomations } from "../database/rules";
 import { pagesLinkedIn } from "./links";
 import { command } from "../platform/native";
 import { Pages } from "./pageIndex";
+import { clippedText } from "./clippedText";
 
 export type RootKind = "workspace" | "drive";
 export type Kind =
@@ -242,7 +243,9 @@ export class Notebook {
     return String(this.manifest.doc.getMap("meta").get("title") ?? "");
   }
   rename(title: string) {
-    this.manifest.doc.getMap("meta").set("title", title.slice(0, MAX_TITLE));
+    this.manifest.doc
+      .getMap("meta")
+      .set("title", clippedText(title, MAX_TITLE));
   }
   get settings() {
     return this.manifest.doc.getMap<unknown>("settings");
@@ -353,7 +356,7 @@ export class Notebook {
   ) {
     if (!mayMove(this.pages, id, parent) || this.pages.has(id))
       throw Error("Invalid parent or ID");
-    const page = freshPage(id, title.slice(0, MAX_TITLE), kind, parent);
+    const page = freshPage(id, clippedText(title, MAX_TITLE), kind, parent);
     const e = { id, doc: new Y.Doc(), rev: 0, kind };
 
     this.watch(e);

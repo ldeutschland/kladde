@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import { type FieldType } from "../database/types";
+import { clippedText } from "../notebook/clippedText";
 
 const PARENTHESIZED = /\s?\(([^()\s]*)\)/g;
 const NOTION_ADDRESS = /^https?:\/\/(?:www\.)?notion\.so\//i;
@@ -270,5 +271,5 @@ export function convertValue(
   if (column.type === "relation")
     return rowId(mentionIds(value)[0] ?? "") ?? "";
 
-  return withoutMentions(value).slice(0, MAX_VALUE_LENGTH);
+  return clippedText(withoutMentions(value), MAX_VALUE_LENGTH);
 }
