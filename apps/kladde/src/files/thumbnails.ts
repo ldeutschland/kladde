@@ -52,8 +52,9 @@ export function loadThumbnail(
   name: string,
   source: ThumbnailSource,
   forgetEmpty = false,
+  changes = 0,
 ) {
-  const key = [name, source.space, source.file].join(":");
+  const key = [name, source.space, source.file, changes].join(":");
   const known = cache.get(key);
 
   if (known) return known;

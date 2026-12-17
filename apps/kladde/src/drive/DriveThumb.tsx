@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FILE_PART_BYTES } from "../files/attachments";
 import { loadThumbnail, type Thumbnail } from "../files/thumbnails";
+import { useDocChanges } from "./docChanges";
 import type { DriveItem } from "./drive";
 import { iconOf } from "./driveIcons";
 import { quickLookable } from "./previewKinds";
@@ -29,9 +30,14 @@ function useSeen() {
   return { ref: setElement, seen };
 }
 
-async function driveThumbnail(space: string, item: DriveItem) {
+async function driveThumbnail(space: string, item: DriveItem, changes: number) {
   const source = { space, doc: item.id, file: item.revision ?? "" };
-  const found = await loadThumbnail("drive_thumbnail", source, FORGET_EMPTY);
+  const found = await loadThumbnail(
+    "drive_thumbnail",
+    source,
+    FORGET_EMPTY,
+    changes,
+  );
   const looked = quickLookable(item) && item.size <= MAX_THUMBNAIL_BYTES;
 
   if (found || !looked) return found;
@@ -40,29 +46,51 @@ async function driveThumbnail(space: string, item: DriveItem) {
     "drive_quick_look_thumbnail",
     { ...source, name: item.name },
     FORGET_EMPTY,
+    changes,
   );
 }
 
+interface Shown {
+  of: string;
+  preview: Thumbnail;
+}
+
 function useDriveThumbnail(space: string, item: DriveItem, wanted: boolean) {
-  const [preview, setPreview] = useState<Thumbnail>(null);
+  const [shown, setShown] = useState<Shown>();
   const { id, revision, name, size, type, kind, parent, modified } = item;
+  const changes = useDocChanges(id);
+  const of = [space, id, revision].join(":");
 
   useEffect(() => {
+    if (!wanted || kind !== "file" || !revision) return;
     let current = true;
-    const shown = { id, revision, name, size, type, kind, parent, modified };
+    const file = { id, revision, name, size, type, kind, parent, modified };
 
-    setPreview(null);
-    if (wanted && kind === "file" && revision)
-      void driveThumbnail(space, { ...shown, archived: null }).then(
-        (found) => current && setPreview(found),
-      );
+    void driveThumbnail(space, { ...file, archived: null }, changes).then(
+      (preview) => {
+        if (current && preview) setShown({ of, preview });
+      },
+    );
 
     return () => {
       current = false;
     };
-  }, [space, id, revision, name, size, type, kind, parent, modified, wanted]);
+  }, [
+    space,
+    id,
+    revision,
+    name,
+    size,
+    type,
+    kind,
+    parent,
+    modified,
+    wanted,
+    changes,
+    of,
+  ]);
 
-  return preview;
+  return shown?.of === of ? shown.preview : null;
 }
 
 export function DriveThumb({

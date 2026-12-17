@@ -5,6 +5,7 @@ import type { Notebook } from "../notebook/notebook";
 import { FILE_ID } from "../files/attachments";
 import { command } from "../platform/native";
 import { applyRemote } from "../sync/sync";
+import { noteDocChange } from "./docChanges";
 import { localDriveId, openDrive, type OpenedDrive } from "./drive";
 
 interface DriveState {
@@ -28,16 +29,29 @@ function changed(drive: Notebook) {
   for (const watcher of watchers) watcher();
 }
 
+function changedFile(drive: Notebook, payload: ChangedDoc | null) {
+  const { space, id } = payload ?? {};
+  const named = typeof id === "string" && FILE_ID.test(id);
+
+  return space === drive.id && named ? id : null;
+}
+
 function follow(drive: Notebook) {
+  drive.onSaved = (saved) => saved.forEach((entry) => noteDocChange(entry.id));
   if (!isTauri()) return;
   void listen<ChangedDoc>("sync-doc", ({ payload }) => {
-    const { space, id } = payload ?? {};
+    const id = changedFile(drive, payload);
 
-    if (space !== drive.id || typeof id !== "string" || !FILE_ID.test(id))
-      return;
+    if (!id) return;
     void applyRemote(drive, id)
       .then(() => changed(drive))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .then(() => noteDocChange(id));
+  });
+  void listen<ChangedDoc>("drive-card", ({ payload }) => {
+    const id = changedFile(drive, payload);
+
+    if (id) noteDocChange(id);
   });
 }
 

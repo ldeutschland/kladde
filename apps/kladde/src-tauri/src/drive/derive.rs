@@ -21,8 +21,9 @@ use kladde_store::{
     },
 };
 
+use serde::Serialize;
 use std::{collections::BTreeSet, path::Path, sync::Mutex};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -35,6 +36,13 @@ const MAX_TRIED_THUMBNAILS: usize = 4096;
 static TRIED_THUMBNAILS: Mutex<BTreeSet<(Uuid, Uuid)>> = Mutex::new(BTreeSet::new());
 static COMPLETING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const REMOTE: &str = "remote";
+const CARD_CHANGED: &str = "drive-card";
+
+#[derive(Clone, Serialize)]
+struct ChangedCard {
+    space: Uuid,
+    id: Uuid,
+}
 
 pub struct Found {
     pub extraction: Extraction,
@@ -285,21 +293,25 @@ fn record(app: &AppHandle, vault: &Vault, job: &AttachmentJob, made: &Made) -> R
         store.record_derived(job.space, job.doc, &found)
     });
 
-    settled(app, vault, job.space, &found, recorded)
+    settled(app, vault, job, &found, recorded)
 }
 
 fn settled(
     app: &AppHandle,
     vault: &Vault,
-    space: Uuid,
+    job: &AttachmentJob,
     found: &[Derived],
     recorded: Result<bool, String>,
 ) -> Result<(), String> {
+    let (space, id) = (job.space, job.doc);
+
     if !matches!(recorded, Ok(true)) {
         forget_unrecorded(app, vault, space, found);
 
         return recorded.map(drop);
     }
+
+    let _ = app.emit(CARD_CHANGED, ChangedCard { space, id });
 
     if for_space(vault, app, space).is_ok() {
         start_upload(app, space);
@@ -376,7 +388,7 @@ pub async fn complete_thumbnail(
     let replaced = vault.access(app, |store| {
         store.replace_card(job.space, job.doc, card.id, &fresh)
     });
-    let _ = settled(app, vault, job.space, &[fresh], replaced);
+    let _ = settled(app, vault, &job, &[fresh], replaced);
 }
 
 pub async fn derive_locally(
