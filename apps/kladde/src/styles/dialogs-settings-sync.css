@@ -560,17 +560,18 @@ button.dangerlink svg.lucide {
   .home[data-drop]::after {
     animation: fade 0.15s ease-out;
   }
-  .boardcard[data-drop]::after {
-    animation: dropline 0.14s ease-out;
-  }
-  .column[data-drop]::after {
-    animation: fade 0.15s ease-out;
-  }
-  .boardcard.floating {
+  .boardcard.floating,
+  .columnfloat {
     animation: lift 0.14s ease-out;
   }
-  .boardcard[data-lifted] {
-    transition: opacity 0.12s ease;
+  .boardcard.floating[data-settling],
+  .columnfloat[data-settling] {
+    transition:
+      left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+      top 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+      rotate 0.18s ease-out,
+      scale 0.18s ease-out,
+      box-shadow 0.18s ease-out;
   }
   @keyframes lift {
     from {
@@ -578,11 +579,6 @@ button.dangerlink svg.lucide {
       scale: 1;
       box-shadow: var(--card-shadow);
     }
-  }
-  .column {
-    transition:
-      background-color 0.15s ease,
-      box-shadow 0.15s ease;
   }
   @keyframes dropline {
     from {

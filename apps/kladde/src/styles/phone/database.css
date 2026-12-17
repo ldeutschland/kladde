@@ -63,6 +63,12 @@ body:has(.phone) .rowviewport.table .datarow {
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
 }
+.phone .board[data-dragging] {
+  scroll-snap-type: none;
+}
+.phone .cardslot {
+  border-radius: 12px;
+}
 .phone .column {
   flex-basis: min(280px, 78vw);
   scroll-snap-align: start;

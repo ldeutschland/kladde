@@ -1,7 +1,9 @@
 import {
+  Fragment,
   useRef,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
@@ -10,6 +12,7 @@ import {
   useCardDrag,
   useColumnDrag,
   type CardDrag,
+  type CardPlace,
   type ColumnDrag,
 } from "./cardDrag";
 import { type Row } from "../database/types";
@@ -17,6 +20,7 @@ import { Cell } from "./Cell";
 import { boardColumns, type Arranged } from "./arrange";
 import { cardMove, type CardMove } from "./boardMoves";
 import type { RowActions, ViewContext } from "./types";
+import { useSlide } from "./useSlide";
 
 export const CARD_STEP = 60;
 const MOVE_KEYS = new Map<string, [number, number]>([
@@ -25,9 +29,8 @@ const MOVE_KEYS = new Map<string, [number, number]>([
   ["ArrowLeft", [-1, 0]],
   ["ArrowRight", [1, 0]],
 ]);
+const COLUMN_END = "";
 const MOVE_SHORTCUTS = "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight";
-
-type Side = "before" | "after";
 
 function CardContent({
   row,
@@ -58,29 +61,47 @@ function CardContent({
   );
 }
 
-function FloatingCard({
+function Floating({
   drag,
-  result,
-  arranged,
-  context,
+  className,
+  tint,
+  children,
 }: {
-  drag: CardDrag | null;
-  result: Row[];
-  arranged: Arranged;
-  context: ViewContext;
+  drag: CardDrag | ColumnDrag;
+  className: string;
+  tint?: number;
+  children: ReactNode;
 }) {
-  const dragged = drag && result.find((r) => r.id === drag.id);
+  return (
+    <>
+      {!drag.settling && <div className="dragshield" />}
+      <div
+        className={className}
+        aria-hidden="true"
+        data-tint={tint}
+        data-settling={drag.settling || undefined}
+        style={{ left: drag.x, top: drag.y, width: drag.width }}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
 
-  if (!drag || !dragged) return null;
+function FloatingCard({ board }: { board: BoardScope }) {
+  const { drag, result, arranged, context, actions } = board;
+  const row = drag && result.find((r) => r.id === drag.id);
+
+  if (!drag || !row) return null;
 
   return (
-    <div
+    <Floating
+      drag={drag}
       className="boardcard floating"
-      aria-hidden="true"
-      style={{ left: drag.x, top: drag.y, width: drag.width }}
+      tint={actions.tint(row)}
     >
-      <CardContent row={dragged} arranged={arranged} context={context} />
-    </div>
+      <CardContent row={row} arranged={arranged} context={context} />
+    </Floating>
   );
 }
 
@@ -94,19 +115,34 @@ function ColumnTag({ label, board }: { label: string; board: BoardScope }) {
   );
 }
 
-function FloatingColumn({ board }: { board: BoardScope }) {
-  const drag = board.columnDrag;
+function ColumnTitle({ label, board }: { label: string; board: BoardScope }) {
+  return (
+    <>
+      <ColumnTag label={label} board={board} />
+      <span className="count">
+        {board.arranged.grouped.get(label)?.length ?? 0}
+      </span>
+    </>
+  );
+}
 
-  if (!drag) return null;
+function FloatingColumn({ board }: { board: BoardScope }) {
+  const { columnDrag, arranged, context, actions, cardLimit } = board;
+
+  if (!columnDrag) return null;
+  const cards = arranged.grouped.get(columnDrag.id) ?? [];
 
   return (
-    <div
-      className="columnfloat"
-      aria-hidden="true"
-      style={{ left: drag.x, top: drag.y, width: drag.width }}
-    >
-      <ColumnTag label={drag.label} board={board} />
-    </div>
+    <Floating drag={columnDrag} className="columnfloat">
+      <header>
+        <ColumnTitle label={columnDrag.id} board={board} />
+      </header>
+      {cards.slice(0, cardLimit).map((row) => (
+        <div className="boardcard" key={row.id} data-tint={actions.tint(row)}>
+          <CardContent row={row} arranged={arranged} context={context} />
+        </div>
+      ))}
+    </Floating>
   );
 }
 
@@ -127,41 +163,33 @@ type BoardScope = BoardProps &
   ReturnType<typeof boardMoves> & {
     columnDrag: ColumnDrag | null;
     startColumn: (e: PointerEvent<HTMLElement>, label: string) => void;
-    columnLine: { label: string; side: Side } | null;
+    columnOrder: string[];
   };
 
-function cardLine(drag: CardDrag | null, label: string, shown: Row[]) {
-  if (!drag || drag.column !== label) return null;
-  if (shown.findIndex((row) => row.id === drag.id) === drag.index) return null;
-  const rest = shown.filter((row) => row.id !== drag.id);
-  const before = rest[drag.index];
+function slotBefore(drag: CardDrag | null, label: string, shown: Row[]) {
+  if (drag?.place.column !== label) return undefined;
+  const others = shown.filter((row) => row.id !== drag.id);
 
-  if (before) return { id: before.id, side: "before" as const };
-  const last = rest.at(-1);
-
-  return last ? { id: last.id, side: "after" as const } : null;
+  return others[drag.place.index]?.id ?? COLUMN_END;
 }
 
-function lineBetweenColumns(drag: ColumnDrag | null, columns: string[]) {
-  if (!drag || columns.indexOf(drag.label) === drag.index) return null;
-  const others = columns.filter((label) => label !== drag.label);
-  const before = others[drag.index];
-
-  if (before !== undefined) return { label: before, side: "before" as const };
-  const last = others.at(-1);
-
-  return last === undefined ? null : { label: last, side: "after" as const };
+function CardSlot({ drag }: { drag: CardDrag }) {
+  return (
+    <div
+      className="cardslot"
+      aria-hidden="true"
+      style={{ height: drag.height }}
+    />
+  );
 }
 
 function BoardCard({
   row,
   label,
-  line,
   board,
 }: {
   row: Row;
   label: string;
-  line: ReturnType<typeof cardLine>;
   board: BoardScope;
 }) {
   const { context, arranged, actions, drag } = board;
@@ -172,7 +200,6 @@ function BoardCard({
       data-card={row.id}
       data-tint={actions.tint(row)}
       data-lifted={drag?.id === row.id || undefined}
-      data-drop={line?.id === row.id ? line.side : undefined}
       aria-keyshortcuts={MOVE_SHORTCUTS}
       onPointerDown={(e) => board.start(e, row.id)}
       onKeyDown={(e) => board.keyMove(e, row.id, label)}
@@ -187,32 +214,31 @@ function BoardCard({
 }
 
 function BoardColumn({ label, board }: { label: string; board: BoardScope }) {
-  const { context, arranged, result, cardLimit, drag, columnLine } = board;
+  const { context, arranged, cardLimit, drag, columnDrag } = board;
   const { t } = context;
   const cards = arranged.grouped.get(label) ?? [];
   const shown = cards.slice(0, cardLimit);
-  const line = cardLine(drag, label, shown);
-  const dragged = drag && result.find((r) => r.id === drag.id);
-  const over =
-    !!dragged &&
-    drag.column === label &&
-    (dragged.values[arranged.group] ?? "") !== label;
+  const slot = slotBefore(drag, label, shown);
 
   return (
     <section
       className="column"
       data-column={label}
-      data-over={over || undefined}
-      data-lifted={board.columnDrag?.label === label || undefined}
-      data-drop={columnLine?.label === label ? columnLine.side : undefined}
+      data-lifted={columnDrag?.id === label || undefined}
+      style={{
+        order: columnDrag ? board.columnOrder.indexOf(label) : undefined,
+      }}
     >
       <header onPointerDown={(e) => board.startColumn(e, label)}>
-        <ColumnTag label={label} board={board} />
-        <span className="count">{cards.length}</span>
+        <ColumnTitle label={label} board={board} />
       </header>
       {shown.map((r) => (
-        <BoardCard key={r.id} row={r} label={label} line={line} board={board} />
+        <Fragment key={r.id}>
+          {drag && slot === r.id && <CardSlot drag={drag} />}
+          <BoardCard row={r} label={label} board={board} />
+        </Fragment>
       ))}
+      {drag && slot === COLUMN_END && <CardSlot drag={drag} />}
       {cards.length > cardLimit && (
         <button
           className="more"
@@ -258,6 +284,14 @@ function refocus(board: HTMLElement | null, id: string) {
   );
 }
 
+function withColumnAt(columns: string[], label: string, index: number) {
+  const next = columns.filter((column) => column !== label);
+
+  next.splice(index, 0, label);
+
+  return next;
+}
+
 function boardMoves(
   props: BoardProps,
   columns: string[],
@@ -278,12 +312,11 @@ function boardMoves(
   };
 
   return {
-    dropCard: (id: string, column: string, index: number) =>
-      void moved(id, column, index),
+    dropCard: (id: string, { column, index }: CardPlace) =>
+      moved(id, column, index),
     dropColumn: (label: string, index: number) => {
-      const next = columns.filter((column) => column !== label);
+      const next = withColumnAt(columns, label, index);
 
-      next.splice(index, 0, label);
       if (next.some((column, i) => column !== columns[i]))
         props.arrangeColumns(next);
     },
@@ -313,24 +346,25 @@ export function BoardView(props: BoardProps) {
     ...moves,
     columnDrag,
     startColumn,
-    columnLine: lineBetweenColumns(columnDrag, columns),
+    columnOrder: columnDrag
+      ? withColumnAt(columns, columnDrag.id, columnDrag.place)
+      : columns,
   };
+  const lifted = cardDrag.drag ?? columnDrag;
+
+  useSlide(element);
 
   return (
     <div
       ref={element}
       className="board"
-      data-dragging={!!(cardDrag.drag || columnDrag) || undefined}
+      data-dragging={!!lifted || undefined}
+      style={{ minHeight: lifted?.boardHeight }}
     >
       {columns.map((label) => (
         <BoardColumn key={label} label={label} board={board} />
       ))}
-      <FloatingCard
-        drag={cardDrag.drag}
-        result={props.result}
-        arranged={arranged}
-        context={context}
-      />
+      <FloatingCard board={board} />
       <FloatingColumn board={board} />
     </div>
   );

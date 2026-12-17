@@ -3,6 +3,9 @@
 .gallerycard[data-tint] {
   background: color-mix(in srgb, var(--tint, var(--tag-0)) 55%, transparent);
 }
+.boardcard.floating[data-tint] {
+  background: color-mix(in srgb, var(--tint, var(--tag-0)) 55%, var(--card));
+}
 [data-tint="1"] {
   --tint: var(--tag-1);
 }

@@ -1,21 +1,37 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { followPointer, type Pointer } from "./pointerDrag";
 
-export interface CardDrag {
-  id: string;
-  x: number;
-  y: number;
-  width: number;
-  column: string | null;
+const SETTLE_MS = 180;
+const CARD = ".boardcard[data-card]";
+const COLUMN = ".column[data-column]";
+
+export interface CardPlace {
+  column: string;
   index: number;
 }
 
-export interface ColumnDrag {
-  label: string;
+export interface BoardDrag<Place> {
+  id: string;
+  place: Place;
   x: number;
   y: number;
   width: number;
-  index: number;
+  height: number;
+  boardHeight: number;
+  settling: boolean;
+}
+
+export type CardDrag = BoardDrag<CardPlace>;
+export type ColumnDrag = BoardDrag<number>;
+
+type Drop<Place> = (id: string, place: Place) => Promise<void> | void | null;
+
+interface DragKind<Place> {
+  item: string;
+  slot: string;
+  home: (board: HTMLElement, item: HTMLElement) => Place;
+  placeAt: (board: HTMLElement, pointer: Pointer, id: string) => Place | null;
+  drop: Drop<Place>;
 }
 
 function middle(element: Element, axis: "x" | "y") {
@@ -32,84 +48,145 @@ function slotAt(elements: Element[], position: number, axis: "x" | "y") {
   return index < 0 ? elements.length : index;
 }
 
-function columnsOf(board: HTMLElement | null) {
-  return [...(board?.querySelectorAll<HTMLElement>("[data-column]") ?? [])];
+function columnsOf(board: HTMLElement) {
+  return [...board.querySelectorAll<HTMLElement>(COLUMN)];
 }
 
-function columnAt(board: HTMLElement | null, x: number) {
-  return columnsOf(board).find((column) => {
-    const box = column.getBoundingClientRect();
-
-    return x >= box.left && x <= box.right;
-  });
+function cardsOf(column: HTMLElement) {
+  return [...column.querySelectorAll<HTMLElement>(CARD)];
 }
 
-function cardTarget(board: HTMLElement | null, pointer: Pointer, id: string) {
-  const column = columnAt(board, pointer.x);
+function distanceTo(element: Element, x: number) {
+  const box = element.getBoundingClientRect();
 
-  if (!column) return { column: null, index: 0 };
-  const cards = [
-    ...column.querySelectorAll<HTMLElement>(".boardcard[data-card]"),
-  ].filter((card) => card.dataset.card !== id);
+  return Math.max(box.left - x, x - box.right, 0);
+}
+
+function columnAt(board: HTMLElement, x: number) {
+  if (distanceTo(board, x) > 0) return undefined;
+
+  return columnsOf(board).sort(
+    (a, b) => distanceTo(a, x) - distanceTo(b, x),
+  )[0];
+}
+
+function cardHome(_board: HTMLElement, card: HTMLElement): CardPlace {
+  const column = card.closest<HTMLElement>(COLUMN);
 
   return {
-    column: column.dataset.column ?? "",
-    index: slotAt(cards, pointer.y, "y"),
+    column: column?.dataset.column ?? "",
+    index: column ? cardsOf(column).indexOf(card) : 0,
   };
 }
 
-function columnTarget(board: HTMLElement | null, x: number, label: string) {
+function cardPlace(
+  board: HTMLElement,
+  pointer: Pointer,
+  id: string,
+): CardPlace | null {
+  const column = columnAt(board, pointer.x);
+
+  if (!column) return null;
+  const others = cardsOf(column).filter((card) => card.dataset.card !== id);
+
+  return {
+    column: column.dataset.column ?? "",
+    index: slotAt(others, pointer.y, "y"),
+  };
+}
+
+function columnHome(board: HTMLElement, column: HTMLElement) {
+  return columnsOf(board).indexOf(column);
+}
+
+function columnPlace(board: HTMLElement, pointer: Pointer, label: string) {
   const others = columnsOf(board).filter(
     (column) => column.dataset.column !== label,
   );
 
-  return slotAt(others, x, "x");
+  return slotAt(others, pointer.x, "x");
 }
 
-function useDragState<T>() {
-  const [drag, setDrag] = useState<T | null>(null);
+function pause(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function liftedAt<Place>(
+  board: HTMLElement,
+  item: HTMLElement,
+  id: string,
+  place: Place,
+): BoardDrag<Place> {
+  const box = item.getBoundingClientRect();
+
+  return {
+    id,
+    place,
+    x: box.left,
+    y: box.top,
+    width: box.width,
+    height: box.height,
+    boardHeight: board.offsetHeight,
+    settling: false,
+  };
+}
+
+function useBoardDrag<Place>(kind: DragKind<Place>) {
+  const [drag, setDrag] = useState<BoardDrag<Place> | null>(null);
   const cancel = useRef<(() => void) | null>(null);
+  const dragged = useRef(false);
 
   useEffect(() => () => cancel.current?.(), []);
 
-  return { drag, setDrag, cancel };
-}
+  function clear() {
+    cancel.current = null;
+    setDrag(null);
+    setTimeout(() => {
+      dragged.current = false;
+    });
+  }
 
-export function useCardDrag(
-  drop: (id: string, column: string, index: number) => void,
-) {
-  const { drag, setDrag, cancel } = useDragState<CardDrag>();
-  const dragged = useRef(false);
+  function settle(board: HTMLElement, at: BoardDrag<Place>) {
+    const slot = board.querySelector(kind.slot)?.getBoundingClientRect();
+
+    setDrag({
+      ...at,
+      x: slot?.left ?? at.x,
+      y: slot?.top ?? at.y,
+      settling: true,
+    });
+
+    return Promise.all([kind.drop(at.id, at.place), pause(SETTLE_MS)]);
+  }
 
   function start(e: PointerEvent<HTMLElement>, id: string) {
-    if (e.button !== 0 || cancel.current) return;
     const board = e.currentTarget.closest<HTMLElement>(".board");
-    const card = e.currentTarget.getBoundingClientRect();
-    let target: ReturnType<typeof cardTarget> | null = null;
+    const item = e.currentTarget.closest<HTMLElement>(kind.item);
+
+    if (e.button !== 0 || cancel.current || !board || !item) return;
+    const lifted = liftedAt(board, item, id, kind.home(board, item));
+    let current: BoardDrag<Place> | null = null;
+    let settled: Promise<unknown> | null = null;
 
     cancel.current = followPointer(e, board, {
       begin: () => {
         dragged.current = true;
       },
       move: (pointer) => {
-        target = cardTarget(board, pointer, id);
-        setDrag({
-          id,
-          x: card.left + pointer.dx,
-          y: card.top + pointer.dy,
-          width: card.width,
-          ...target,
-        });
+        current = {
+          ...lifted,
+          x: lifted.x + pointer.dx,
+          y: lifted.y + pointer.dy,
+          place: kind.placeAt(board, pointer, id) ?? lifted.place,
+        };
+        setDrag(current);
       },
       release: () => {
-        if (target?.column != null) drop(id, target.column, target.index);
+        if (current) settled = settle(board, current);
       },
       finish: () => {
-        cancel.current = null;
-        setDrag(null);
-        setTimeout(() => {
-          dragged.current = false;
-        });
+        if (settled) void settled.finally(clear);
+        else clear();
       },
     });
   }
@@ -117,36 +194,24 @@ export function useCardDrag(
   return { drag, start, wasDragged: () => dragged.current };
 }
 
-export function useColumnDrag(drop: (label: string, index: number) => void) {
-  const { drag, setDrag, cancel } = useDragState<ColumnDrag>();
+export function useCardDrag(drop: Drop<CardPlace>) {
+  return useBoardDrag<CardPlace>({
+    item: CARD,
+    slot: ".cardslot",
+    home: cardHome,
+    placeAt: cardPlace,
+    drop,
+  });
+}
 
-  function start(e: PointerEvent<HTMLElement>, label: string) {
-    if (e.button !== 0 || cancel.current) return;
-    const board = e.currentTarget.closest<HTMLElement>(".board");
-    const head = e.currentTarget.getBoundingClientRect();
-    let index: number | null = null;
-
-    cancel.current = followPointer(e, board, {
-      begin: () => {},
-      move: (pointer) => {
-        index = columnTarget(board, pointer.x, label);
-        setDrag({
-          label,
-          x: head.left + pointer.dx,
-          y: head.top + pointer.dy,
-          width: head.width,
-          index,
-        });
-      },
-      release: () => {
-        if (index !== null) drop(label, index);
-      },
-      finish: () => {
-        cancel.current = null;
-        setDrag(null);
-      },
-    });
-  }
+export function useColumnDrag(drop: Drop<number>) {
+  const { drag, start } = useBoardDrag<number>({
+    item: COLUMN,
+    slot: ".column[data-lifted]",
+    home: columnHome,
+    placeAt: columnPlace,
+    drop,
+  });
 
   return { columnDrag: drag, startColumn: start };
 }

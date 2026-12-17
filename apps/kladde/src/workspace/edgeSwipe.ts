@@ -21,7 +21,7 @@ interface Sample {
   time: number;
 }
 
-function reducedMotion() {
+export function reducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
