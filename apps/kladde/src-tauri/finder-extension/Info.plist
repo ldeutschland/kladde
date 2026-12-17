@@ -8,6 +8,14 @@
 	<string>Kladde Drive</string>
 	<key>CFBundleExecutable</key>
 	<string>KladdeDrive</string>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleSymbolName</key>
+			<string>kladde</string>
+		</dict>
+	</dict>
 	<key>CFBundleIdentifier</key>
 	<string></string>
 	<key>CFBundleInfoDictionaryVersion</key>

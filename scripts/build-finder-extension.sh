@@ -6,7 +6,11 @@ sources=apps/kladde/src-tauri
 bundle="$directory/KladdeDrive.appex"
 test -f "$bundle/Contents/Info.plist"
 test -f "$directory/finder.entitlements"
-mkdir -p "$bundle/Contents/MacOS"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+xcrun actool "$sources/finder-extension/Assets.xcassets" --compile "$bundle/Contents/Resources" \
+  --platform macosx --minimum-deployment-target "${MACOSX_DEPLOYMENT_TARGET:-26.0}" \
+  --errors --warnings --output-format human-readable-text
+test -f "$bundle/Contents/Resources/Assets.car"
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -application-extension \
   -module-name KladdeDrive \
   -target "$(uname -m)-apple-macos${MACOSX_DEPLOYMENT_TARGET:-26.0}" \
