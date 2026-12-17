@@ -1,4 +1,5 @@
 use super::{
+    eviction::note_use,
     exchange,
     journal::Item,
     refresh,
@@ -38,6 +39,7 @@ pub struct Edit {
     pub parent: Option<Uuid>,
     pub file: Option<Uuid>,
     pub modified: i64,
+    pub used: bool,
 }
 
 fn named(name: &str) -> Result<String, String> {
@@ -144,7 +146,11 @@ pub async fn create_file(app: &AppHandle, new: NewFile) -> Result<Item, String> 
         picked: picked.clone(),
     };
 
-    asked(app, change, Some(&picked)).await
+    let created = asked(app, change, Some(&picked)).await?;
+
+    note_use(app, created.id);
+
+    Ok(created)
 }
 
 fn content_of(edit: &Edit, item: &Item) -> Result<Option<Picked>, String> {
@@ -172,6 +178,10 @@ pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
     }
 
     let picked = content_of(&edit, &item)?;
+
+    if edit.used || picked.is_some() {
+        note_use(app, edit.id);
+    }
 
     if name.is_none() && !moved && picked.is_none() {
         return Ok(item);
@@ -214,6 +224,8 @@ pub async fn fetch(app: &AppHandle, id: Uuid) -> Result<(Uuid, Item), String> {
 
         return Err(UNAVAILABLE.into());
     }
+
+    note_use(app, id);
 
     Ok((token, item))
 }

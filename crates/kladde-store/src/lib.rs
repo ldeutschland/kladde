@@ -14,6 +14,7 @@ mod drive_search;
 pub mod drive_text;
 mod drive_tree;
 mod drive_versions;
+mod finder_use;
 mod history;
 mod listing;
 mod local_parts;

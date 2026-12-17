@@ -1,6 +1,6 @@
 use kladde_store::DriveEntry;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 pub const PAGE: usize = 500;
@@ -18,6 +18,14 @@ pub struct Item {
     pub size: u64,
     pub modified: i64,
     pub revision: Option<Uuid>,
+    pub kept: bool,
+    pub uploaded: bool,
+}
+
+#[derive(Default)]
+pub struct Marks {
+    pub pins: BTreeSet<Uuid>,
+    pub unsent: BTreeSet<Uuid>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -115,19 +123,42 @@ fn parent_of(entry: &DriveEntry, folders: &HashMap<Uuid, Option<Uuid>>) -> Optio
     entry.parent.filter(|parent| folders.contains_key(parent))
 }
 
-pub fn placed(entries: Vec<DriveEntry>) -> Vec<Item> {
+fn is_kept(folders: &HashMap<Uuid, Option<Uuid>>, pins: &BTreeSet<Uuid>, start: Uuid) -> bool {
+    let mut at = Some(start);
+    let mut steps = 0;
+
+    while let Some(id) = at.filter(|_| steps <= MAX_DEPTH) {
+        if pins.contains(&id) {
+            return true;
+        }
+
+        steps += 1;
+        at = folders.get(&id).copied().flatten();
+    }
+
+    false
+}
+
+pub fn placed(entries: Vec<DriveEntry>, marks: &Marks) -> Vec<Item> {
     let folders = rooted_folders(&entries);
 
     entries
         .into_iter()
-        .map(|entry| Item {
-            parent: parent_of(&entry, &folders),
-            id: entry.id,
-            name: shown_name(&entry.name),
-            folder: entry.folder,
-            size: entry.size,
-            modified: entry.modified,
-            revision: entry.revision,
+        .map(|entry| {
+            let parent = parent_of(&entry, &folders);
+            let pinned_above = parent.is_some_and(|above| is_kept(&folders, &marks.pins, above));
+
+            Item {
+                parent,
+                id: entry.id,
+                name: shown_name(&entry.name),
+                folder: entry.folder,
+                size: entry.size,
+                modified: entry.modified,
+                revision: entry.revision,
+                kept: marks.pins.contains(&entry.id) || pinned_above,
+                uploaded: entry.folder || !marks.unsent.contains(&entry.id),
+            }
         })
         .collect()
 }

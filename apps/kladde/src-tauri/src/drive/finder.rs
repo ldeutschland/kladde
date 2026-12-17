@@ -1,5 +1,5 @@
-use crate::notebook::vault::Vault;
-use journal::Journal;
+use crate::{attachments::uploads::upload_marker, notebook::vault::Vault};
+use journal::{Journal, Marks};
 use kladde_store::DRIVE;
 use serde::Serialize;
 use std::{
@@ -28,10 +28,12 @@ pub(super) struct Running {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FinderStatus {
     available: bool,
     enabled: bool,
     allowed: bool,
+    evict_days: u32,
 }
 
 static RUNNING: LazyLock<Mutex<Option<Running>>> = LazyLock::new(Mutex::default);
@@ -71,11 +73,24 @@ fn refresh(app: &AppHandle) {
         return;
     };
 
-    let Ok(entries) = vault.read(app, |store| store.drive_tree(space)) else {
+    let sent =
+        super::storage::drive_access(app, &vault, space).map(|access| upload_marker(&access, ""));
+    let read = vault.read(app, |store| {
+        let marks = Marks {
+            pins: store.direct_pins(space)?.into_iter().collect(),
+            unsent: match &sent {
+                Some(prefix) => store.unsent_files(space, prefix)?,
+                None => Default::default(),
+            },
+        };
+
+        Ok((store.drive_tree(space)?, marks))
+    });
+    let Ok((entries, marks)) = read else {
         return;
     };
 
-    let items = journal::placed(entries);
+    let items = journal::placed(entries, &marks);
     let absorbed = with_running(|running| {
         running.space = space;
 
@@ -111,6 +126,7 @@ fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
         tauri::async_runtime::spawn(server::serve(app.clone(), listener)),
         tauri::async_runtime::spawn(watch(app.clone())),
         tauri::async_runtime::spawn(tidy(root.clone())),
+        tauri::async_runtime::spawn(eviction::run(app.clone())),
     ];
 
     let running = Running {
@@ -198,12 +214,19 @@ pub fn start(app: AppHandle) {
 #[tauri::command]
 pub async fn drive_finder_status(app: AppHandle) -> Result<FinderStatus, String> {
     let enabled = is_enabled(&app);
+    let evict_days = app.state::<Vault>().read(&app, eviction::days)?;
 
     Ok(FinderStatus {
         available: native::group_folder().is_some(),
         enabled,
         allowed: !enabled || native::allowed().await,
+        evict_days,
     })
+}
+
+#[tauri::command(async)]
+pub fn drive_finder_set_eviction(app: AppHandle, days: u32) -> Result<(), String> {
+    eviction::set_days(&app, days)
 }
 
 #[tauri::command]
@@ -226,6 +249,7 @@ pub fn drive_finder_open_settings() {
 }
 
 mod changes;
+mod eviction;
 mod exchange;
 mod journal;
 mod native;

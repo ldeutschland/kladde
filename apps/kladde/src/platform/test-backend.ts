@@ -35,6 +35,7 @@ const STORAGE = "kladde-test-storage";
 const DRIVE_OFF = "kladde-test-drive-off";
 const FINDER = "kladde-test-finder";
 const FINDER_ALLOWED = "kladde-test-finder-allowed";
+const FINDER_EVICT = "kladde-test-finder-evict";
 const DRIVE_TEXTS = "kladde-test-drive-texts";
 const DRIVE_PAGE = 50;
 const DRIVE_DEPTH = 64;
@@ -974,7 +975,11 @@ export async function mock<T>(
         available: localStorage.getItem(FINDER) !== null,
         enabled: localStorage.getItem(FINDER) === "on",
         allowed: localStorage.getItem(FINDER_ALLOWED) !== "no",
+        evictDays: Number(localStorage.getItem(FINDER_EVICT) ?? "30"),
       };
+      break;
+    case "drive_finder_set_eviction":
+      localStorage.setItem(FINDER_EVICT, String(args.days));
       break;
     case "drive_finder_set":
       localStorage.setItem(FINDER, args.enabled ? "on" : "off");

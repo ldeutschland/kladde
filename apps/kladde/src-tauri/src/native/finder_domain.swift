@@ -52,6 +52,15 @@ func finderAllowed(_ context: UnsafeMutableRawPointer?, _ done: FinderDone) {
     }
 }
 
+@_cdecl("kladde_finder_evict")
+func finderEvict(_ item: UnsafePointer<CChar>?, _ context: UnsafeMutableRawPointer?, _ done: FinderDone) {
+    guard let item, let manager = NSFileProviderManager(for: finderDomain) else { return done(context, false) }
+    manager.evictItem(identifier: NSFileProviderItemIdentifier(String(cString: item))) { error in
+        let missing = (error as? NSFileProviderError)?.code == .noSuchItem
+        done(context, error == nil || missing)
+    }
+}
+
 @_cdecl("kladde_finder_open_settings")
 func finderOpenSettings() {
     guard let settings = URL(string: extensionSettings) else { return }

@@ -128,6 +128,7 @@
     "allow-drive-finder-set",
     "allow-drive-finder-reveal",
     "allow-drive-finder-open-settings",
+    "allow-drive-finder-set-eviction",
     "allow-drive-finder-requests",
     "allow-drive-finder-reply",
     "allow-drive-reuse-part",

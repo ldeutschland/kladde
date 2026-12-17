@@ -40,7 +40,7 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 - **Shortcuts, Siri and Spotlight** on the Mac and the iPhone: create a quick note or a page, append to a page, find pages and read their text without opening the app, or open a page, the search, the quick capture or an audio recording
 - **Import** of Markdown, CSV, PDFs, images, Office files, whole folders and Notion exports
 - **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments; the Drive has its own encrypted backup with every file and its versions, which also fetches files that are only on the server
-- **Drive in the Finder** (Mac, optional): the Drive appears as a location in the Finder like other cloud storage. Files are downloaded when you open them, and what you add, change, move or delete there is synced through Kladde. Deleted items go to the Drive's trash
+- **Drive in the Finder** (Mac, optional): the Drive appears as a location in the Finder like other cloud storage. Files are downloaded when you open them, and what you add, change, move or delete there is synced through Kladde. Deleted items go to the Drive's trash. What you mark as offline in the Drive stays downloaded in the Finder, other downloads are removed from the Mac after 7, 30 or 90 days without use (or never), and a cloud marks files that are not on the server yet
 
 ### Search
 

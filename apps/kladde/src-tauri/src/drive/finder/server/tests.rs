@@ -28,7 +28,7 @@ fn parsed(line: &str) -> Option<Ask> {
 fn known_requests_are_read() {
     let id = Uuid::new_v4();
     let update = format!(
-        r#"{{"op":"update","id":"{id}","name":"b.txt","moved":true,"parent":null,"modified":5}}"#
+        r#"{{"op":"update","id":"{id}","name":"b.txt","moved":true,"parent":null,"modified":5,"used":false}}"#
     );
 
     assert!(matches!(parsed(r#"{"op":"anchor"}"#), Some(Ask::Anchor)));

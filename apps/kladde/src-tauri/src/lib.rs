@@ -229,6 +229,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         drive::finder::drive_finder_set,
         drive::finder::drive_finder_reveal,
         drive::finder::drive_finder_open_settings,
+        drive::finder::drive_finder_set_eviction,
         drive::finder::requests::drive_finder_requests,
         drive::finder::requests::drive_finder_reply,
         drive::reuse::drive_reuse_part,

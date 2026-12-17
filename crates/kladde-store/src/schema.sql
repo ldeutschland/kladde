@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS drive_meta(doc TEXT PRIMARY KEY REFERENCES notes(id) 
 CREATE INDEX IF NOT EXISTS drive_meta_by_space ON drive_meta(space,family,modified);
 CREATE INDEX IF NOT EXISTS drive_meta_recent ON drive_meta(space,modified,doc);
 CREATE TABLE IF NOT EXISTS drive_pins(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS finder_use(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,used INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS drive_current(doc TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,revision TEXT NOT NULL,size INTEGER NOT NULL,parts TEXT NOT NULL,complete INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS drive_current_unfinished ON drive_current(doc) WHERE complete=0;
 CREATE TRIGGER IF NOT EXISTS drive_current_changed AFTER UPDATE OF data ON notes BEGIN DELETE FROM drive_current WHERE doc=NEW.id; END;

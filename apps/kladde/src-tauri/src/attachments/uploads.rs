@@ -838,6 +838,7 @@ async fn upload_one(
     vault.access(app, |store| {
         store.set_state(&upload_marker(access, &part.to_string()), &[1])
     })?;
+    crate::drive::finder::changed(access.space);
 
     Ok(Sent::Marked)
 }

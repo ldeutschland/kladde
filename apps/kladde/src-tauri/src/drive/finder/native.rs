@@ -2,8 +2,13 @@ use std::path::PathBuf;
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::{ffi::c_void, path::PathBuf};
+    use std::{
+        ffi::{CString, c_char, c_void},
+        path::PathBuf,
+    };
+
     use tokio::sync::oneshot;
+    use uuid::Uuid;
 
     const MAX_PATH_BYTES: usize = 1024;
 
@@ -19,6 +24,8 @@ mod mac {
         fn kladde_finder_set_domain(enabled: bool, context: *mut c_void, done: Done);
 
         fn kladde_finder_allowed(context: *mut c_void, done: Done);
+
+        fn kladde_finder_evict(item: *const c_char, context: *mut c_void, done: Done);
 
         fn kladde_finder_open_settings();
 
@@ -64,6 +71,14 @@ mod mac {
         answered(|context| unsafe { kladde_finder_allowed(context, settled) }).await
     }
 
+    pub async fn evict(item: Uuid) -> bool {
+        let Ok(name) = CString::new(item.to_string()) else {
+            return false;
+        };
+
+        answered(|context| unsafe { kladde_finder_evict(name.as_ptr(), context, settled) }).await
+    }
+
     pub fn open_settings() {
         unsafe { kladde_finder_open_settings() };
     }
@@ -78,7 +93,7 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{allowed, open_settings, peer_trusted, reveal, set_domain, signal};
+pub use mac::{allowed, evict, open_settings, peer_trusted, reveal, set_domain, signal};
 
 #[cfg(target_os = "macos")]
 pub fn group_folder() -> Option<PathBuf> {
@@ -102,6 +117,11 @@ pub async fn set_domain(_: bool) -> bool {
 
 #[cfg(not(target_os = "macos"))]
 pub async fn allowed() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub async fn evict(_: uuid::Uuid) -> bool {
     false
 }
 

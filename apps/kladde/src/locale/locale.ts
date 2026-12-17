@@ -2109,6 +2109,16 @@ const copy = {
     "macOS gleicht das Drive erst ab, wenn du Kladde in den Systemeinstellungen unter „Anmeldeobjekte & Erweiterungen“ bei den Dateianbietern erlaubst.",
     "macOS only syncs the Drive once you allow Kladde in System Settings under “Login Items & Extensions”, in the file providers.",
   ],
+  driveFinderEvict: [
+    "Ungenutzte Downloads entfernen",
+    "Remove unused downloads",
+  ],
+  driveFinderEvictNever: ["Nie", "Never"],
+  driveFinderEvictDays: ["Nach {days} Tagen", "After {days} days"],
+  driveFinderEvictHint: [
+    "Was du im Drive offline markierst, bleibt auch im Finder geladen. Andere geladene Dateien nimmt Kladde wieder vom Mac, wenn du sie so lange weder geöffnet noch geändert hast; im Drive bleiben sie erhalten. Eine Wolke im Finder zeigt Dateien, die noch nicht auf dem Server liegen.",
+    "What you mark as offline in the Drive also stays downloaded in the Finder. Kladde removes other downloaded files from the Mac once you have neither opened nor changed them for that long; they stay in the Drive. A cloud in the Finder marks files that are not on the server yet.",
+  ],
   driveFinderOpenSettings: [
     "Systemeinstellungen öffnen",
     "Open System Settings",

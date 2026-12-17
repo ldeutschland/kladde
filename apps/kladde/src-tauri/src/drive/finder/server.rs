@@ -69,6 +69,7 @@ enum Ask {
         parent: Option<Uuid>,
         file: Option<Uuid>,
         modified: i64,
+        used: bool,
     },
     Delete {
         id: Uuid,
@@ -145,6 +146,7 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
             parent,
             file,
             modified,
+            used,
         } => {
             let edit = Edit {
                 id,
@@ -153,6 +155,7 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
                 parent,
                 file,
                 modified,
+                used,
             };
 
             answered("item", changes::update(app, edit).await)

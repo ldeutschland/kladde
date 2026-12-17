@@ -12,6 +12,8 @@ final class DriveItem: NSObject, NSFileProviderItem {
     let size: Int64
     let modified: Int64
     let revision: String?
+    let isKept: Bool
+    let isUploaded: Bool
 
     init?(_ json: Any?) {
         guard let fields = json as? [String: Any],
@@ -25,6 +27,8 @@ final class DriveItem: NSObject, NSFileProviderItem {
         self.size = (fields["size"] as? NSNumber)?.int64Value ?? 0
         self.modified = (fields["modified"] as? NSNumber)?.int64Value ?? 0
         self.revision = DriveItem.identifier(fields["revision"])
+        self.isKept = fields["kept"] as? Bool ?? false
+        self.isUploaded = fields["uploaded"] as? Bool ?? true
     }
 
     static func identifier(_ value: Any?) -> String? {
@@ -52,10 +56,16 @@ final class DriveItem: NSObject, NSFileProviderItem {
     }
 
     var capabilities: NSFileProviderItemCapabilities {
-        let shared: NSFileProviderItemCapabilities = [
-            .allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting, .allowsEvicting,
-        ]
+        let shared: NSFileProviderItemCapabilities = [.allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting]
         return isFolder ? shared.union([.allowsAddingSubItems, .allowsContentEnumerating]) : shared.union(.allowsWriting)
+    }
+
+    var contentPolicy: NSFileProviderContentPolicy {
+        isKept ? .downloadEagerlyAndKeepDownloaded : .downloadLazily
+    }
+
+    var isUploading: Bool {
+        !isUploaded
     }
 
     var documentSize: NSNumber? {
@@ -68,7 +78,7 @@ final class DriveItem: NSObject, NSFileProviderItem {
 
     var itemVersion: NSFileProviderItemVersion {
         let content = Data((revision ?? "").utf8)
-        let placement = Data("\(parent ?? "")/\(filename)".utf8)
+        let placement = Data("\(parent ?? "")/\(filename)/\(isKept)/\(isUploaded)".utf8)
         return NSFileProviderItemVersion(contentVersion: content, metadataVersion: placement)
     }
 }

@@ -481,6 +481,7 @@ fn build_tauri() {
         "drive_finder_set",
         "drive_finder_reveal",
         "drive_finder_open_settings",
+        "drive_finder_set_eviction",
         "drive_finder_requests",
         "drive_finder_reply",
         "drive_reuse_part",

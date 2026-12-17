@@ -1,4 +1,4 @@
-use super::{Expired, Item, Journal, PAGE, placed, shown_name};
+use super::{Expired, Item, Journal, Marks, PAGE, placed, shown_name};
 use kladde_store::DriveEntry;
 use uuid::Uuid;
 
@@ -27,7 +27,14 @@ fn file(name: &str, parent: Option<Uuid>) -> DriveEntry {
 }
 
 fn items(entries: &[DriveEntry]) -> Vec<Item> {
-    placed(entries.to_vec())
+    placed(entries.to_vec(), &Marks::default())
+}
+
+fn marked(entries: &[DriveEntry], marks: &Marks, id: Uuid) -> Item {
+    placed(entries.to_vec(), marks)
+        .into_iter()
+        .find(|item| item.id == id)
+        .unwrap()
 }
 
 fn parent_of(entries: &[DriveEntry], id: Uuid) -> Option<Uuid> {
@@ -223,4 +230,65 @@ fn only_folders_and_the_root_take_items() {
     assert!(journal.is_folder(Some(holder.id)));
     assert!(!journal.is_folder(Some(entry.id)));
     assert!(!journal.is_folder(Some(Uuid::new_v4())));
+}
+
+#[test]
+fn a_pin_keeps_the_item_and_everything_below_it() {
+    let pinned = folder(None);
+    let inner = folder(Some(pinned.id));
+    let deep = file("a.txt", Some(inner.id));
+    let alone = file("b.txt", None);
+    let outside = file("c.txt", None);
+    let entries = [
+        pinned.clone(),
+        inner.clone(),
+        deep.clone(),
+        alone.clone(),
+        outside.clone(),
+    ];
+    let marks = Marks {
+        pins: [pinned.id, alone.id].into(),
+        ..Marks::default()
+    };
+
+    assert!(marked(&entries, &marks, pinned.id).kept);
+    assert!(marked(&entries, &marks, inner.id).kept);
+    assert!(marked(&entries, &marks, deep.id).kept);
+    assert!(marked(&entries, &marks, alone.id).kept);
+    assert!(!marked(&entries, &marks, outside.id).kept);
+}
+
+#[test]
+fn a_file_with_waiting_parts_is_not_uploaded_yet() {
+    let holder = folder(None);
+    let waiting = file("a.txt", Some(holder.id));
+    let sent = file("b.txt", None);
+    let entries = [holder.clone(), waiting.clone(), sent.clone()];
+    let marks = Marks {
+        unsent: [waiting.id, holder.id].into(),
+        ..Marks::default()
+    };
+
+    assert!(!marked(&entries, &marks, waiting.id).uploaded);
+    assert!(marked(&entries, &marks, sent.id).uploaded);
+    assert!(marked(&entries, &marks, holder.id).uploaded);
+}
+
+#[test]
+fn a_finished_upload_is_reported_as_a_change() {
+    let mut journal = Journal::default();
+    let entry = file("a.txt", None);
+    let waiting = Marks {
+        unsent: [entry.id].into(),
+        ..Marks::default()
+    };
+
+    journal.absorb(placed(vec![entry.clone()], &waiting));
+    let anchor = journal.anchor();
+
+    journal.absorb(placed(vec![entry], &Marks::default()));
+    let changes = journal.changes(&anchor).unwrap();
+
+    assert_eq!(changes.updated.len(), 1);
+    assert!(changes.updated[0].uploaded);
 }

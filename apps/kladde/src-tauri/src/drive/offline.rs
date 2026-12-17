@@ -560,6 +560,7 @@ pub fn drive_pin(
         Ok(())
     })?;
     reconcile(&app);
+    super::finder::changed(space);
 
     Ok(())
 }
