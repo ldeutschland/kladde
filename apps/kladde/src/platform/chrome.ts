@@ -207,12 +207,16 @@ export function followViewport() {
   if (!viewport) return () => {};
 
   const root = document.documentElement;
+  let keyboard = 0;
   const sync = () => {
     const covered = root.clientHeight - viewport.height - viewport.offsetTop;
+    const opened = covered > keyboard;
 
+    keyboard = Math.max(0, covered);
     root.style.setProperty("--app-height", viewport.height + "px");
-    root.style.setProperty("--keyboard", Math.max(0, covered) + "px");
+    root.style.setProperty("--keyboard", keyboard + "px");
     if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
+    if (opened) focusedField()?.scrollIntoView({ block: "nearest" });
   };
 
   sync();

@@ -23,6 +23,7 @@ import { useEditorDrop } from "./useEditorDrop";
 import { driveChipMenu } from "./driveChipMenu";
 import { useInlineAiStart } from "./useInlineAiStart";
 import { useKeyboardReveal } from "./useKeyboardReveal";
+import { useMenuArea } from "./useMenuArea";
 import { handleEditorKey } from "./editorKeys";
 import { SuggestionMenus } from "./SuggestionMenus";
 import { FormattingBar } from "./FormattingBar";
@@ -115,6 +116,7 @@ export function Editor(props: EditorProps) {
 
   useRegisteredEditor(editor, files, props.register);
   useKeyboardReveal(editor, mobile);
+  const menuArea = useMenuArea(section, mobile);
   const drop = useEditorDrop({ editor, book, entry, section, t, notify });
   const inline = useInlineAiStart({ editor, section, excluded, t, notify });
   const askAi = ai.enabled ? () => inline.start() : undefined;
@@ -159,6 +161,7 @@ export function Editor(props: EditorProps) {
         formattingToolbar={false}
         linkToolbar={false}
         sideMenu={false}
+        portalElements={menuArea}
         onChange={() => storePlainText(editor, entry)}
       >
         {(!mobile || marking) && <FormattingBar t={t} askAi={askAi} />}

@@ -82,6 +82,12 @@
   color: var(--text);
   pointer-events: auto;
 }
+.menubounds {
+  position: fixed;
+  inset: 8px;
+  visibility: hidden;
+  pointer-events: none;
+}
 .contextmenu > button[data-active] {
   background: var(--hover);
 }

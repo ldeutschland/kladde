@@ -63,7 +63,7 @@
   pointer-events: auto;
 }
 .phone .toastarea {
-  bottom: calc(var(--bar-space) + 16px);
+  bottom: calc(var(--free-bottom) + 16px);
   max-width: calc(100% - 32px);
 }
 .phone .toast {

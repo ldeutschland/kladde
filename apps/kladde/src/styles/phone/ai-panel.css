@@ -30,6 +30,9 @@
 .phone .inlineai {
   font-size: 16px;
 }
+.phone .inlineresult {
+  max-height: calc(var(--app-height, 100dvh) * 0.35);
+}
 .phone .inlinesetup,
 .phone .inlineinput {
   gap: 10px;

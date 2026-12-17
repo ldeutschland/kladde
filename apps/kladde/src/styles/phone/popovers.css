@@ -15,6 +15,33 @@ body:has(.phone) .popover {
   font-size: 17px;
   overscroll-behavior: contain;
 }
+body:has(.phone) .popover:has(> .emojipicker) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body:has(.phone) .emojipicker {
+  min-height: 0;
+}
+body:has(.phone) .pickerbar {
+  flex: none;
+}
+body:has(.phone) .emojiscroll {
+  overscroll-behavior: contain;
+}
+body:has(.phone) .emojigrid {
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+}
+body:has(.phone) .emojigrid button {
+  height: 40px;
+  font-size: 26px;
+}
+body:has(.phone) .emojigrid button::after {
+  content: none;
+}
+body:has(.phone) .menubounds {
+  inset: calc(var(--top-space) + 8px) 8px calc(var(--free-bottom) + 8px);
+}
 body:has(.phone) .menu > button,
 body:has(.phone) .menuitem,
 body:has(.phone) .menurow {
