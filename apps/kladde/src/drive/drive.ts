@@ -38,6 +38,7 @@ export const FALLBACK_NAME = "Datei";
 const HIDDEN = /[\p{Cc}‪-‮⁦-⁩]/gu;
 const MAX_TIME_MS = 32_503_680_000_000;
 const MAX_TRAIL_DEPTH = 64;
+const TOO_LARGE = "File too large";
 
 export type ItemKind = "folder" | "file";
 
@@ -250,7 +251,7 @@ async function storeDriveParts(
   file: Blob,
   base: Revision | null,
 ) {
-  if (file.size > MAX_FILE_BYTES) throw Error("File too large");
+  if (file.size > MAX_FILE_BYTES) throw Error(TOO_LARGE);
   const stored: StoredParts = { parts: [], sha256: [] };
 
   for (
@@ -323,10 +324,17 @@ export async function addFile(
   file: File,
   parent: string | null,
 ) {
+  if (file.size > MAX_FILE_BYTES) throw Error(TOO_LARGE);
   const entry = drive.add(driveName(file.name), "file", parent);
 
   await drive.flush();
-  await storeRevision(drive, entry, describe(file), file, null);
+
+  try {
+    await storeRevision(drive, entry, describe(file), file, null);
+  } catch (error) {
+    await drive.trashBranch(entry.id, Date.now());
+    throw error;
+  }
 
   return entry;
 }

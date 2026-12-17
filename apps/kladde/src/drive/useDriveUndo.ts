@@ -9,6 +9,7 @@ import {
   sameState,
   taken,
   targetOf,
+  withdrawn,
   type Change,
   type Direction,
   type ItemState,
@@ -46,30 +47,65 @@ export function remember(drive: Notebook, step: Step) {
   store(drive, pushed(stackOf(drive), step));
 }
 
-export async function recorded<V>(
+interface Made {
+  id: string;
+}
+
+async function tracked<V>(
   drive: Notebook,
   ids: string[],
   work: () => Promise<V>,
 ) {
   const before = statesOf(drive, ids);
   const result = await work();
+  const step = changesBetween(before, statesOf(drive, ids));
 
-  remember(drive, changesBetween(before, statesOf(drive, ids)));
+  remember(drive, step);
 
-  return result;
+  return { result, step };
 }
 
-export async function recordedCreation<V>(
+export async function recorded<V>(
+  drive: Notebook,
+  ids: string[],
+  work: () => Promise<V>,
+) {
+  return (await tracked(drive, ids, work)).result;
+}
+
+export async function recordedStep(
+  drive: Notebook,
+  ids: string[],
+  work: () => Promise<unknown>,
+) {
+  return (await tracked(drive, ids, work)).step;
+}
+
+async function trackedCreation<V extends Made | Made[]>(
   drive: Notebook,
   work: () => Promise<V>,
 ) {
-  const known = new Set(drive.pages.keys());
   const result = await work();
-  const created = [...drive.pages.keys()].filter((id) => !known.has(id));
+  const made = [result].flat().map(({ id }) => id);
+  const step = createdStep(statesOf(drive, made));
 
-  remember(drive, createdStep(statesOf(drive, created)));
+  remember(drive, step);
 
-  return result;
+  return { result, step };
+}
+
+export async function recordedCreation<V extends Made | Made[]>(
+  drive: Notebook,
+  work: () => Promise<V>,
+) {
+  return (await trackedCreation(drive, work)).result;
+}
+
+export async function recordedCreationStep(
+  drive: Notebook,
+  work: () => Promise<Made | Made[]>,
+) {
+  return (await trackedCreation(drive, work)).step;
 }
 
 function patchFor(drive: Notebook, page: Page, target: ItemState) {
@@ -99,6 +135,20 @@ async function applied(drive: Notebook, change: Change, direction: Direction) {
   return true;
 }
 
+async function carried(
+  drive: Notebook,
+  step: Step,
+  direction: Direction,
+): Promise<UndoOutcome> {
+  let all = true;
+
+  for (const change of step)
+    all = (await applied(drive, change, direction)) && all;
+  await drive.flush();
+
+  return all ? "done" : "changed";
+}
+
 export async function stepDrive(
   drive: Notebook,
   direction: Direction,
@@ -107,13 +157,20 @@ export async function stepDrive(
 
   if (!next) return "none";
   store(drive, next.stack);
-  let all = true;
 
-  for (const change of next.step)
-    all = (await applied(drive, change, direction)) && all;
-  await drive.flush();
+  return carried(drive, next.step, direction);
+}
 
-  return all ? "done" : "changed";
+export async function undoStep(
+  drive: Notebook,
+  step: Step,
+): Promise<UndoOutcome> {
+  const stack = withdrawn(stackOf(drive), step);
+
+  if (!stack) return "none";
+  store(drive, stack);
+
+  return carried(drive, step, "undo");
 }
 
 export function useDriveUndo(drive: Notebook) {

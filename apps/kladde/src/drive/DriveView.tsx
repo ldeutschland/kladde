@@ -450,8 +450,11 @@ function DriveView({
 
       if (name?.trim())
         await recordedCreation(drive, async () => {
-          createFolder(drive, name, folder);
+          const made = createFolder(drive, name, folder);
+
           await drive.flush();
+
+          return made;
         });
     });
   const title = folderTitle(drive, folder, t);

@@ -28,7 +28,13 @@ import { pickNative, type PickSource } from "./nativePicking";
 import { bytesBelow, keepTransferring } from "./keepTransferring";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
 import { copyDriveLink } from "./driveLinkCopy";
-import { recorded, recordedCreation, stepDrive } from "./useDriveUndo";
+import type { Step } from "./driveUndo";
+import {
+  recorded,
+  recordedCreationStep,
+  recordedStep,
+  undoStep,
+} from "./useDriveUndo";
 
 export interface DriveActions {
   open: (item: DriveItem) => void;
@@ -194,15 +200,17 @@ function counted(t: T, word: Word, count: number) {
   return t(word).replace("{count}", String(count));
 }
 
-function undoable(context: ActionContext, word: Word, count: number) {
+function undoable(context: ActionContext, word: Word, step: Step) {
   const { drive, t, guard, announce } = context;
+
+  if (!step.length) return;
   const undo = () =>
     guard(async () => {
-      if ((await stepDrive(drive, "undo")) === "changed")
+      if ((await undoStep(drive, step)) === "changed")
         announce(t("driveUndoChanged"));
     });
 
-  announce(counted(t, word, count), undo);
+  announce(counted(t, word, step.length), undo);
 }
 
 function useClipboard(context: ActionContext, busyWith: BusyWith) {
@@ -210,18 +218,22 @@ function useClipboard(context: ActionContext, busyWith: BusyWith) {
   const [copied, setCopied] = useState<string[]>([]);
   const copyInto = (ids: string[], target: string | null) =>
     busyWith(counted(t, "driveCopying", ids.length), async () => {
-      await recordedCreation(drive, () =>
+      const step = await recordedCreationStep(drive, () =>
         copyItems(drive, ids, target, t("driveCopyWord")),
       );
-      undoable(context, "driveCopiedToast", ids.length);
+
+      undoable(context, "driveCopiedToast", step);
     });
   const paste = (target: string | null, moving: boolean) => {
     if (!copied.length) return;
     if (!moving) return copyInto(copied, target);
     setCopied([]);
     guard(async () => {
-      await recorded(drive, copied, () => moveAll(drive, copied, target));
-      undoable(context, "driveMovedToast", copied.length);
+      const step = await recordedStep(drive, copied, () =>
+        moveAll(drive, copied, target),
+      );
+
+      undoable(context, "driveMovedToast", step);
     });
   };
 
@@ -264,13 +276,17 @@ export function useDriveActions(context: ActionContext) {
       }),
     trash: (ids) =>
       guard(async () => {
-        await recorded(drive, ids, () => trashAll(drive, ids));
-        undoable(context, "driveTrashedToast", ids.length);
+        const step = await recordedStep(drive, ids, () => trashAll(drive, ids));
+
+        undoable(context, "driveTrashedToast", step);
       }),
     move: (ids, target) =>
       guard(async () => {
-        await recorded(drive, ids, () => moveAll(drive, ids, target));
-        undoable(context, "driveMovedToast", ids.length);
+        const step = await recordedStep(drive, ids, () =>
+          moveAll(drive, ids, target),
+        );
+
+        undoable(context, "driveMovedToast", step);
       }),
     moveTo: (ids) => {
       const chosen = movable(drive, ids);

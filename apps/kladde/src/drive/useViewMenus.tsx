@@ -53,8 +53,11 @@ export function useViewMenus(options: ViewMenus) {
 
       if (!name?.trim()) return;
       await recordedCreation(drive, async () => {
-        createFolder(drive, name, null);
+        const made = createFolder(drive, name, null);
+
         await drive.flush();
+
+        return made;
       });
     });
   const add = addEntries({

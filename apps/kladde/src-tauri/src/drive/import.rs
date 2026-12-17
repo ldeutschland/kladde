@@ -4,7 +4,9 @@ use super::{
 };
 
 use crate::{
-    attachments::encrypted_files::{Saved, store_parts, store_parts_reusing},
+    attachments::encrypted_files::{
+        Saved, content_hash, store_new, store_parts, store_parts_reusing,
+    },
     notebook::vault::Vault,
 };
 
@@ -271,11 +273,28 @@ fn import_from(
     }
 
     let mut file = opened(source)?;
-
-    match base {
+    let saved = match base {
         Some(base) => store_reusing(app, vault, &mut file, (space, doc), base),
         None => store_parts(app, vault, space, doc, &mut file),
+    }?;
+
+    with_a_part(app, vault, (space, doc), saved)
+}
+
+fn with_a_part(
+    app: &AppHandle,
+    vault: &Vault,
+    (space, doc): (Uuid, Uuid),
+    mut saved: Saved,
+) -> Result<Saved, String> {
+    if !saved.parts.is_empty() {
+        return Ok(saved);
     }
+
+    saved.sha256.push(hex::encode(content_hash(&[])));
+    saved.parts.push(store_new(app, vault, space, doc, &[])?);
+
+    Ok(saved)
 }
 
 fn import(

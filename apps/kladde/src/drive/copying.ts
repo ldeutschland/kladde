@@ -1,4 +1,9 @@
-import { mayMove, type Notebook, type Page } from "../notebook/notebook";
+import {
+  mayMove,
+  type Entry,
+  type Notebook,
+  type Page,
+} from "../notebook/notebook";
 import { command } from "../platform/native";
 import { FILE_ID } from "../files/attachments";
 import {
@@ -133,7 +138,8 @@ async function copyFile(
   const revision = fileState(await drive.load(page.id)).current;
 
   if (!revision) throw Error("File unavailable");
-  await copyRevision(drive, page.id, revision, parent, name);
+
+  return copyRevision(drive, page.id, revision, parent, name);
 }
 
 function checkSize(index: ChildIndex, ids: string[]) {
@@ -153,15 +159,22 @@ async function copyBranch(
   page: Page,
   parent: string | null,
   name: string,
-) {
+): Promise<Entry> {
   if (page.kind === "file") return copyFile(drive, page, parent, name);
   const folder = drive.add(name, "folder", parent);
 
-  for (const child of index.get(page.id) ?? []) {
-    const childName = driveItem(child)?.name ?? FALLBACK_NAME;
+  try {
+    for (const child of index.get(page.id) ?? []) {
+      const childName = driveItem(child)?.name ?? FALLBACK_NAME;
 
-    await copyBranch(drive, index, child, folder.id, childName);
+      await copyBranch(drive, index, child, folder.id, childName);
+    }
+  } catch (error) {
+    await drive.trashBranch(folder.id, Date.now());
+    throw error;
   }
+
+  return folder;
 }
 
 function copyable(drive: Notebook, ids: string[], target: string | null) {
@@ -191,12 +204,21 @@ export async function copyItems(
     chosen.map(({ page }) => page.id),
   );
 
-  for (const { page, item } of chosen) {
-    const name = copyName(item.name, taken, word, item.kind === "folder");
+  const copies: Entry[] = [];
 
-    taken.add(nameKey(name));
-    await copyBranch(drive, index, page, target, name);
+  try {
+    for (const { page, item } of chosen) {
+      const name = copyName(item.name, taken, word, item.kind === "folder");
+
+      taken.add(nameKey(name));
+      copies.push(await copyBranch(drive, index, page, target, name));
+    }
+  } catch (error) {
+    for (const copy of copies) await drive.trashBranch(copy.id, Date.now());
+    throw error;
   }
 
   await drive.flush();
+
+  return copies;
 }

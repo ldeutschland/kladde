@@ -22,6 +22,7 @@ import {
   type DriveFound,
 } from "../drive/searching";
 import { existingDrive } from "../drive/useDrive";
+import { isFixedDriveFolder } from "../drive/fixedDriveFolders";
 import { textArg, type ToolArgs } from "./toolArguments";
 import type { AgentRun } from "./AgentRun";
 
@@ -293,6 +294,8 @@ export async function driveWrite(run: AgentRun, name: string, args: ToolArgs) {
   const item = driveItemFor(run, id);
 
   if (!item) throw Error("Unknown page");
+  if (isFixedDriveFolder(run.drive!, item.id))
+    throw Error("This Drive folder is fixed and cannot be changed");
   if (name === "archive_page") return trashed(run, item);
   if (name !== "move_page")
     throw Error("Drive items can only be moved, renamed or moved to the trash");
@@ -312,6 +315,8 @@ export async function undoDriveChange(
   if (!drive || !page || !driveItem(page)) throw Error("Drive unavailable");
   const reachable = mayMove(drive.pages, id, before.parent);
 
+  if (Boolean(page.archived) !== Boolean(before.archived))
+    await drive.trashBranch(id, before.archived);
   await drive.change(id, {
     title: driveName(before.title),
     archived: before.archived,

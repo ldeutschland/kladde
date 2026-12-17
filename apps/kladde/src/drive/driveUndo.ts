@@ -86,6 +86,15 @@ export function taken(stack: UndoStack, direction: Direction) {
   };
 }
 
+export function withdrawn(stack: UndoStack, step: Step): UndoStack | null {
+  if (!stack.undo.includes(step)) return null;
+
+  return {
+    undo: stack.undo.filter((kept) => kept !== step),
+    redo: [...stack.redo, step].slice(-MAX_UNDO_STEPS),
+  };
+}
+
 export function targetOf(change: Change, direction: Direction) {
   return direction === "undo"
     ? { expected: change.after, target: change.before }
