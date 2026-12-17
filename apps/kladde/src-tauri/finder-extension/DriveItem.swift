@@ -1,0 +1,95 @@
+import FileProvider
+import Foundation
+import UniformTypeIdentifiers
+
+private let millisecondsPerSecond = 1000.0
+
+final class DriveItem: NSObject, NSFileProviderItem {
+    let id: String
+    let parent: String?
+    let filename: String
+    let isFolder: Bool
+    let size: Int64
+    let modified: Int64
+    let revision: String?
+
+    init?(_ json: Any?) {
+        guard let fields = json as? [String: Any],
+              let id = DriveItem.identifier(fields["id"]),
+              let name = fields["name"] as? String, !name.isEmpty,
+              let folder = fields["folder"] as? Bool else { return nil }
+        self.id = id
+        self.parent = DriveItem.identifier(fields["parent"])
+        self.filename = name
+        self.isFolder = folder
+        self.size = (fields["size"] as? NSNumber)?.int64Value ?? 0
+        self.modified = (fields["modified"] as? NSNumber)?.int64Value ?? 0
+        self.revision = DriveItem.identifier(fields["revision"])
+    }
+
+    static func identifier(_ value: Any?) -> String? {
+        guard let text = value as? String, let parsed = UUID(uuidString: text) else { return nil }
+        return parsed.uuidString.lowercased()
+    }
+
+    static func items(_ json: Any?) -> [DriveItem] {
+        (json as? [Any] ?? []).compactMap { DriveItem($0) }
+    }
+
+    var itemIdentifier: NSFileProviderItemIdentifier {
+        NSFileProviderItemIdentifier(id)
+    }
+
+    var parentItemIdentifier: NSFileProviderItemIdentifier {
+        parent.map { NSFileProviderItemIdentifier($0) } ?? .rootContainer
+    }
+
+    var contentType: UTType {
+        if isFolder { return .folder }
+        let ending = (filename as NSString).pathExtension
+        guard let type = UTType(filenameExtension: ending), !type.conforms(to: .directory) else { return .data }
+        return type
+    }
+
+    var capabilities: NSFileProviderItemCapabilities {
+        let shared: NSFileProviderItemCapabilities = [
+            .allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting, .allowsEvicting,
+        ]
+        return isFolder ? shared.union([.allowsAddingSubItems, .allowsContentEnumerating]) : shared.union(.allowsWriting)
+    }
+
+    var documentSize: NSNumber? {
+        isFolder ? nil : NSNumber(value: size)
+    }
+
+    var contentModificationDate: Date? {
+        modified > 0 ? Date(timeIntervalSince1970: Double(modified) / millisecondsPerSecond) : nil
+    }
+
+    var itemVersion: NSFileProviderItemVersion {
+        let content = Data((revision ?? "").utf8)
+        let placement = Data("\(parent ?? "")/\(filename)".utf8)
+        return NSFileProviderItemVersion(contentVersion: content, metadataVersion: placement)
+    }
+}
+
+final class RootItem: NSObject, NSFileProviderItem {
+    private static let version = Data("root".utf8)
+
+    var itemIdentifier: NSFileProviderItemIdentifier { .rootContainer }
+    var parentItemIdentifier: NSFileProviderItemIdentifier { .rootContainer }
+    var filename: String { "Drive" }
+    var contentType: UTType { .folder }
+    var capabilities: NSFileProviderItemCapabilities {
+        [.allowsReading, .allowsAddingSubItems, .allowsContentEnumerating]
+    }
+    var itemVersion: NSFileProviderItemVersion {
+        NSFileProviderItemVersion(contentVersion: RootItem.version, metadataVersion: RootItem.version)
+    }
+}
+
+func place(_ identifier: NSFileProviderItemIdentifier) throws -> Any {
+    if identifier == .rootContainer { return NSNull() }
+    guard let id = DriveItem.identifier(identifier.rawValue) else { throw LinkError(code: "notFound") }
+    return id
+}

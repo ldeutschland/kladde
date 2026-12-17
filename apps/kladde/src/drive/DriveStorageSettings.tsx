@@ -15,6 +15,7 @@ import { driveSwitchedOff } from "./drive";
 import { switchDrive, switchProblem } from "./driveSwitch";
 import { useGuard } from "./guard";
 import { DriveBackupSettings } from "./DriveBackupSettings";
+import { DriveFinderSettings } from "./DriveFinderSettings";
 import { DriveOfflineSettings } from "./DriveOfflineSettings";
 import { DriveSearchSettings } from "./DriveSearchSettings";
 import { DriveVersionSettings } from "./DriveVersionSettings";
@@ -215,6 +216,7 @@ export function DriveStorageSettings(props: StorageProps) {
   return (
     <div className="drivestorage">
       <SwitchPart {...props} storage={storage} />
+      <DriveFinderSettings t={t} />
       <SearchPart {...props} />
       <DriveOfflineSettings {...props} />
       <VersionPart {...props} />

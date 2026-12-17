@@ -40,6 +40,7 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 - **Shortcuts, Siri and Spotlight** on the Mac and the iPhone: create a quick note or a page, append to a page, find pages and read their text without opening the app, or open a page, the search, the quick capture or an audio recording
 - **Import** of Markdown, CSV, PDFs, images, Office files, whole folders and Notion exports
 - **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments; the Drive has its own encrypted backup with every file and its versions, which also fetches files that are only on the server
+- **Drive in the Finder** (Mac, optional): the Drive appears as a location in the Finder like other cloud storage. Files are downloaded when you open them, and what you add, change, move or delete there is synced through Kladde. Deleted items go to the Drive's trash
 
 ### Search
 
@@ -122,6 +123,7 @@ Secrets are kept in zeroizing buffers and wiped from memory after use.
 - **Attachments:** every file is split into parts of up to 8 MiB. Each part gets its own random 256-bit key and is encrypted in 64 KiB chunks (XChaCha20-Poly1305 STREAM). Truncating, reordering or swapping chunks makes decryption fail. The encrypted parts are stored as separate files (`0600`, excluded from backups) next to the database, while their keys stay in the database. Deleting an attachment deletes its key right away, so the leftover file can no longer be decrypted; the file itself is removed once no kept snapshot refers to it.
 - **Quick capture inbox:** web clips and shared items that arrive while the app is closed are encrypted with a separate Keychain key and written with `0600` permissions until the app imports them.
 - **Shortcuts:** the actions run inside the app, so nothing is stored outside the notebook database. Every action needs the device to be unlocked, and a shortcut only receives what the action returns: the title and notebook of a page, or its text when the shortcut asks for it.
+- **Drive in the Finder:** the Finder extension holds no keys and never talks to the relay. It asks the running app over a local socket in the app group folder, and both sides check the other's code signature (same team, expected bundle ID) before answering. File contents pass through a private folder (`0700`, excluded from backups) in that group folder: a file from the Finder is removed once it is stored encrypted, a file for the Finder is handed to macOS, and leftovers are removed after an hour. Files you open in the Finder are stored by macOS in plaintext in its cloud storage folder, like with any other provider; the encrypted parts and their keys stay where they are.
 - **Encrypted backups:** exported backups are encrypted with a key derived from a backup password (at least 12 characters) via Argon2id and a random salt. The file header is authenticated, so a backup cannot be relabelled for a different notebook.
 
 ### Account keys
@@ -396,9 +398,11 @@ App builds download the [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)
 **macOS app** (signed with your own identity):
 
 ```sh
-APPLE_SIGNING_IDENTITY="Apple Development: Name (TEAMID)" sh scripts/build-macos-local.sh
+APPLE_SIGNING_IDENTITY="Apple Development: Name (TEAMID)" APPLE_TEAM_ID=TEAMID sh scripts/build-macos-local.sh
 open target/release/bundle/macos/Kladde.app
 ```
+
+With `APPLE_TEAM_ID` the build includes the Finder extension for the Drive and the app group `TEAMID.de.kladde.notebook` it shares with the app; without it the app is built without the extension. The Finder integration is only offered when `Kladde.app` lies in `/Applications`: the sandboxed extension checks the app's signature and cannot read an app anywhere else. macOS also asks you to allow Kladde as a file provider in System Settings before it syncs. `KLADDE_MAC_IDENTIFIER` builds under another bundle ID, for example to try a build next to an installed Kladde.
 
 **iPhone:** set your own development team in Xcode first.
 

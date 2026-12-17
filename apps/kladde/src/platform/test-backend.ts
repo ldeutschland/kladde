@@ -33,6 +33,8 @@ const OFFLINE = "kladde-test-offline";
 const OFFLINE_USAGE = "kladde-test-offline-usage";
 const STORAGE = "kladde-test-storage";
 const DRIVE_OFF = "kladde-test-drive-off";
+const FINDER = "kladde-test-finder";
+const FINDER_ALLOWED = "kladde-test-finder-allowed";
 const DRIVE_TEXTS = "kladde-test-drive-texts";
 const DRIVE_PAGE = 50;
 const DRIVE_DEPTH = 64;
@@ -966,6 +968,22 @@ export async function mock<T>(
     }
     case "drive_storage":
       result = simulatedStorage(data);
+      break;
+    case "drive_finder_status":
+      result = {
+        available: localStorage.getItem(FINDER) !== null,
+        enabled: localStorage.getItem(FINDER) === "on",
+        allowed: localStorage.getItem(FINDER_ALLOWED) !== "no",
+      };
+      break;
+    case "drive_finder_set":
+      localStorage.setItem(FINDER, args.enabled ? "on" : "off");
+      break;
+    case "drive_finder_reveal":
+    case "drive_finder_open_settings":
+      break;
+    case "drive_finder_requests":
+      result = [];
       break;
     case "drive_reuse_part": {
       const bytes = simulatedFiles.get(String(args.part));

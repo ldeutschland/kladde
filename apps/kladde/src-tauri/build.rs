@@ -5,6 +5,10 @@ use std::{
 
 const SHARED_SWIFT: &str = "src/native/audio_notes.swift";
 const MAC_SWIFT: &str = "src/native/app_shortcuts.swift";
+const MAC_FINDER_SWIFT: [&str; 2] = [
+    "src/native/finder_trust.swift",
+    "src/native/finder_domain.swift",
+];
 const SWIFT_MODULE: &str = "KladdeNative";
 const MAC_SDK: &str = "macosx";
 const INTENT_PROTOCOLS: &str = r#"["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicMigration_v1","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","StaticMigration_v1","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]"#;
@@ -123,7 +127,10 @@ fn swift_build(target: &str) -> SwiftBuild {
     let mut sources = vec![SHARED_SWIFT];
 
     match platform.sdk {
-        MAC_SDK => sources.push(MAC_SWIFT),
+        MAC_SDK => {
+            sources.push(MAC_SWIFT);
+            sources.extend(MAC_FINDER_SWIFT);
+        }
         _ => sources.extend(PHONE_SWIFT),
     }
 
@@ -279,6 +286,8 @@ fn link_swift(build: &SwiftBuild, object: &str) {
 
     if platform.sdk == MAC_SDK {
         println!("cargo:rustc-link-lib=framework=AppIntents");
+        println!("cargo:rustc-link-lib=framework=FileProvider");
+        println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     }
 }
@@ -468,6 +477,12 @@ fn build_tauri() {
         "drive_offline_usage",
         "drive_export_folder",
         "drive_file_states",
+        "drive_finder_status",
+        "drive_finder_set",
+        "drive_finder_reveal",
+        "drive_finder_open_settings",
+        "drive_finder_requests",
+        "drive_finder_reply",
         "drive_reuse_part",
         "drive_prune_file",
         "drive_delete_versions",

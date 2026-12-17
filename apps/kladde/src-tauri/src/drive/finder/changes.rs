@@ -1,0 +1,219 @@
+use super::{
+    exchange,
+    journal::Item,
+    refresh,
+    requests::{self, Change},
+    with_running,
+};
+
+use crate::{
+    attachments::file_reading,
+    drive::import::{self, Picked},
+    notebook::vault::Vault,
+};
+
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager};
+use uuid::Uuid;
+
+pub const NOT_FOUND: &str = "notFound";
+pub const INVALID: &str = "invalid";
+pub const EXCLUDED: &str = "excluded";
+pub const UNAVAILABLE: &str = "unavailable";
+const TOO_LARGE: &str = "tooLarge";
+const LARGE_FILE: &str = "File too large";
+
+pub struct NewFile {
+    pub parent: Option<Uuid>,
+    pub name: String,
+    pub file: Uuid,
+    pub modified: i64,
+    pub merge: bool,
+}
+
+pub struct Edit {
+    pub id: Uuid,
+    pub name: Option<String>,
+    pub moved: bool,
+    pub parent: Option<Uuid>,
+    pub file: Option<Uuid>,
+    pub modified: i64,
+}
+
+fn named(name: &str) -> Result<String, String> {
+    let cleaned = import::clean_name(name).ok_or(INVALID)?;
+
+    if import::is_junk(&cleaned) {
+        return Err(EXCLUDED.into());
+    }
+
+    Ok(cleaned)
+}
+
+fn root() -> Result<PathBuf, String> {
+    with_running(|running| running.root.clone()).ok_or_else(|| UNAVAILABLE.into())
+}
+
+fn known(id: Uuid) -> Result<Item, String> {
+    with_running(|running| running.journal.item(id).cloned())
+        .flatten()
+        .ok_or_else(|| NOT_FOUND.into())
+}
+
+fn folder_exists(place: Option<Uuid>) -> Result<(), String> {
+    match with_running(|running| running.journal.is_folder(place)) {
+        Some(true) => Ok(()),
+        Some(false) => Err(NOT_FOUND.into()),
+        None => Err(UNAVAILABLE.into()),
+    }
+}
+
+fn twin(parent: Option<Uuid>, name: &str, folder: bool) -> Option<Item> {
+    with_running(|running| running.journal.child_named(parent, name, folder).cloned()).flatten()
+}
+
+fn settled(app: &AppHandle, id: Option<Uuid>) -> Result<Item, String> {
+    refresh(app);
+
+    known(id.ok_or(requests::FAILED)?)
+}
+
+fn picked(file: Uuid, name: &str, modified: i64) -> Result<Picked, String> {
+    let found = exchange::incoming(&root()?, file, name, modified).map_err(|problem| {
+        if problem == LARGE_FILE {
+            TOO_LARGE.to_string()
+        } else {
+            INVALID.to_string()
+        }
+    })?;
+    let mut remembered = import::remember(vec![found], import::extension_media)?;
+
+    remembered.pop().ok_or_else(|| UNAVAILABLE.into())
+}
+
+fn forget_picked(picked: &Picked) {
+    if let Ok(source) = import::take(picked.token) {
+        import::discard(&source);
+    }
+}
+
+async fn asked(app: &AppHandle, change: Change, picked: Option<&Picked>) -> Result<Item, String> {
+    let outcome = requests::ask(app, change).await;
+
+    if let (Err(_), Some(picked)) = (&outcome, picked) {
+        forget_picked(picked);
+    }
+
+    settled(app, outcome?)
+}
+
+pub async fn create_folder(
+    app: &AppHandle,
+    parent: Option<Uuid>,
+    name: &str,
+) -> Result<Item, String> {
+    let name = named(name)?;
+
+    folder_exists(parent)?;
+
+    if let Some(existing) = twin(parent, &name, true) {
+        return Ok(existing);
+    }
+
+    asked(app, Change::CreateFolder { parent, name }, None).await
+}
+
+fn already_there(new: &NewFile, name: &str, size: u64) -> Option<Item> {
+    twin(new.parent, name, false).filter(|item| new.merge && item.size == size)
+}
+
+pub async fn create_file(app: &AppHandle, new: NewFile) -> Result<Item, String> {
+    let root = root()?;
+    let checked = named(&new.name).and_then(|name| folder_exists(new.parent).map(|()| name));
+    let name = checked.inspect_err(|_| exchange::discard_incoming(&root, new.file))?;
+    let picked = picked(new.file, &name, new.modified)?;
+
+    if let Some(existing) = already_there(&new, &name, picked.size) {
+        forget_picked(&picked);
+
+        return Ok(existing);
+    }
+
+    let change = Change::CreateFile {
+        parent: new.parent,
+        picked: picked.clone(),
+    };
+
+    asked(app, change, Some(&picked)).await
+}
+
+fn content_of(edit: &Edit, item: &Item) -> Result<Option<Picked>, String> {
+    let Some(file) = edit.file else {
+        return Ok(None);
+    };
+
+    if item.folder {
+        exchange::discard_incoming(&root()?, file);
+
+        return Err(INVALID.into());
+    }
+
+    picked(file, &item.name, edit.modified).map(Some)
+}
+
+pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
+    let item = known(edit.id)?;
+    let name = edit.name.as_deref().map(named).transpose()?;
+    let name = name.filter(|name| *name != item.name);
+    let moved = edit.moved && edit.parent != item.parent;
+
+    if moved {
+        folder_exists(edit.parent)?;
+    }
+
+    let picked = content_of(&edit, &item)?;
+
+    if name.is_none() && !moved && picked.is_none() {
+        return Ok(item);
+    }
+
+    let change = Change::Update {
+        id: edit.id,
+        name,
+        moved,
+        parent: edit.parent,
+        picked: picked.clone(),
+    };
+
+    asked(app, change, picked.as_ref()).await
+}
+
+pub async fn delete(app: &AppHandle, id: Uuid) -> Result<(), String> {
+    if known(id).is_err() {
+        return Ok(());
+    }
+
+    requests::ask(app, Change::Trash { id }).await?;
+    refresh(app);
+
+    Ok(())
+}
+
+pub async fn fetch(app: &AppHandle, id: Uuid) -> Result<(Uuid, Item), String> {
+    let item = known(id)?;
+    let revision = item.revision.filter(|_| !item.folder).ok_or(NOT_FOUND)?;
+    let space = with_running(|running| running.space).ok_or(UNAVAILABLE)?;
+    let vault = app.state::<Vault>();
+
+    crate::drive::checked_file(app, &vault, space, id).map_err(|_| NOT_FOUND)?;
+    let (token, path, file) = exchange::outgoing(&root()?).map_err(|_| UNAVAILABLE)?;
+    let written = file_reading::write_file(app, &vault, space, id, revision, file).await;
+
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+
+        return Err(UNAVAILABLE.into());
+    }
+
+    Ok((token, item))
+}

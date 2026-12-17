@@ -2098,6 +2098,21 @@ const copy = {
     "Gilt auf allen Geräten. Schnappschüsse schützen Drive-Inhalte nicht; dafür gibt es Versionen und den Papierkorb.",
     "Applies on all devices. Snapshots do not protect Drive contents; versions and the trash do.",
   ],
+  driveFinderTitle: ["Finder", "Finder"],
+  driveFinder: ["Drive im Finder anzeigen", "Show the Drive in the Finder"],
+  driveFinderHint: [
+    "Das Drive erscheint als Ort im Finder. Dateien lädt der Mac erst beim Öffnen; was du dort ablegst, änderst oder löschst, gleicht Kladde verschlüsselt ab, Gelöschtes landet im Papierkorb des Drives. Kladde läuft dafür im Hintergrund weiter, auch bei geschlossenem Fenster. Geladene Dateien liegen auf diesem Mac lesbar im Finder-Ordner.",
+    "The Drive appears as a location in the Finder. The Mac downloads files only when you open them; what you add, change or delete there is synced by Kladde with encryption, and deleted items go to the Drive's trash. Kladde keeps running in the background for this, even with its window closed. Downloaded files are stored readable in the Finder folder on this Mac.",
+  ],
+  driveFinderShow: ["Im Finder zeigen", "Show in Finder"],
+  driveFinderAllow: [
+    "macOS gleicht das Drive erst ab, wenn du Kladde in den Systemeinstellungen unter „Anmeldeobjekte & Erweiterungen“ bei den Dateianbietern erlaubst.",
+    "macOS only syncs the Drive once you allow Kladde in System Settings under “Login Items & Extensions”, in the file providers.",
+  ],
+  driveFinderOpenSettings: [
+    "Systemeinstellungen öffnen",
+    "Open System Settings",
+  ],
 } as const;
 
 export type Word = keyof typeof copy;

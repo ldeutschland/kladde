@@ -135,6 +135,7 @@ pub async fn drive_switch(
         turn_on(&app, &vault)?;
     } else {
         turn_off(&app, &vault)?;
+        super::finder::disable(&app).await?;
     }
 
     live_watch::wake(&app);

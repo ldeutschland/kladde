@@ -107,6 +107,7 @@ pub fn save(app: AppHandle, vault: State<Vault>, notes: Vec<Note>) -> Result<(),
 
     for note in &notes {
         drive_sync::changed_locally(note.space);
+        crate::drive::finder::changed(note.space);
     }
 
     Ok(())

@@ -98,6 +98,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     attachments::downloads_folder::discard_shared(app.handle());
     sync::live_watch::start(app.handle().clone());
     sync::drive_sync::start(app.handle().clone());
+    drive::finder::start(app.handle().clone());
     notebook::snapshots::start(app.handle().clone());
 
     Ok(())
@@ -224,6 +225,12 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         drive::offline::drive_offline_usage,
         drive::folder_export::drive_export_folder,
         drive::file_states::drive_file_states,
+        drive::finder::drive_finder_status,
+        drive::finder::drive_finder_set,
+        drive::finder::drive_finder_reveal,
+        drive::finder::drive_finder_open_settings,
+        drive::finder::requests::drive_finder_requests,
+        drive::finder::requests::drive_finder_reply,
         drive::reuse::drive_reuse_part,
         drive::versions::drive_prune_file,
         drive::versions::drive_delete_versions,
@@ -274,15 +281,41 @@ pub fn run() {
             attachments::media_stream::serve,
         )
         .setup(start_background_work)
+        .on_window_event(stay_for_finder)
         .invoke_handler(commands())
         .build(tauri::generate_context!())
         .expect("Kladde could not start")
-        .run(close_on_exit);
+        .run(follow_app_events);
 }
 
-fn close_on_exit(app: &AppHandle, event: RunEvent) {
-    if matches!(event, RunEvent::Exit) {
-        let _ = app.state::<Vault>().closed();
+const MAIN_WINDOW: &str = "main";
+
+fn stay_for_finder(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+
+    if window.label() != MAIN_WINDOW || !drive::finder::keeps_running() {
+        return;
+    }
+
+    api.prevent_close();
+    let _ = window.hide();
+}
+
+fn follow_app_events(app: &AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::Exit => {
+            let _ = app.state::<Vault>().closed();
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            platform::show_main_window(app);
+        }
+        _ => {}
     }
 }
 

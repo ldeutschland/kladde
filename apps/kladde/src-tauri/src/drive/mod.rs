@@ -305,6 +305,7 @@ pub async fn drive_copy_part(
 
 pub mod derive;
 pub mod file_states;
+pub mod finder;
 pub mod folder_export;
 pub mod import;
 pub mod links;

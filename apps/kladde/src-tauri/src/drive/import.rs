@@ -103,14 +103,14 @@ pub(super) fn valid_media(media: &str) -> bool {
         && halves.next().is_none()
 }
 
-fn modified_ms(meta: &Metadata) -> i64 {
+pub(super) fn modified_ms(meta: &Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |since| since.as_millis() as i64)
 }
 
-fn source_of(path: &Path, meta: &Metadata, private: bool) -> Source {
+pub(super) fn source_of(path: &Path, meta: &Metadata, private: bool) -> Source {
     Source {
         path: path.to_path_buf(),
         private,
@@ -237,7 +237,7 @@ pub fn sweep() {
     let _ = std::fs::remove_dir_all(private_root());
 }
 
-fn extension_media(name: &str) -> String {
+pub(super) fn extension_media(name: &str) -> String {
     let extension = Path::new(name)
         .extension()
         .and_then(|extension| extension.to_str())

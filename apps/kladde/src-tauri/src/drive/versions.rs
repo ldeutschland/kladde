@@ -145,6 +145,7 @@ fn announce<'a>(app: &AppHandle, space: Uuid, docs: impl IntoIterator<Item = &'a
 
     if changed {
         crate::sync::drive_sync::changed_locally(space);
+        super::finder::changed(space);
     }
 }
 

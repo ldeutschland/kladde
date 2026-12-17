@@ -12,6 +12,7 @@ mod drive_pins;
 mod drive_pruning;
 mod drive_search;
 pub mod drive_text;
+mod drive_tree;
 mod drive_versions;
 mod history;
 mod listing;
@@ -47,6 +48,7 @@ pub use drive_index::{MAX_LABEL_TEXT_BYTES, Recognized, family_code};
 pub use drive_pins::MAX_PINNED_AT_ONCE;
 pub use drive_pruning::{PRUNE_GRACE_SECONDS, PruneRun, Pruned, SWEEP_AGE_SECONDS};
 pub use drive_search::{DriveFilter, DriveHit};
+pub use drive_tree::DriveEntry;
 pub use drive_versions::{
     DEFAULT_RETENTION, KEPT, Limits, ListedParts, MAX_KEPT_PARTS, MAX_KEPT_REVISIONS,
     RETENTION_DAYS, RETENTION_MAX, Retention, deletable, drop_orphans, prunable, prune_doc,

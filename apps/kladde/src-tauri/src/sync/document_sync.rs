@@ -52,6 +52,8 @@ impl engine::Local for Device<'_> {
         };
 
         let _ = self.app.emit("sync-doc", synced);
+
+        crate::drive::finder::changed(self.space);
     }
 }
 
