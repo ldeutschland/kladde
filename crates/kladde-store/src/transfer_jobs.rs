@@ -37,6 +37,7 @@ const DEFER_DOWNLOAD: &str = "UPDATE transfer_jobs SET attempts=attempts+1,retry
 const FAIL_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='failed',error=?2,attempts=attempts+1 WHERE doc=?1 AND direction='down' AND state='queued'";
 const FINISH_DOWNLOAD: &str =
     "DELETE FROM transfer_jobs WHERE doc=?1 AND direction='down' AND revision IS ?2";
+const DOWNLOAD_QUEUED: &str = "SELECT exists(SELECT 1 FROM transfer_jobs WHERE doc=?1 AND direction='down' AND state='queued')";
 const NEXT_RETRY: &str = "SELECT min(retry_at) FROM transfer_jobs WHERE direction='down' AND state='queued' AND retry_at>?1";
 const CLEAR_CANCELLED: &str =
     "DELETE FROM transfer_jobs WHERE doc=?1 AND direction='down' AND state='cancelled'";
@@ -267,6 +268,12 @@ impl Store {
         };
 
         Ok(changed == 1)
+    }
+
+    pub fn download_queued(&self, doc: Uuid) -> Result<bool, Error> {
+        Ok(self
+            .0
+            .query_row(DOWNLOAD_QUEUED, [doc.to_string()], |r| r.get(0))?)
     }
 
     pub fn cancel_download(&self, doc: Uuid) -> Result<bool, Error> {

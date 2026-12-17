@@ -106,16 +106,23 @@ pub fn adopt_drives(app: AppHandle, vault: State<Vault>) -> Result<Option<Adopti
     };
 
     let mut moved = Vec::new();
+    let mut refused = None;
 
     for from in stray {
-        moved.extend(vault.access(&app, |store| store.adopt_drive(from, drive))?);
+        match vault.access(&app, |store| store.adopt_drive(from, drive)) {
+            Ok(adopted) => moved.extend(adopted),
+            Err(problem) => refused = Some(problem),
+        }
     }
 
     search_index::wake();
     live_watch::wake(&app);
     crate::sync::drive_sync::wake();
 
-    Ok(Some(Adoption { drive, moved }))
+    match refused {
+        Some(problem) if moved.is_empty() => Err(problem),
+        _ => Ok(Some(Adoption { drive, moved })),
+    }
 }
 
 fn header_id(request: &Request<'_>, name: &str) -> Result<Uuid, String> {

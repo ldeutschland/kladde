@@ -286,7 +286,14 @@ fn record(app: &AppHandle, vault: &Vault, job: &AttachmentJob, made: &Made) -> R
     let mut found = vec![stored(app, vault, job, Role::Card, &card)?];
 
     if let Some(text) = text {
-        found.push(stored(app, vault, job, Role::Text, &text)?);
+        match stored(app, vault, job, Role::Text, &text) {
+            Ok(blob) => found.push(blob),
+            Err(problem) => {
+                forget_unrecorded(app, vault, job.space, &found);
+
+                return Err(problem);
+            }
+        }
     }
 
     let recorded = vault.access(app, |store| {

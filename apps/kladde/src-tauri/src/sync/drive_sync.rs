@@ -335,7 +335,7 @@ async fn parts_first(app: &AppHandle, space: Uuid) {
 
     drop(access);
 
-    while Instant::now() < deadline && uploads::may_upload(app) {
+    while Instant::now() < deadline && uploads::may_upload(app, space) {
         let waiting = vault.access(app, |store| store.outbox_waits_for_parts(space, &sent));
 
         if !waiting.unwrap_or(false) {

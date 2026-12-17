@@ -41,6 +41,13 @@ pub(super) fn moving(overview: &Overview) -> bool {
 
 fn hold_back(app: &AppHandle) {
     transfers::hold_back(true);
+
+    if !away() {
+        transfers::hold_back(false);
+
+        return;
+    }
+
     downloads::interrupt();
     let _ = app.state::<Uploads>().interrupt();
 }

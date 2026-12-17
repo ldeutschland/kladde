@@ -200,6 +200,22 @@ pub(super) fn opened(source: &Source) -> Result<File, String> {
     Ok(file)
 }
 
+struct Capped {
+    file: File,
+    left: u64,
+}
+
+impl std::io::Read for Capped {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.file.read(buffer)?;
+        let left = self.left.checked_sub(read as u64);
+
+        self.left = left.ok_or_else(|| std::io::Error::other(TOO_LARGE))?;
+
+        Ok(read)
+    }
+}
+
 pub(super) fn discard(source: &Source) {
     if !source.private {
         return;
@@ -237,7 +253,7 @@ fn extension_media(name: &str) -> String {
 fn store_reusing(
     app: &AppHandle,
     vault: &Vault,
-    file: &mut File,
+    file: &mut impl std::io::Read,
     (space, doc): (Uuid, Uuid),
     base: Uuid,
 ) -> Result<Saved, String> {
@@ -272,7 +288,11 @@ fn import_from(
         return Err(NOT_A_FILE.into());
     }
 
-    let mut file = opened(source)?;
+    let mut file = Capped {
+        file: opened(source)?,
+        left: max_file_bytes(),
+    };
+
     let saved = match base {
         Some(base) => store_reusing(app, vault, &mut file, (space, doc), base),
         None => store_parts(app, vault, space, doc, &mut file),

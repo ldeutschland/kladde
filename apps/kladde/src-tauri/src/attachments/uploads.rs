@@ -59,7 +59,7 @@ pub struct Uploads {
     busy: tokio::sync::Mutex<()>,
     lease: Mutex<CancellationToken>,
     again: Mutex<BTreeSet<Uuid>>,
-    pause: Mutex<Pause>,
+    pauses: Mutex<HashMap<Uuid, Pause>>,
     shown: Mutex<Option<&'static str>>,
     verified: Mutex<HashMap<Uuid, Instant>>,
     held: Mutex<BTreeMap<Uuid, (Uuid, Hold)>>,
@@ -91,9 +91,9 @@ struct FileStatus {
 
 pub fn resume(app: &AppHandle) {
     if let Some(uploads) = app.try_state::<Uploads>()
-        && let Ok(mut pause) = uploads.pause.lock()
+        && let Ok(mut pauses) = uploads.pauses.lock()
     {
-        *pause = Pause::default();
+        pauses.clear();
     }
 }
 
@@ -119,10 +119,10 @@ pub fn start_upload(app: &AppHandle, space: Uuid) {
     tauri::async_runtime::spawn(async move { upload_pending(&app, space).await });
 }
 
-pub fn may_upload(app: &AppHandle) -> bool {
+pub fn may_upload(app: &AppHandle, space: Uuid) -> bool {
     let paused = app
         .try_state::<Uploads>()
-        .is_none_or(|uploads| uploads.paused());
+        .is_none_or(|uploads| uploads.paused(space));
 
     !paused && !transfers::halted()
 }
@@ -146,63 +146,71 @@ pub fn change_access<T>(
 async fn upload_pending(app: &AppHandle, space: Uuid) {
     let uploads = app.state::<Uploads>();
 
-    if uploads.paused() || transfers::halted() {
+    if uploads.paused(space) || transfers::halted() {
         return;
     }
 
-    let Ok(_busy) = uploads.busy.try_lock() else {
-        uploads.ask_again(space);
+    uploads.ask_again(space);
 
-        return;
+    while uploads.is_asked() && !transfers::halted() {
+        if !upload_asked(app, &uploads).await {
+            return;
+        }
+    }
+}
+
+async fn upload_asked(app: &AppHandle, uploads: &Uploads) -> bool {
+    let Ok(_busy) = uploads.busy.try_lock() else {
+        return false;
     };
 
     let Some(lease) = uploads.current_lease() else {
-        return;
+        return false;
     };
 
     let _hold = crate::platform::app_lifecycle::Hold::new();
     let job = Job {
         app,
-        uploads: &uploads,
+        uploads,
         lease: lease.clone(),
     };
 
     tokio::select! {
         () = lease.cancelled() => {}
-        () = upload_spaces(&job, space) => {}
+        () = upload_spaces(&job) => {}
     }
 
     transfers::abandon_all(Direction::Up);
+
+    !lease.is_cancelled()
 }
 
-async fn upload_spaces(job: &Job<'_>, mut space: Uuid) {
-    loop {
-        let outcome = renewed_upload(job, space).await;
+async fn upload_spaces(job: &Job<'_>) {
+    while let Some(space) = job.uploads.asked_again() {
+        while upload_round(job, space).await {}
 
         if job.lease.is_cancelled() {
             return;
         }
-
-        job.uploads.settle(outcome.is_ok());
-        job.uploads
-            .announce(job.app, space, problem_of(outcome.as_ref().err()));
-
-        match outcome {
-            Err(_) => {
-                retry_later(job.app, space, job.uploads.paused_for());
-
-                return;
-            }
-            Ok(Round::More) => continue,
-            Ok(Round::Done) => {}
-        }
-
-        let Some(next) = job.uploads.asked_again() else {
-            return;
-        };
-
-        space = next;
     }
+}
+
+async fn upload_round(job: &Job<'_>, space: Uuid) -> bool {
+    let outcome = renewed_upload(job, space).await;
+
+    if job.lease.is_cancelled() {
+        return false;
+    }
+
+    job.uploads.settle(space, outcome.is_ok());
+    job.uploads
+        .announce(job.app, space, problem_of(outcome.as_ref().err()));
+
+    if outcome.is_err() {
+        retry_later(job.app, space, job.uploads.paused_for(space));
+    }
+
+    matches!(outcome, Ok(Round::More))
 }
 
 async fn renewed_upload(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
@@ -273,6 +281,10 @@ impl Uploads {
         self.again.lock().ok()?.pop_first()
     }
 
+    fn is_asked(&self) -> bool {
+        self.again.lock().is_ok_and(|again| !again.is_empty())
+    }
+
     fn verification_due(&self, space: Uuid) -> bool {
         let Ok(verified) = self.verified.lock() else {
             return true;
@@ -289,33 +301,35 @@ impl Uploads {
         }
     }
 
-    fn paused(&self) -> bool {
-        let pause = self.pause.lock().ok();
+    fn paused_until(&self, space: Uuid) -> Option<Instant> {
+        let pauses = self.pauses.lock().ok()?;
 
-        pause
-            .and_then(|pause| pause.until)
+        pauses.get(&space)?.until
+    }
+
+    fn paused(&self, space: Uuid) -> bool {
+        self.paused_until(space)
             .is_some_and(|until| until > Instant::now())
     }
 
-    fn paused_for(&self) -> Duration {
-        let until = self.pause.lock().ok().and_then(|pause| pause.until);
-
-        until.map_or(Duration::ZERO, |until| {
+    fn paused_for(&self, space: Uuid) -> Duration {
+        self.paused_until(space).map_or(Duration::ZERO, |until| {
             until.saturating_duration_since(Instant::now())
         })
     }
 
-    fn settle(&self, done: bool) {
-        let Ok(mut pause) = self.pause.lock() else {
+    fn settle(&self, space: Uuid, done: bool) {
+        let Ok(mut pauses) = self.pauses.lock() else {
             return;
         };
 
         if done {
-            *pause = Pause::default();
+            pauses.remove(&space);
 
             return;
         }
 
+        let pause = pauses.entry(space).or_default();
         let step = pause.failures.min(RETRY_SECONDS.len() - 1);
 
         pause.failures += 1;

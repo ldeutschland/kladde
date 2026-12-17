@@ -19,6 +19,7 @@ pub const PRUNE_GRACE_SECONDS: i64 = 24 * 60 * 60;
 pub const SWEEP_AGE_SECONDS: i64 = 24 * 60 * 60;
 
 const REMEMBER: &str = "INSERT INTO pruned_blobs VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING";
+const REMEMBER_AGAIN: &str = "INSERT INTO pruned_blobs VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET due=max(pruned_blobs.due,excluded.due) WHERE pruned_blobs.doc=excluded.doc";
 const DUE: &str = "SELECT id,doc FROM pruned_blobs WHERE space=?1 AND due<=?2";
 const STALE_PARTS: &str = "SELECT id FROM local_parts WHERE space=?1 AND doc=?2 AND used_at<?3";
 const DRIVE_FILES: &str = "SELECT id FROM notes WHERE space=?1 AND kind='file'";
@@ -63,14 +64,20 @@ fn owned_elsewhere(db: &Connection, blob: Uuid, doc: Uuid) -> Result<bool, Error
     Ok(db.query_row(OWNED_ELSEWHERE, ids, |r| r.get(0))?)
 }
 
-fn remember(db: &Connection, note: &Note, blobs: &BTreeSet<Uuid>, due: i64) -> Result<(), Error> {
+fn remember(
+    db: &Connection,
+    query: &str,
+    note: &Note,
+    blobs: &BTreeSet<Uuid>,
+    due: i64,
+) -> Result<(), Error> {
     for blob in blobs {
         if owned_elsewhere(db, *blob, note.id)? {
             continue;
         }
 
         db.execute(
-            REMEMBER,
+            query,
             params![
                 blob.to_string(),
                 note.space.to_string(),
@@ -95,7 +102,7 @@ fn apply_removal(
 
     note.data = full_state(&state);
     save_note(db, &note, now, false)?;
-    remember(db, &note, &blobs, now.saturating_add(grace))?;
+    remember(db, REMEMBER_AGAIN, &note, &blobs, now.saturating_add(grace))?;
 
     Ok(Pruned { revisions, blobs })
 }
@@ -244,19 +251,20 @@ impl Store {
         let tx = self.0.transaction()?;
         let mut note = drive_file(&tx, space, doc)?;
         let state = restored(&note.data)?;
-        let mut unnamed = drop_orphans(&state);
-        let changed = !unnamed.is_empty();
+        let orphans = drop_orphans(&state);
+        let changed = !orphans.is_empty();
         let named = named_in(&state);
         let stale = stale_parts(&tx, &note, now.saturating_sub(SWEEP_AGE_SECONDS))?;
-
-        unnamed.extend(stale.into_iter().filter(|part| !named.contains(part)));
+        let unnamed = stale.into_iter().filter(|part| !named.contains(part));
+        let due = now.saturating_add(grace);
 
         if changed {
             note.data = full_state(&state);
             save_note(&tx, &note, now, false)?;
         }
 
-        remember(&tx, &note, &unnamed, now.saturating_add(grace))?;
+        remember(&tx, REMEMBER_AGAIN, &note, &orphans, due)?;
+        remember(&tx, REMEMBER, &note, &unnamed.collect(), due)?;
         tx.commit()?;
 
         Ok(changed)

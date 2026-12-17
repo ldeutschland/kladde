@@ -10,7 +10,10 @@ use crate::{
     drive::offline::{self, Fit, Need},
     notebook::vault::Vault,
     platform::app_lifecycle::power_constrained,
-    sync::{session::renewed_access, stored_account::for_space},
+    sync::{
+        session::renewed_access,
+        stored_account::{UNCONFIRMED, for_space},
+    },
 };
 
 use kladde_store::{Direction, JobState, Listing, PREFETCH, TransferJob};
@@ -298,13 +301,21 @@ fn missing_parts(
     Ok(missing)
 }
 
+fn without_access(problem: String) -> Stop {
+    if problem == UNCONFIRMED {
+        Stop::Local
+    } else {
+        Refusal::Denied.into()
+    }
+}
+
 async fn fetch_parts(
     app: &AppHandle,
     job: &TransferJob,
     token: &CancellationToken,
 ) -> Result<Uuid, Stop> {
     let vault = app.state::<Vault>();
-    let mut access = for_space(&vault, app, job.space).map_err(|_| Refusal::Denied)?;
+    let mut access = for_space(&vault, app, job.space).map_err(without_access)?;
     let dir = part_files::folder(app).map_err(|_| Stop::Local)?;
     let current = vault
         .access(app, |store| store.current_revision(job.space, job.doc))
@@ -411,9 +422,20 @@ fn settle(app: &AppHandle, job: &TransferJob, outcome: Result<Uuid, Stop>) {
     });
 }
 
+fn still_queued(app: &AppHandle, doc: Uuid) -> bool {
+    let vault = app.state::<Vault>();
+    let queued = vault.access(app, |store| store.download_queued(doc));
+
+    queued.unwrap_or(false)
+}
+
 async fn download_file(app: AppHandle, job: TransferJob) -> Uuid {
     let claim = Claim::new(job.doc);
-    let outcome = fetch_parts(&app, &job, &claim.token).await;
+    let outcome = if still_queued(&app, job.doc) {
+        fetch_parts(&app, &job, &claim.token).await
+    } else {
+        Err(Stop::Stopped)
+    };
 
     settle(&app, &job, outcome);
 

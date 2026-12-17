@@ -1,6 +1,9 @@
 use super::{status, storage};
 use crate::{
-    attachments::{part_files, uploads},
+    attachments::{
+        part_files,
+        uploads::{self, upload_marker},
+    },
     notebook::vault::Vault,
     sync::{
         SyncState, live_watch,
@@ -10,6 +13,7 @@ use crate::{
 };
 
 use kladde_store::Store;
+use std::path::Path;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
@@ -47,6 +51,37 @@ pub(super) fn may_switch_off(
     Ok(())
 }
 
+struct Leaving<'a> {
+    drive: Uuid,
+    account: Uuid,
+    sent: String,
+    dir: &'a Path,
+}
+
+fn settled(store: &Store, leaving: &Leaving) -> Result<bool, kladde_store::Error> {
+    let unsent = store.unsent_parts(leaving.drive, &leaving.sent)?;
+    let waiting = unsent
+        .keys()
+        .any(|id| part_files::size(leaving.dir, *id).unwrap_or_default() > 0);
+
+    Ok(!waiting && !store.has_unsynced_changes(leaving.drive)?)
+}
+
+fn removed(store: &mut Store, leaving: &Leaving) -> Result<Option<Vec<Uuid>>, kladde_store::Error> {
+    if !settled(store, leaving)? {
+        return Ok(None);
+    }
+
+    let drive = leaving.drive;
+    let parts = store.parts_in(drive)?.into_keys().collect();
+
+    store.delete_space(drive)?;
+    store.set_state(&excluded_state(leaving.account, drive), EXCLUDED_MARK)?;
+    store.set_state(OFF_STATE, drive.to_string().as_bytes())?;
+
+    Ok(Some(parts))
+}
+
 fn turn_off(app: &AppHandle, vault: &Vault) -> Result<(), String> {
     let drive = status(app, vault)?.local.ok_or(NO_DRIVE)?;
     let access = storage::drive_access(app, vault, drive);
@@ -54,22 +89,19 @@ fn turn_off(app: &AppHandle, vault: &Vault) -> Result<(), String> {
     let unsynced = vault.access(app, |store| store.has_unsynced_changes(drive))?;
 
     may_switch_off(access.is_some(), waiting, unsynced)?;
-    let account = access.ok_or(NOT_SYNCED)?.account;
-    let parts: Vec<Uuid> = vault.access(app, |store| {
-        Ok(store.parts_in(drive)?.into_keys().collect())
-    })?;
-
-    uploads::change_access(app, || {
-        vault.access(app, |store| {
-            store.delete_space(drive)?;
-            store.set_state(&excluded_state(account, drive), EXCLUDED_MARK)?;
-
-            store.set_state(OFF_STATE, drive.to_string().as_bytes())
-        })
-    })?;
+    let access = access.ok_or(NOT_SYNCED)?;
     let dir = part_files::folder(app)?;
+    let leaving = Leaving {
+        drive,
+        account: access.account,
+        sent: upload_marker(&access, ""),
+        dir: &dir,
+    };
 
-    for id in parts {
+    let parts =
+        uploads::change_access(app, || vault.access(app, |store| removed(store, &leaving)))?;
+
+    for id in parts.ok_or(UNSYNCED)? {
         part_files::remove(&dir, id);
     }
 

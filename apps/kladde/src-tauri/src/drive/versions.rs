@@ -163,9 +163,8 @@ fn prune_in_chunks(
     vault: &Vault,
     space: Uuid,
     run: &PruneRun,
-) -> Result<Vec<Uuid>, String> {
-    let mut changed = Vec::new();
-
+    changed: &mut Vec<Uuid>,
+) -> Result<(), String> {
     for docs in run.docs.chunks(PRUNE_CHUNK) {
         let chunk = PruneRun { docs, ..*run };
         let pruned = vault.access(app, |store| store.prune_drive(space, &chunk))?;
@@ -173,7 +172,23 @@ fn prune_in_chunks(
         changed.extend(pruned.into_keys());
     }
 
-    Ok(changed)
+    Ok(())
+}
+
+fn clean_up(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    run: &PruneRun,
+    changed: &mut Vec<Uuid>,
+) -> Result<(), String> {
+    prune_in_chunks(app, vault, space, run, changed)?;
+    changed.extend(vault.access(app, |store| store.sweep_drive(space, run))?);
+    let erased = vault.access(app, |store| store.erase_due(space, run.now))?;
+
+    remove_files(app, &erased);
+
+    Ok(())
 }
 
 fn prune_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String> {
@@ -188,12 +203,11 @@ fn prune_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String
         docs: &docs,
     };
 
-    let pruned = prune_in_chunks(app, vault, space, &run)?;
-    let swept = vault.access(app, |store| store.sweep_drive(space, &run))?;
-    let erased = vault.access(app, |store| store.erase_due(space, now))?;
+    let mut changed = Vec::new();
+    let cleaned = clean_up(app, vault, space, &run, &mut changed);
 
-    remove_files(app, &erased);
-    announce(app, space, pruned.iter().chain(&swept));
+    announce(app, space, &changed);
+    cleaned?;
     remember_pass(space, last, scope, now);
 
     Ok(())

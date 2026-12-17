@@ -6,7 +6,7 @@ use crate::{
     },
     notebook::vault::Vault,
     platform::storage::available_space,
-    sync::stored_account::for_space,
+    sync::stored_account::{UNCONFIRMED, for_space},
 };
 
 use kladde_store::{DRIVE, Store};
@@ -426,7 +426,13 @@ pub(super) fn trim(
 }
 
 fn plan(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String> {
-    let signed_in = drive_access(app, vault, space).is_some();
+    let access = for_space(vault, app, space);
+
+    if access.as_ref().is_err_and(|problem| problem == UNCONFIRMED) {
+        return Ok(());
+    }
+
+    let signed_in = access.is_ok_and(|access| access.space == space);
 
     vault.access(app, |store| {
         if !is_drive(store, space)? {
