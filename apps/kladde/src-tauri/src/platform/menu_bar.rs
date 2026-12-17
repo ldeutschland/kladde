@@ -70,8 +70,12 @@ pub fn refresh() {
     SHOWN.store(shown, Ordering::SeqCst);
 }
 
+pub fn is_shown() -> bool {
+    SHOWN.load(Ordering::SeqCst)
+}
+
 pub fn window_hidden(app: &AppHandle) {
-    if SHOWN.load(Ordering::SeqCst) {
+    if is_shown() {
         native::leave_dock(app);
     }
 }

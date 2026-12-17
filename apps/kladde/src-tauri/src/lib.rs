@@ -51,6 +51,18 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
     builder
 }
 
+#[cfg(target_os = "macos")]
+fn with_app_menu(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+        .menu(platform::app_menu::build)
+        .on_menu_event(platform::app_menu::chosen)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_app_menu(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+}
+
 fn with_shared_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
         .manage(sync::SyncState::default())
@@ -278,7 +290,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     attachments::text_and_previews::restrict_image_types();
-    with_shared_state(with_plugins(tauri::Builder::default()))
+    with_app_menu(with_shared_state(with_plugins(tauri::Builder::default())))
         .register_asynchronous_uri_scheme_protocol(
             attachments::media_stream::SCHEME,
             attachments::media_stream::serve,
@@ -291,14 +303,12 @@ pub fn run() {
         .run(follow_app_events);
 }
 
-const MAIN_WINDOW: &str = "main";
-
 fn stay_for_finder(window: &tauri::Window, event: &tauri::WindowEvent) {
     let tauri::WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
 
-    if window.label() != MAIN_WINDOW || !drive::finder::keeps_running() {
+    if window.label() != platform::MAIN_WINDOW || !drive::finder::keeps_running() {
         return;
     }
 
