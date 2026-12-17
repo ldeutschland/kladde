@@ -7,6 +7,7 @@ import { copyItems, movedName, nameKey, takenNames } from "./copying";
 import { exportFolder } from "./exporting";
 import {
   NO_ROOM,
+  TOO_LARGE,
   driveItem,
   moveItem,
   renameItem,
@@ -16,7 +17,7 @@ import { driveStep } from "./driveSteps";
 import type { DriveShown } from "./DrivePreview";
 import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
 import { command } from "../platform/native";
-import { fileState, type Revision } from "./revisions";
+import { MAX_FILE_BYTES, fileState, type Revision } from "./revisions";
 import type { Guard } from "./guard";
 import { pinOf, type PinState } from "./pins";
 import { freeUp, keepOffline, usePins } from "./usePins";
@@ -347,8 +348,14 @@ export function useDriveActions(context: ActionContext) {
   };
 }
 
+const GIB = 1024 ** 3;
+
 function readable(error: unknown, t: T) {
   if (String(error).includes(NO_ROOM)) return Error(t("driveNoRoom"));
+  if (String(error).includes(TOO_LARGE))
+    return Error(
+      t("driveTooLarge").replace("{size}", `${MAX_FILE_BYTES / GIB} GiB`),
+    );
 
   return String(error).includes(TOO_MANY)
     ? Error(t("driveTooMany").replace("{count}", String(MAX_IMPORT_FILES)))

@@ -112,6 +112,7 @@ extern "C" fn leaving() {
 
         crate::sync::document_sync::sync_on_leave(&app).await;
         trim_database_log(&app);
+        crate::attachments::background_uploads::leave(app).await;
     });
 }
 
@@ -135,6 +136,8 @@ extern "C" fn returning() {
     crate::local_ai::semantic::come_back();
     crate::attachments::transfers::hold_back(false);
     crate::attachments::search_index::wake();
+
+    crate::attachments::background_uploads::take_back();
 
     if let Some(app) = APP.get() {
         crate::attachments::uploads::resume(app);

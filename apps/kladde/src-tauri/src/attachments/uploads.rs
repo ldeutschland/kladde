@@ -1,4 +1,5 @@
 use super::{
+    background_uploads,
     counted_upload::send_part,
     downloads,
     encrypted_files::{Local, read_local, seal_for_upload},
@@ -140,13 +141,17 @@ pub fn change_access<T>(
     app: &AppHandle,
     change: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    app.state::<Uploads>().change_access(change)
+    let outcome = app.state::<Uploads>().change_access(change);
+
+    background_uploads::cancel();
+
+    outcome
 }
 
 async fn upload_pending(app: &AppHandle, space: Uuid) {
     let uploads = app.state::<Uploads>();
 
-    if uploads.paused(space) || transfers::halted() {
+    if uploads.paused(space) || transfers::halted() || background_uploads::handed_off() {
         return;
     }
 
@@ -889,6 +894,7 @@ pub fn retry_transfers(app: AppHandle) {
 pub fn pause_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), String> {
     vault.access(&app, |store| store.set_state(PAUSED_KEY, PAUSED_MARK))?;
     transfers::set_paused(true);
+    background_uploads::cancel();
 
     app.state::<Uploads>().interrupt()
 }

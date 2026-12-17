@@ -14,6 +14,7 @@ import { SwitchItem } from "../ui/SwitchItem";
 import { driveSwitchedOff } from "./drive";
 import { switchDrive, switchProblem } from "./driveSwitch";
 import { useGuard } from "./guard";
+import { DriveBackupSettings } from "./DriveBackupSettings";
 import { DriveOfflineSettings } from "./DriveOfflineSettings";
 import { DriveSearchSettings } from "./DriveSearchSettings";
 import { DriveVersionSettings } from "./DriveVersionSettings";
@@ -189,6 +190,12 @@ function VersionPart({ t }: StorageProps) {
   return drive && <DriveVersionSettings drive={drive} t={t} />;
 }
 
+function BackupPart({ ask, t }: StorageProps) {
+  const { drive } = useDrive();
+
+  return <DriveBackupSettings drive={drive} ask={ask} t={t} />;
+}
+
 export function DriveStorageSettings(props: StorageProps) {
   const { t, lang } = props;
   const { storage, off, failed } = useStorage();
@@ -198,7 +205,12 @@ export function DriveStorageSettings(props: StorageProps) {
   if (storage === undefined)
     return <p className="settinghint">{t("loading")}</p>;
   if (storage === null)
-    return <p className="settinghint">{t("driveStorageNone")}</p>;
+    return (
+      <div className="drivestorage">
+        <p className="settinghint">{t("driveStorageNone")}</p>
+        <DriveBackupSettings drive={null} ask={props.ask} t={t} />
+      </div>
+    );
 
   return (
     <div className="drivestorage">
@@ -221,6 +233,7 @@ export function DriveStorageSettings(props: StorageProps) {
       )}
       <TrashPart {...props} />
       <p className="settinghint">{t("driveStorageHint")}</p>
+      <BackupPart {...props} />
     </div>
   );
 }

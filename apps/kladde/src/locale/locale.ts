@@ -181,8 +181,20 @@ const copy = {
   ],
   restoreBackup: ["Backup wiederherstellen", "Restore backup"],
   restoreHint: [
-    "Stellt ein Notizbuch aus einer .kladde-Datei wieder her",
-    "Restores a notebook from a .kladde file",
+    "Stellt ein Notizbuch oder das Drive aus einer .kladde-Datei wieder her",
+    "Restores a notebook or the Drive from a .kladde file",
+  ],
+  restoreAlreadyHere: [
+    "Dieses Notizbuch oder Drive ist auf diesem Gerät schon vorhanden",
+    "This notebook or Drive already exists on this device",
+  ],
+  driveBackupHint: [
+    "Mit Passwort verschlüsselt, mit allen Dateien und ihren Versionen. Dateien, die nur auf dem Server liegen, werden dafür geladen.",
+    "Password-encrypted, with every file and its versions. Files that are only on the server are downloaded for it.",
+  ],
+  driveRestoreHint: [
+    "Holt die Dateien aus einem Drive-Backup zurück. Ein Drive, das es hier schon gibt, nimmt sie auf.",
+    "Brings back the files from a Drive backup. A Drive that already exists here takes them in.",
   ],
   restoreWrongFile: [
     "Wähle eine .kladde-Datei aus einem Kladde-Backup.",
@@ -1712,6 +1724,10 @@ const copy = {
   driveTooMany: [
     "Zu viele Dateien auf einmal (höchstens {count})",
     "Too many files at once (at most {count})",
+  ],
+  driveTooLarge: [
+    "Die Datei ist zu groß (höchstens {size})",
+    "The file is too large (at most {size})",
   ],
   driveNoRoom: [
     "Auf diesem Gerät ist nicht genug Speicherplatz frei",

@@ -8,10 +8,10 @@ import {
 
 export const MAX_NAME_CHARS = 255;
 export const MAX_REVISIONS = 64;
-export const MAX_REVISION_PARTS = 2048;
+export const MAX_REVISION_PARTS = 8192;
 export const MAX_FILE_BYTES = MAX_REVISION_PARTS * FILE_PART_BYTES;
 export const MAX_KEPT_REVISIONS = 31;
-export const MAX_KEPT_PARTS = 8192;
+export const MAX_KEPT_PARTS = 16_384;
 export const DEVICE_KINDS = ["mac", "iphone", "ipad", "web"] as const;
 const MAX_TYPE_LENGTH = 127;
 const MAX_TIME_MS = 32_503_680_000_000;
@@ -178,15 +178,24 @@ export function partCount(size: number) {
   return Math.max(1, Math.ceil(size / FILE_PART_BYTES));
 }
 
-export function hasRoom(state: FileState, parts: number) {
-  const listed = state.revisions.reduce(
+function listedParts(state: FileState) {
+  return state.revisions.reduce(
     (total, revision) => total + revision.parts.length,
     0,
   );
+}
 
+export function hasRoom(state: FileState, parts: number) {
   return (
     state.revisions.length < MAX_KEPT_REVISIONS &&
-    listed + parts <= MAX_KEPT_PARTS
+    listedParts(state) + parts <= MAX_KEPT_PARTS
+  );
+}
+
+export function hasRoomToKeep(state: FileState) {
+  return (
+    state.revisions.length < MAX_KEPT_REVISIONS &&
+    listedParts(state) <= MAX_KEPT_PARTS
   );
 }
 

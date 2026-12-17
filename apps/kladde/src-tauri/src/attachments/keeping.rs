@@ -1,5 +1,5 @@
 use super::{
-    downloads,
+    background_uploads, downloads,
     transfers::{self, Overview},
     uploads::Uploads,
 };
@@ -50,6 +50,14 @@ fn hold_back(app: &AppHandle) {
 
     downloads::interrupt();
     let _ = app.state::<Uploads>().interrupt();
+    let app = app.clone();
+
+    tauri::async_runtime::spawn_blocking(move || background_uploads::hand_off(&app));
+}
+
+#[cfg(target_os = "ios")]
+pub fn active() -> bool {
+    KEEPING.load(Ordering::SeqCst)
 }
 
 async fn keep(app: &AppHandle, title: &str) {

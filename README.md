@@ -39,7 +39,7 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 - **Audio notes**, recorded and transcribed on the device
 - **Shortcuts, Siri and Spotlight** on the Mac and the iPhone: create a quick note or a page, append to a page, find pages and read their text without opening the app, or open a page, the search, the quick capture or an audio recording
 - **Import** of Markdown, CSV, PDFs, images, Office files, whole folders and Notion exports
-- **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments
+- **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments; the Drive has its own encrypted backup with every file and its versions, which also fetches files that are only on the server
 
 ### Search
 
@@ -286,6 +286,7 @@ Variables of the `relay` service (set in `docker-compose.yml`, defaults come fro
 | `TRUST_FORWARDED_FOR` | `0` (`1` in Compose) | Use the last `X-Forwarded-For` entry as client IP for rate limiting. Only set to `1` behind a proxy that overwrites this header, like the included Caddy config |
 | `ACCOUNT_QUOTA_BYTES` | unlimited | Storage limit per account, at least `1048576` |
 | `ACCOUNT_MAX_BLOBS` | `524288` | Most encrypted file parts one account may store, from `1024` to `16777216` |
+| `BLOB_CHECK_DAYS` | `30` | How often the relay reads every stored attachment again and compares it with the checksum taken at upload, from `1` to `3650`; `0` switches the check off |
 | `OPEN_REGISTRATION` | `0` (from `.env` in Compose) | `1` allows creating new accounts. Logins, recovery and sync work either way |
 
 To set a quota of 5 GiB, add it to the `environment` of the `relay` service:
@@ -347,9 +348,11 @@ Without Docker the same steps are `pg_dump --format=custom`, a copy of `opaque.s
 The relay writes a few plain lines to its standard error, which `docker compose logs relay` shows. They never contain usernames, addresses, notebook or file identifiers:
 
 - `listening on …` at start, with whether registration is open and the limits in force
-- one `minute …` line per minute with traffic: requests, refused (4xx), throttled (429), full (507) and failed (5xx) answers, uploaded and downloaded bytes, and how many sync connections and transfers are open
+- one `minute …` line per minute with traffic: requests, refused (4xx), throttled (429), full (507) and failed (5xx) answers, uploaded and downloaded bytes, damaged and unreadable parts the background check found, and how many sync connections and transfers are open
 - `failed <method> <route> status=…` for a request the relay could not serve, with the route pattern only and at most 20 such lines per minute
 - `stopping …` and `stopped` on shutdown
+
+The relay takes a SHA-256 checksum of every attachment part as it arrives and reads all parts again in the background, at most 16 MiB a second and each part once per `BLOB_CHECK_DAYS`. A part whose bytes no longer match, confirmed by a second read, is removed and logged as `damaged blob removed …`; the next device that still holds the file notices within an hour that the part is gone and uploads it again. A part that is missing or cannot be read is never removed by the check, so an unmounted volume loses nothing; it only shows up as `unreadable_blobs` in the minute line and in `check-blobs`. Parts stored before this check existed get their checksum on the first pass.
 
 On `docker compose stop`, `restart` or an update, the relay stops accepting connections, closes the sync connections and gives running requests such as uploads up to 30 seconds to finish. Compose waits 40 seconds before it ends the process.
 

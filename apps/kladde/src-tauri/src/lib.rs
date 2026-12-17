@@ -80,7 +80,10 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     drive::import::sweep();
     let handle = app.handle().clone();
 
-    tauri::async_runtime::spawn(async move { attachments::uploads::load_pause(&handle) });
+    tauri::async_runtime::spawn(async move {
+        attachments::uploads::load_pause(&handle);
+        attachments::background_uploads::start(&handle);
+    });
     tauri::async_runtime::spawn(attachments::part_migration::move_to_disk(
         app.handle().clone(),
     ));

@@ -416,3 +416,10 @@ pub fn decrypt_local(
 pub fn is_intact(bytes: &[u8], doc: Uuid, id: Uuid) -> bool {
     decode_attachment(bytes).is_ok_and(|local: Local| decrypt_local(&local, doc, id).is_ok())
 }
+
+pub fn decoded_local(bytes: Vec<u8>, doc: Uuid, id: Uuid) -> Option<Local> {
+    let bytes = Zeroizing::new(bytes);
+    let local: Local = decode_attachment(&bytes).ok()?;
+
+    decrypt_local(&local, doc, id).is_ok().then_some(local)
+}

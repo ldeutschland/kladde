@@ -1,5 +1,6 @@
 use axum::body::Body;
 use futures_util::StreamExt;
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     io,
@@ -14,6 +15,33 @@ const UNFINISHED: &str = ".writing";
 pub struct Staged {
     path: PathBuf,
     pub size: usize,
+    pub digest: [u8; 32],
+}
+
+const DIGEST_CHUNK: usize = 64 * 1024;
+
+fn file_digest(path: &Path) -> io::Result<Option<(u64, [u8; 32])>> {
+    use std::io::Read;
+
+    let mut file = match std::fs::File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        file => file?,
+    };
+
+    let mut hasher = Sha256::new();
+    let mut chunk = vec![0u8; DIGEST_CHUNK];
+    let mut size = 0u64;
+
+    loop {
+        let read = file.read(&mut chunk)?;
+
+        if read == 0 {
+            return Ok(Some((size, hasher.finalize().into())));
+        }
+
+        hasher.update(&chunk[..read]);
+        size += read as u64;
+    }
 }
 
 impl Drop for Staged {
@@ -32,6 +60,8 @@ pub trait BlobStorage {
     async fn exists(&self, account: Uuid, id: Uuid) -> io::Result<bool>;
 
     async fn size(&self, account: Uuid, id: Uuid) -> io::Result<Option<u64>>;
+
+    async fn digest(&self, account: Uuid, id: Uuid) -> io::Result<Option<(u64, [u8; 32])>>;
 
     async fn present(&self, account: Uuid, ids: Vec<Uuid>) -> io::Result<HashSet<Uuid>>;
 
@@ -104,7 +134,10 @@ impl BlobStorage for Volume {
         let mut staged = Staged {
             path: directory.join(format!("{}{UNFINISHED}", Uuid::new_v4())),
             size: 0,
+            digest: [0; 32],
         };
+
+        let mut hasher = Sha256::new();
 
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -122,10 +155,12 @@ impl BlobStorage for Volume {
                 return Err(io::ErrorKind::FileTooLarge.into());
             }
 
+            hasher.update(&chunk);
             file.write_all(&chunk).await?;
         }
 
         file.sync_all().await?;
+        staged.digest = hasher.finalize().into();
 
         Ok(staged)
     }
@@ -157,6 +192,14 @@ impl BlobStorage for Volume {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    async fn digest(&self, account: Uuid, id: Uuid) -> io::Result<Option<(u64, [u8; 32])>> {
+        let place = self.place(account, id);
+
+        tokio::task::spawn_blocking(move || file_digest(&place))
+            .await
+            .map_err(io::Error::other)?
     }
 
     async fn present(&self, account: Uuid, ids: Vec<Uuid>) -> io::Result<HashSet<Uuid>> {

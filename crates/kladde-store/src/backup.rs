@@ -1,4 +1,8 @@
-use crate::{Error, Note, Store, history, parts::stored_files, shared_versions, uuid_col};
+use crate::{
+    Error, Note, Store, drive_derived::listed_derived, history, parts::stored_files, roots,
+    shared_versions, uuid_col,
+};
+
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -116,6 +120,25 @@ fn push_version(bundle: &mut Bundle, id: Uuid, kept: StoredVersion) {
 pub struct Bundle {
     pub records: Vec<Record>,
     pub missing: Vec<(Uuid, Uuid)>,
+    pub spare: Vec<(Uuid, Uuid)>,
+}
+
+const BACKUP_ORDER: &str =
+    "SELECT id FROM notes WHERE space=?1 ORDER BY kind<>'drive',kind='workspace',rowid";
+const MARK_DERIVED: &str = "UPDATE local_parts SET derived=1 WHERE id=?1 AND space=?2 AND doc=?3";
+
+fn named_files(note: &Note) -> Result<BTreeSet<Uuid>, Error> {
+    let mut named: BTreeSet<Uuid> = stored_files(&note.data)?.into_iter().collect();
+
+    if note.kind == roots::FILE {
+        named.extend(
+            listed_derived(&note.data)?
+                .iter()
+                .map(|entry| entry.blob.id),
+        );
+    }
+
+    Ok(named)
 }
 
 fn asset_key(space: Uuid, file: Uuid) -> String {
@@ -126,7 +149,7 @@ impl Store {
     pub fn backup_order(&self, space: Uuid) -> Result<Vec<Uuid>, Error> {
         Ok(self
             .0
-            .prepare("SELECT id FROM notes WHERE space=?1 ORDER BY kind='workspace',rowid")?
+            .prepare(BACKUP_ORDER)?
             .query_map([space.to_string()], |r| uuid_col(r, 0))?
             .collect::<Result<_, _>>()?)
     }
@@ -136,7 +159,8 @@ impl Store {
             return Ok(Bundle::default());
         };
 
-        let mut wanted: BTreeSet<Uuid> = stored_files(&note.data)?.into_iter().collect();
+        let mut wanted = named_files(&note)?;
+        let drive_file = note.kind == roots::FILE;
         let mut bundle = Bundle::default();
 
         bundle.records.push(Record::Note(note));
@@ -146,8 +170,18 @@ impl Store {
             push_version(&mut bundle, id, kept);
         }
 
-        wanted.extend(self.owned_files(space, id)?);
+        let owned: BTreeSet<Uuid> = self.owned_files(space, id)?.into_iter().collect();
+        let unnamed: BTreeSet<Uuid> = owned.difference(&wanted).copied().collect();
+
+        if !drive_file {
+            wanted.extend(unnamed.iter().copied());
+        }
+
         self.add_files(space, id, wanted, &mut bundle)?;
+
+        if drive_file {
+            bundle.spare = unnamed.into_iter().map(|file| (id, file)).collect();
+        }
 
         for share in shared_versions::shares(&self.0, &id.to_string())? {
             let (file, rev, state) = (share.file, share.rev, share.state);
@@ -409,14 +443,38 @@ impl Store {
     }
 
     pub fn finish_restore(&mut self, space: Uuid) -> Result<(), Error> {
-        let complete = self
-            .revision(space)?
-            .is_some_and(|(owner, kind, _)| owner == space && kind == "workspace");
+        let complete = self.revision(space)?.is_some_and(|(owner, kind, _)| {
+            owner == space && matches!(kind.as_str(), roots::NOTEBOOK | roots::DRIVE)
+        });
+
         if !complete {
             return Err(Error::Invalid);
         }
 
+        self.mark_derived_parts(space)?;
+
         self.clear_state(&format!("{MARKER}{space}"))
+    }
+
+    fn mark_derived_parts(&mut self, space: Uuid) -> Result<(), Error> {
+        let files: Vec<(String, Vec<u8>)> = self
+            .0
+            .prepare("SELECT id,data FROM notes WHERE space=?1 AND kind=?2")?
+            .query_map(params![space.to_string(), roots::FILE], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+
+        for (doc, data) in files {
+            for entry in listed_derived(&data)? {
+                let blob = entry.blob.id.to_string();
+
+                self.0
+                    .execute(MARK_DERIVED, params![blob, space.to_string(), doc])?;
+            }
+        }
+
+        Ok(())
     }
 
     pub fn abandon_restore(&mut self, space: Uuid) -> Result<(), Error> {

@@ -9,9 +9,9 @@ use uuid::Uuid;
 use yrs::{Any, Map, Out, Transact};
 
 pub const PART_BYTES: u64 = 8 * 1024 * 1024;
-pub const MAX_REVISION_PARTS: usize = 2048;
+pub const MAX_REVISION_PARTS: usize = 8192;
 pub const MAX_REVISIONS: usize = 64;
-pub const MAX_LISTED_PARTS: usize = 16_384;
+pub const MAX_LISTED_PARTS: usize = 32_768;
 pub const MAX_NAME_CHARS: usize = 255;
 const MAX_TYPE_BYTES: usize = 127;
 const HASH_CHARS: usize = 64;

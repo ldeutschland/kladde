@@ -45,3 +45,6 @@ ALTER TABLE accounts ADD COLUMN blobs BIGINT NOT NULL DEFAULT 0 CHECK(blobs>=0);
 UPDATE accounts a SET blobs=(SELECT COUNT(*) FROM blobs b JOIN workspaces w ON w.id=b.space WHERE w.owner=a.id);
 END IF;
 END $$;
+ALTER TABLE blobs ADD COLUMN IF NOT EXISTS digest BYTEA;
+ALTER TABLE blobs ADD COLUMN IF NOT EXISTS checked TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS blobs_due ON blobs(checked NULLS FIRST);

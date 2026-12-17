@@ -11,7 +11,7 @@ use uuid::Uuid;
 use yrs::{Any, Doc, Map, MapRef, Out, ReadTxn, Transact};
 
 pub const MAX_KEPT_REVISIONS: usize = 31;
-pub const MAX_KEPT_PARTS: usize = 8192;
+pub const MAX_KEPT_PARTS: usize = 16_384;
 pub const RETENTION_DAYS: [i64; 5] = [0, 7, 30, 90, 365];
 pub const RETENTION_MAX: [i64; 3] = [5, 10, 20];
 pub const DEFAULT_RETENTION: Retention = Retention { days: 30, max: 20 };

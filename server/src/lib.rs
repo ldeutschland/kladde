@@ -152,6 +152,19 @@ fn account_quota() -> std::result::Result<i64, &'static str> {
     configured("ACCOUNT_QUOTA_BYTES", UNLIMITED_QUOTA, parsed_quota)
 }
 
+fn parsed_check_days(value: &str) -> std::result::Result<i64, &'static str> {
+    whole_number_in(value, 0..=blobs::scrub::MAX_CHECK_DAYS)
+        .ok_or("BLOB_CHECK_DAYS must be a whole number from 0 to 3650")
+}
+
+fn blob_check_days() -> std::result::Result<i64, &'static str> {
+    configured(
+        "BLOB_CHECK_DAYS",
+        blobs::scrub::DEFAULT_CHECK_DAYS,
+        parsed_check_days,
+    )
+}
+
 fn account_blob_limit() -> std::result::Result<i64, &'static str> {
     configured("ACCOUNT_MAX_BLOBS", DEFAULT_BLOB_LIMIT, parsed_blob_limit)
 }
@@ -488,6 +501,7 @@ pub async fn run() -> Startup<()> {
 }
 
 async fn serve() -> Startup<()> {
+    let check_days = blob_check_days()?;
     let app = shared_state().await?;
     let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| DEFAULT_LISTEN_ADDR.into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -495,6 +509,10 @@ async fn serve() -> Startup<()> {
 
     eprintln!("{}", reports::started_line(&app, &addr));
     tokio::spawn(reports::report_minutes(app.clone()));
+
+    if check_days > 0 {
+        tokio::spawn(blobs::scrub::scrub_until_closing(app.clone(), check_days));
+    }
 
     serve_until(listener, app, stop).await
 }

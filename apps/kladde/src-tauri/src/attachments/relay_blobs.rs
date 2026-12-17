@@ -347,8 +347,8 @@ pub async fn fetch_for_backup(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
-    doc: Uuid,
-    id: Uuid,
+    (doc, id): (Uuid, Uuid),
+    keep: bool,
 ) -> Result<kladde_store::Record, String> {
     let account = for_space(vault, app, space)
         .map_err(|_| "Backup needs the sync connection to retrieve missing attachments")?;
@@ -357,7 +357,9 @@ pub async fn fetch_for_backup(
     let local = download_blob(&client, &account, id, doc, listing).await?;
     let bytes = encode(&local).map_err(|_| "Invalid attachment")?;
 
-    keep_fetched(app, vault, &account, &local)?;
+    if keep {
+        keep_fetched(app, vault, &account, &local)?;
+    }
 
     Ok(kladde_store::Record::File { id, doc, bytes })
 }

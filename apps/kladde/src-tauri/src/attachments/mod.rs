@@ -1,4 +1,5 @@
 pub mod attachment_text;
+pub mod background_uploads;
 mod counted_upload;
 pub mod downloads;
 pub mod downloads_folder;

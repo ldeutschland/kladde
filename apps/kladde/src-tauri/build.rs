@@ -13,10 +13,11 @@ const INTENT_METADATA: &str = "Metadata.appintents";
 const INTENT_METADATA_FILES: [&str; 2] = ["extract.actionsdata", "version.json"];
 const INTENT_METADATA_HOME: &str = "gen/app-intents";
 const XCODE_BUILD_LABEL: &str = "Build version ";
-const PHONE_SWIFT: [&str; 3] = [
+const PHONE_SWIFT: [&str; 4] = [
     "src/native/ios_navigation_bars.swift",
     "src/native/drive_pickers.swift",
     "src/native/scan_pdf.swift",
+    "src/native/background_uploads.swift",
 ];
 const DOCUMENT_SOURCES: [&str; 3] = [
     "src/native/text_and_previews.m",

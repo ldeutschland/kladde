@@ -27,6 +27,7 @@ import {
   type RevisionMeta,
   fileState,
   hasRoom,
+  hasRoomToKeep,
   partCount,
   recordRevision,
   validType,
@@ -38,7 +39,8 @@ export const FALLBACK_NAME = "Datei";
 const HIDDEN = /[\p{Cc}‪-‮⁦-⁩]/gu;
 const MAX_TIME_MS = 32_503_680_000_000;
 const MAX_TRAIL_DEPTH = 64;
-const TOO_LARGE = "File too large";
+
+export const TOO_LARGE = "File too large";
 
 export type ItemKind = "folder" | "file";
 
@@ -402,6 +404,18 @@ async function roomFor(drive: Notebook, entry: Entry, size: number) {
   return state.current;
 }
 
+async function roomToKeep(drive: Notebook, entry: Entry) {
+  await drive.flush();
+  await command<unknown>("drive_prune_file", {
+    space: drive.id,
+    doc: entry.id,
+    parts: 1,
+  });
+  await applyRemote(drive, entry.id);
+
+  if (!hasRoomToKeep(fileState(entry))) throw Error(TOO_MANY_VERSIONS);
+}
+
 function versionMeta(drive: Notebook, entry: Entry, meta: RevisionMeta) {
   const title = drive.pages.get(entry.id)?.title ?? meta.name;
 
@@ -516,7 +530,7 @@ export async function keepVersion(
 ) {
   const entry = await fileEntry(drive, id);
 
-  await roomFor(drive, entry, chosen.size);
+  await roomToKeep(drive, entry);
   const { heads } = fileState(entry);
 
   if (heads.length < 2 || !heads.includes(chosen.id)) return null;

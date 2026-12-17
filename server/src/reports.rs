@@ -30,6 +30,8 @@ pub struct Counts {
     failed: AtomicU64,
     uploaded: AtomicU64,
     downloaded: AtomicU64,
+    damaged: AtomicU64,
+    unchecked: AtomicU64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -50,6 +52,8 @@ struct Minute {
     failed: u64,
     uploaded: u64,
     downloaded: u64,
+    damaged: u64,
+    unchecked: u64,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -105,6 +109,14 @@ impl Counts {
         self.downloaded.fetch_add(bytes, Ordering::Relaxed);
     }
 
+    pub fn note_damaged(&self) {
+        self.damaged.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn note_unchecked(&self) {
+        self.unchecked.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn minute(&self) -> Minute {
         Minute {
             requests: taken(&self.requests),
@@ -114,6 +126,8 @@ impl Counts {
             failed: taken(&self.failed),
             uploaded: taken(&self.uploaded),
             downloaded: taken(&self.downloaded),
+            damaged: taken(&self.damaged),
+            unchecked: taken(&self.unchecked),
         }
     }
 }
@@ -139,7 +153,7 @@ fn minute_line(minute: &Minute, open: &Open) -> Option<String> {
     }
 
     Some(format!(
-        "minute requests={} refused={} throttled={} full={} failed={} uploaded_bytes={} downloaded_bytes={} sockets={} uploads={} downloads={}",
+        "minute requests={} refused={} throttled={} full={} failed={} uploaded_bytes={} downloaded_bytes={} damaged_blobs={} unreadable_blobs={} sockets={} uploads={} downloads={}",
         minute.requests,
         minute.refused,
         minute.throttled,
@@ -147,6 +161,8 @@ fn minute_line(minute: &Minute, open: &Open) -> Option<String> {
         minute.failed,
         minute.uploaded,
         minute.downloaded,
+        minute.damaged,
+        minute.unchecked,
         open.sockets,
         open.uploads,
         open.downloads,

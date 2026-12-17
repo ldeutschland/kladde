@@ -30,8 +30,14 @@ vi.mock("../../src/platform/native", () => ({
 const { Notebook } = await import("../../src/notebook/notebook");
 const { addFile, addVersion, editedVersion, TOO_MANY_VERSIONS } =
   await import("../../src/drive/drive");
-const { fileState, hasRoom, partCount, MAX_KEPT_REVISIONS, MAX_REVISIONS } =
-  await import("../../src/drive/revisions");
+const {
+  fileState,
+  hasRoom,
+  partCount,
+  MAX_KEPT_PARTS,
+  MAX_KEPT_REVISIONS,
+  MAX_REVISIONS,
+} = await import("../../src/drive/revisions");
 const { FILE_PART_BYTES } = await import("../../src/files/attachments");
 
 function asked(name: string) {
@@ -208,7 +214,7 @@ describe("room for versions", () => {
     const state = fileState(entry);
 
     expect(hasRoom(state, 1)).toBe(true);
-    expect(hasRoom(state, 8192)).toBe(false);
+    expect(hasRoom(state, MAX_KEPT_PARTS)).toBe(false);
     expect(
       hasRoom(
         { ...state, revisions: Array(MAX_KEPT_REVISIONS).fill(state.current) },

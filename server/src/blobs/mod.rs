@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod mirror;
+pub mod scrub;
 pub mod storage;
 mod transfers;
 
@@ -119,10 +120,11 @@ async fn record_blob(
     }
 
     charge_blob(&mut tx, relay, owner, staged.size).await?;
-    query("INSERT INTO blobs VALUES($1,$2,$3)")
+    query("INSERT INTO blobs(id,space,size,digest,checked) VALUES($1,$2,$3,$4,now())")
         .bind(id)
         .bind(space)
         .bind(staged.size as i64)
+        .bind(staged.digest.as_slice())
         .execute(&mut *tx)
         .await?;
     relay
