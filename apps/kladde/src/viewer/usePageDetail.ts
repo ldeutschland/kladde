@@ -14,6 +14,11 @@ export interface Detail {
   box: Box;
 }
 
+interface DecodedPicture {
+  href: string;
+  image: HTMLImageElement;
+}
+
 export interface Placement {
   source: PdfSource;
   index: number;
@@ -65,6 +70,22 @@ function regionEdge(placement: Placement, region: Box) {
   return Math.min(MAX_REGION_EDGE, Math.ceil(pixels / EDGE_STEP) * EDGE_STEP);
 }
 
+async function decodedPicture(href: string): Promise<DecodedPicture | null> {
+  const image = new Image();
+
+  image.src = href;
+
+  try {
+    await image.decode();
+  } catch {
+    URL.revokeObjectURL(href);
+
+    return null;
+  }
+
+  return { href, image };
+}
+
 async function regionPicture(placement: Placement, region: Box, edge: number) {
   const body = await command<unknown>("page_region", {
     ...placement.source,
@@ -80,7 +101,9 @@ async function regionPicture(placement: Placement, region: Box, edge: number) {
 
   if (jpeg[0] !== JPEG_START[0] || jpeg[1] !== JPEG_START[1]) return null;
 
-  return URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+  return decodedPicture(
+    URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" })),
+  );
 }
 
 function inPage(placement: Placement, region: Box): Box {
@@ -101,7 +124,7 @@ export function usePageDetail(
   wanted: boolean,
 ) {
   const [detail, setDetail] = useState<Detail | null>(null);
-  const shown = useRef<string | null>(null);
+  const shown = useRef<DecodedPicture | null>(null);
   const latest = useRef(placement);
   const { source, index, width, height, turn, scale } = placement;
 
@@ -132,17 +155,17 @@ export function usePageDetail(
 
       if (key === asked) return;
       asked = key;
-      const href = await regionPicture(now, region, edge).catch(() => null);
+      const picture = await regionPicture(now, region, edge).catch(() => null);
 
-      if (!alive || asked !== key || !href) {
-        if (href) URL.revokeObjectURL(href);
+      if (!alive || asked !== key || !picture) {
+        if (picture) URL.revokeObjectURL(picture.href);
 
         return;
       }
 
-      if (shown.current) URL.revokeObjectURL(shown.current);
-      shown.current = href;
-      setDetail({ href, box: inPage(now, region) });
+      if (shown.current) URL.revokeObjectURL(shown.current.href);
+      shown.current = picture;
+      setDetail({ href: picture.href, box: inPage(now, region) });
     };
     const later = () => {
       clearTimeout(timer);
@@ -161,14 +184,14 @@ export function usePageDetail(
 
   useEffect(() => {
     if (wanted) return;
-    if (shown.current) URL.revokeObjectURL(shown.current);
+    if (shown.current) URL.revokeObjectURL(shown.current.href);
     shown.current = null;
     setDetail(null);
   }, [wanted]);
 
   useEffect(
     () => () => {
-      if (shown.current) URL.revokeObjectURL(shown.current);
+      if (shown.current) URL.revokeObjectURL(shown.current.href);
     },
     [],
   );

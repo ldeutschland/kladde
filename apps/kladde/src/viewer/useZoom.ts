@@ -13,6 +13,7 @@ const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 const WHEEL_ZOOM = 0.01;
 const CLOSER_ZOOM = 2;
 const WHEEL_SETTLE_MS = 160;
+const SHEET = ".sheet";
 
 function clampZoom(zoom: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -23,9 +24,11 @@ interface GestureEvent extends UIEvent {
 }
 
 interface Anchor {
-  ratio: number;
+  held: Element;
   x: number;
   y: number;
+  across: number;
+  down: number;
 }
 
 interface Scaling {
@@ -39,6 +42,33 @@ function contentOf(stage: HTMLElement) {
   const content = stage.firstElementChild;
 
   return content instanceof HTMLElement ? content : null;
+}
+
+function anchorAt(stage: HTMLElement, x?: number, y?: number): Anchor | null {
+  const box = stage.getBoundingClientRect();
+  const atX = x ?? box.left + stage.clientWidth / 2;
+  const atY = y ?? box.top + stage.clientHeight / 2;
+  const sheet = document.elementFromPoint(atX, atY)?.closest(SHEET);
+  const held = sheet && stage.contains(sheet) ? sheet : contentOf(stage);
+  const own = held?.getBoundingClientRect();
+
+  if (!held || !own?.width || !own.height) return null;
+
+  return {
+    held,
+    x: atX,
+    y: atY,
+    across: (atX - own.left) / own.width,
+    down: (atY - own.top) / own.height,
+  };
+}
+
+function scrollBackTo(stage: HTMLElement, anchor: Anchor) {
+  if (!anchor.held.isConnected) return;
+  const own = anchor.held.getBoundingClientRect();
+
+  stage.scrollLeft += own.left + anchor.across * own.width - anchor.x;
+  stage.scrollTop += own.top + anchor.down * own.height - anchor.y;
 }
 
 function holdOrigin(stage: HTMLElement, x?: number, y?: number) {
@@ -82,13 +112,7 @@ export function useZoom(stage: Stage) {
       const target = clampZoom(next);
 
       if (!element || target === current.current) return;
-      const rect = element.getBoundingClientRect();
-
-      anchor.current = {
-        ratio: target / current.current,
-        x: (x ?? rect.left + rect.width / 2) - rect.left,
-        y: (y ?? rect.top + rect.height / 2) - rect.top,
-      };
+      anchor.current = anchorAt(element, x, y);
       setZoom(target);
     },
     [stage.ref],
@@ -100,9 +124,7 @@ export function useZoom(stage: Stage) {
 
     anchor.current = null;
     if (element && !scaling.current) unscale(element);
-    if (!element || !held) return;
-    element.scrollLeft = (element.scrollLeft + held.x) * held.ratio - held.x;
-    element.scrollTop = (element.scrollTop + held.y) * held.ratio - held.y;
+    if (element && held) scrollBackTo(element, held);
   }, [zoom, stage.ref]);
   const { element } = stage;
 

@@ -145,6 +145,7 @@ export function Sheet(props: SheetProps) {
           )}
           {props.detail && (
             <image
+              key={props.detail.href}
               href={props.detail.href}
               x={props.detail.box.x}
               y={props.detail.box.y}
