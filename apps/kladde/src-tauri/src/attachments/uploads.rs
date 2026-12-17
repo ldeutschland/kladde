@@ -454,8 +454,8 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
     let access = for_space(&vault, app, space)?;
     let client = kladde_sync::http().map_err(|e| e.to_string())?;
     let due = job.uploads.verification_due(space);
-    let remote = if due {
-        stored_on_server(&client, &access).await?
+    let checked = if due {
+        checked_parts(app, &vault, &client, &access).await?
     } else {
         None
     };
@@ -465,7 +465,7 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
         .access(app, |store| store.root_kind(space))?
         .as_deref()
         == Some(DRIVE);
-    let waiting = waiting_uploads(app, &vault, &access, remote.as_ref())?;
+    let waiting = waiting_uploads(app, &vault, &access, checked)?;
     let waiting = if drive {
         drive_uploads(job, &vault, space, waiting)?
     } else {
@@ -641,11 +641,19 @@ pub fn upload_marker(access: &Access, id: &str) -> String {
     format!("uploaded:{}:{}:{id}", access.account, access.space)
 }
 
+type Parts = BTreeMap<Uuid, Option<Uuid>>;
+
+struct Checked {
+    parts: Parts,
+    remote: BTreeSet<Uuid>,
+}
+
 async fn stored_on_server(
     client: &reqwest::Client,
     access: &Access,
+    wanted: &BTreeSet<Uuid>,
 ) -> Result<Option<BTreeSet<Uuid>>, String> {
-    kladde_sync::engine::remote_blobs(client, access)
+    kladde_sync::engine::remote_blobs(client, access, wanted)
         .await
         .map_err(|e| match e {
             kladde_sync::Error::Auth => UPLOAD_DENIED.into(),
@@ -653,13 +661,22 @@ async fn stored_on_server(
         })
 }
 
-fn stored_parts(
+async fn checked_parts(
     app: &AppHandle,
     vault: &Vault,
+    client: &reqwest::Client,
     access: &Access,
-) -> Result<BTreeMap<Uuid, Option<Uuid>>, String> {
+) -> Result<Option<Checked>, String> {
+    let parts = stored_parts(app, vault, access)?;
+    let wanted = parts.keys().copied().collect();
+    let remote = stored_on_server(client, access, &wanted).await?;
+
+    Ok(remote.map(|remote| Checked { parts, remote }))
+}
+
+fn stored_parts(app: &AppHandle, vault: &Vault, access: &Access) -> Result<Parts, String> {
     let prefix = format!("asset:{}:", access.space);
-    let mut parts: BTreeMap<Uuid, Option<Uuid>> = vault
+    let mut parts: Parts = vault
         .access(app, |store| store.parts_in(access.space))?
         .into_iter()
         .map(|(part, doc)| (part, Some(doc)))
@@ -709,16 +726,16 @@ fn waiting_uploads(
     app: &AppHandle,
     vault: &Vault,
     access: &Access,
-    remote: Option<&BTreeSet<Uuid>>,
+    checked: Option<Checked>,
 ) -> Result<Vec<(Uuid, Option<Uuid>)>, String> {
-    if remote.is_none() {
+    let Some(Checked { parts, remote }) = checked else {
         return unsent_uploads(app, vault, access);
-    }
+    };
 
     let mut waiting = Vec::new();
 
-    for (part, doc) in stored_parts(app, vault, access)? {
-        if !is_uploaded(app, vault, access, (part, doc), remote)? {
+    for (part, doc) in parts {
+        if !is_uploaded(app, vault, access, (part, doc), Some(&remote))? {
             waiting.push((part, doc));
         }
     }

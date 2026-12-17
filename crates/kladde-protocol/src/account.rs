@@ -238,6 +238,14 @@ pub struct Tombstone {
     pub proof: Vec<u8>,
 }
 
+pub const BLOB_PAGE: u32 = 4096;
+
+#[derive(Serialize, Deserialize)]
+pub struct BlobPage<T> {
+    pub blobs: Vec<T>,
+    pub next: Option<Uuid>,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SpaceState {
     pub docs: Vec<(Uuid, i64)>,

@@ -4,8 +4,9 @@ use super::{
 };
 
 use crate::{
-    attachments::encrypted_files::{
-        Saved, content_hash, store_new, store_parts, store_parts_reusing,
+    attachments::{
+        encrypted_files::{Saved, content_hash, store_new, store_parts, store_parts_reusing},
+        part_files,
     },
     notebook::vault::Vault,
 };
@@ -286,6 +287,10 @@ fn import_from(
 ) -> Result<Saved, String> {
     if !vault.access(app, |store| is_drive_file(store, space, doc))? {
         return Err(NOT_A_FILE.into());
+    }
+
+    if base.is_none() {
+        part_files::ensure_room(app, source.size)?;
     }
 
     let mut file = Capped {

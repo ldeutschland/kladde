@@ -110,6 +110,7 @@ interface DriveStatus {
 
 export const DRIVE_OFF = "Drive switched off here";
 export const TOO_MANY_VERSIONS = "Too many versions";
+export const NO_ROOM = "Not enough space on this device";
 
 export async function driveSwitchedOff() {
   const status = await command<DriveStatus>("drive_status");

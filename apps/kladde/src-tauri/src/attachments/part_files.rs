@@ -1,4 +1,8 @@
-use crate::{notebook::vault, platform::storage::exclude_from_backup};
+use crate::{
+    notebook::vault,
+    platform::storage::{available_space, exclude_from_backup},
+};
+
 use kladde_crypto::files::File as EncryptedFile;
 use kladde_protocol::{MAX_ENCODED_ATTACHMENT, decode_attachment, encode};
 use std::{
@@ -24,6 +28,8 @@ const GRACE: Duration = Duration::from_secs(60 * 60);
 const UNAVAILABLE: &str = "Attachment storage unavailable";
 const WRITE_FAILED: &str = "Attachment could not be saved";
 const READ_FAILED: &str = "Attachment could not be read";
+const NO_ROOM: &str = "Not enough space on this device";
+const NEW_FILE_RESERVE: u64 = 256 * 1024 * 1024;
 
 static READY: OnceLock<PathBuf> = OnceLock::new();
 
@@ -99,6 +105,18 @@ impl Drop for Staged {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.partial);
     }
+}
+
+pub(super) fn has_room(available: Option<u64>, incoming: u64) -> bool {
+    available.is_none_or(|free| free >= incoming.saturating_add(NEW_FILE_RESERVE))
+}
+
+pub fn ensure_room(app: &AppHandle, incoming: u64) -> Result<(), String> {
+    if has_room(available_space(&folder(app)?), incoming) {
+        return Ok(());
+    }
+
+    Err(NO_ROOM.into())
 }
 
 pub fn stage(dir: &Path, file: &EncryptedFile) -> Result<Staged, String> {

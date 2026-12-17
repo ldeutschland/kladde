@@ -1713,6 +1713,10 @@ const copy = {
     "Zu viele Dateien auf einmal (höchstens {count})",
     "Too many files at once (at most {count})",
   ],
+  driveNoRoom: [
+    "Auf diesem Gerät ist nicht genug Speicherplatz frei",
+    "There is not enough free space on this device",
+  ],
   driveGrid: ["Raster", "Grid"],
   driveShowAs: ["Darstellung", "View as"],
   driveKind: ["Art", "Kind"],

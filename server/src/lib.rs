@@ -2,6 +2,7 @@ mod auth;
 mod blobs;
 mod closings;
 mod compat;
+mod reports;
 mod space_documents;
 mod sync_socket;
 mod throttle;
@@ -35,11 +36,14 @@ use sqlx_core::{
 use sqlx_postgres::{PgPool, PgPoolOptions};
 use std::{
     collections::HashMap,
+    future::Future,
     ops::RangeInclusive,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
+
+use tokio::signal::unix::{SignalKind, signal};
 
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -105,6 +109,8 @@ struct Shared {
     quota: i64,
     max_blobs: i64,
     registration: bool,
+    counts: reports::Counts,
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 type App = Arc<Shared>;
@@ -263,6 +269,10 @@ const MAX_CONNECTIONS: u32 = 12;
 const MAX_REQUEST_BODY: usize = 131072;
 const MAX_ROTATION_BODY: usize = 64 * 1024 * 1024;
 const MAX_CLOSING_BODY: usize = 64 * 1024 * 1024;
+const DRAIN_TIME: Duration = Duration::from_secs(30);
+const USAGE: &str =
+    "Usage: kladde-server [init-setup <file> | mirror-blobs <from> <to> | check-blobs [repair]]";
+const BLOBS_DIFFER: &str = "Stored blobs differ from the database; run check-blobs repair";
 
 fn write_setup_file(path: &str) -> Startup<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
@@ -299,6 +309,7 @@ async fn open_blob_volume(pool: &PgPool) -> Startup<Volume> {
 
     erase_orphaned_blobs(pool, &blobs).await?;
     blobs.erase_unfinished().await?;
+    blobs.shelve_loose_blobs().await?;
 
     Ok(blobs)
 }
@@ -333,6 +344,8 @@ async fn shared_state() -> Startup<App> {
         quota,
         max_blobs,
         registration,
+        counts: reports::Counts::default(),
+        closing: tokio::sync::watch::Sender::new(false),
     }))
 }
 
@@ -408,25 +421,105 @@ fn router(app: App) -> Router {
         .merge(sync_routes())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY))
         .layer(axum::middleware::from_fn(compat::admit))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            reports::observe,
+        ))
         .with_state(app);
 
     open.merge(api)
 }
 
-pub async fn run() -> Startup<()> {
-    let args: Vec<_> = std::env::args().collect();
+fn mirror_blobs(from: &str, to: &str) -> Startup<()> {
+    let done = blobs::mirror::mirror(Path::new(from), Path::new(to))?;
 
-    if args.get(1).map(String::as_str) == Some("init-setup") {
-        let path = args.get(2).ok_or("Expected a private setup file path")?;
+    println!("{}", blobs::mirror::mirrored_line(&done));
 
-        return write_setup_file(path);
+    Ok(())
+}
+
+async fn check_blobs(repair: bool) -> Startup<()> {
+    let pool = open_database().await?;
+    let volume = Volume(PathBuf::from(std::env::var("BLOB_DIR")?));
+    let audit = blobs::audit::check(&pool, &volume, repair).await?;
+
+    println!("{}", blobs::audit::audit_line(&audit, repair));
+
+    if !repair && !audit.clean() {
+        return Err(BLOBS_DIFFER.into());
     }
 
+    Ok(())
+}
+
+pub async fn run() -> Startup<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    match args.as_slice() {
+        [] => serve().await,
+        ["init-setup", path] => write_setup_file(path),
+        ["mirror-blobs", from, to] => mirror_blobs(from, to),
+        ["check-blobs"] => check_blobs(false).await,
+        ["check-blobs", "repair"] => check_blobs(true).await,
+        _ => Err(USAGE.into()),
+    }
+}
+
+async fn serve() -> Startup<()> {
     let app = shared_state().await?;
     let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| DEFAULT_LISTEN_ADDR.into());
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let stop = stop_signal()?;
 
-    axum::serve(listener, router(app)).await?;
+    eprintln!("{}", reports::started_line(&app, &addr));
+    tokio::spawn(reports::report_minutes(app.clone()));
+
+    serve_until(listener, app, stop).await
+}
+
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    let mut terminated = signal(SignalKind::terminate())?;
+    let mut interrupted = signal(SignalKind::interrupt())?;
+
+    Ok(async move {
+        tokio::select! {
+            _ = terminated.recv() => {}
+            _ = interrupted.recv() => {}
+        }
+    })
+}
+
+async fn drain_time_over(mut closing: tokio::sync::watch::Receiver<bool>) {
+    if closing.changed().await.is_err() {
+        return std::future::pending().await;
+    }
+
+    tokio::time::sleep(DRAIN_TIME).await
+}
+
+async fn serve_until(
+    listener: tokio::net::TcpListener,
+    app: App,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Startup<()> {
+    let relay = app.clone();
+    let overdue = drain_time_over(app.closing.subscribe());
+    let serving = axum::serve(listener, router(app)).with_graceful_shutdown(async move {
+        stop.await;
+        eprintln!(
+            "stopping, running requests get {} s to finish",
+            DRAIN_TIME.as_secs()
+        );
+        relay.closing.send_replace(true);
+    });
+
+    tokio::select! {
+        served = async { serving.await } => served?,
+        _ = overdue => eprintln!("stopped with requests still running"),
+    }
+
+    eprintln!("stopped");
 
     Ok(())
 }

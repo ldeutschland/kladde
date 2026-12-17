@@ -1,3 +1,5 @@
+pub mod audit;
+pub mod mirror;
 pub mod storage;
 mod transfers;
 
@@ -19,7 +21,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use kladde_protocol::{self as p, account::erase_blob_message, compat::Peer};
+use kladde_protocol::{
+    self as p,
+    account::{BLOB_PAGE, BlobPage, erase_blob_message},
+    compat::Peer,
+};
+
 use sqlx_core::{query::query, row::Row};
 use sqlx_postgres::PgConnection;
 use transfers::{
@@ -55,6 +62,7 @@ pub async fn put_blob(
     let staged = stage_upload(&relay, owner, request, declared).await?;
 
     record_blob(&relay, owner, space, id, &staged).await?;
+    relay.counts.note_upload(staged.size);
 
     Ok(StatusCode::CREATED)
 }
@@ -276,6 +284,42 @@ async fn remove_blob_row(
 #[derive(serde::Deserialize)]
 pub struct Listing {
     sizes: Option<u8>,
+    after: Option<Uuid>,
+    limit: Option<u32>,
+}
+
+struct Span {
+    after: Uuid,
+    limit: i64,
+    paged: bool,
+}
+
+struct Listed {
+    blobs: Vec<(Uuid, i64)>,
+    next: Option<Uuid>,
+}
+
+fn listed_span(listing: &Listing) -> Result<Span> {
+    if listing.limit == Some(0) {
+        return Err(bad());
+    }
+
+    let paged = listing.limit.is_some() || listing.after.is_some();
+    let page = listing.limit.unwrap_or(BLOB_PAGE).min(BLOB_PAGE);
+
+    Ok(Span {
+        after: listing.after.unwrap_or(Uuid::nil()),
+        limit: if paged { i64::from(page) } else { MAX_LISTED },
+        paged,
+    })
+}
+
+fn listing_reply<T: serde::Serialize>(blobs: Vec<T>, next: Option<Uuid>, paged: bool) -> Response {
+    if paged {
+        return Json(BlobPage { blobs, next }).into_response();
+    }
+
+    Json(blobs).into_response()
 }
 
 fn lists_sizes(listing: &Listing) -> Result<bool> {
@@ -295,30 +339,41 @@ pub async fn list_blobs(
     let (account, _) = request_owner(&relay, &headers).await?;
     let owner = owner_for_member(&relay, account, space).await?;
     let with_sizes = lists_sizes(&listing)?;
-    let sized = stored_blobs(&relay, owner, space).await?;
+    let span = listed_span(&listing)?;
+    let listed = stored_blobs(&relay, owner, space, &span).await?;
 
     if with_sizes {
-        return Ok(Json(sized).into_response());
+        return Ok(listing_reply(listed.blobs, listed.next, span.paged));
     }
 
-    let ids: Vec<Uuid> = sized.into_iter().map(|(id, _)| id).collect();
+    let ids: Vec<Uuid> = listed.blobs.into_iter().map(|(id, _)| id).collect();
 
-    Ok(Json(ids).into_response())
+    Ok(listing_reply(ids, listed.next, span.paged))
 }
 
-async fn stored_blobs(relay: &Shared, owner: Uuid, space: Uuid) -> Result<Vec<(Uuid, i64)>> {
-    let listed = query("SELECT id,size FROM blobs WHERE space=$1 ORDER BY id LIMIT $2")
-        .bind(space)
-        .bind(MAX_LISTED)
-        .fetch_all(&relay.pool)
-        .await?;
-    let present = relay.blobs.stored(owner).await.map_err(|_| bad())?;
+async fn stored_blobs(relay: &Shared, owner: Uuid, space: Uuid, span: &Span) -> Result<Listed> {
+    let rows: Vec<(Uuid, i64)> =
+        query("SELECT id,size FROM blobs WHERE space=$1 AND id>$2 ORDER BY id LIMIT $3")
+            .bind(space)
+            .bind(span.after)
+            .bind(span.limit)
+            .fetch_all(&relay.pool)
+            .await?
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect();
+    let full = rows.len() as i64 == span.limit;
+    let next = rows.last().filter(|_| full).map(|(id, _)| *id);
+    let ids = rows.iter().map(|(id, _)| *id).collect();
+    let present = relay.blobs.present(owner, ids).await.map_err(|_| bad())?;
 
-    Ok(listed
-        .iter()
-        .map(|r| (r.get(0), r.get(1)))
-        .filter(|(id, _)| present.contains(id))
-        .collect())
+    Ok(Listed {
+        blobs: rows
+            .into_iter()
+            .filter(|(id, _)| present.contains(id))
+            .collect(),
+        next,
+    })
 }
 
 pub async fn head_blob(
@@ -364,6 +419,8 @@ pub async fn get_blob(
     let slot = take_slot(&relay, account, &DOWNLOADS)?;
     let (file, size) = relay.blobs.open(owner, id).await.map_err(|_| bad())?;
     let chunks = file_chunks(file, slot, transfer_deadline(size), TRANSFER_IDLE);
+
+    relay.counts.note_download(size);
     let body = axum::body::Body::from_stream(chunks);
 
     Ok(([(CONTENT_LENGTH, size.to_string())], body).into_response())

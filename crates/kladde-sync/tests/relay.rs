@@ -446,6 +446,13 @@ async fn put_blob(http: &reqwest::Client, base: &str, a: &Access, id: Uuid, body
         .as_u16()
 }
 
+fn blob_path(blob_dir: &std::path::Path, a: &Access, blob: Uuid) -> std::path::PathBuf {
+    blob_dir
+        .join(a.account.to_string())
+        .join(format!("{:02x}", blob.as_bytes()[0]))
+        .join(blob.to_string())
+}
+
 async fn listed_blobs(
     http: &reqwest::Client,
     base: &str,
@@ -483,7 +490,7 @@ async fn the_relay_lists_only_stored_blobs_and_takes_a_lost_one_again() {
 
     assert_eq!(put_blob(&http, &base, &a, kept, &blob).await, 201);
     assert_eq!(put_blob(&http, &base, &a, lost, &blob).await, 201);
-    std::fs::remove_file(blob_dir.join(a.account.to_string()).join(lost.to_string())).unwrap();
+    std::fs::remove_file(blob_path(&blob_dir, &a, lost)).unwrap();
     assert_eq!(
         listed_blobs(&http, &base, &a).await,
         Ok(BTreeSet::from([kept]))
@@ -1128,10 +1135,7 @@ async fn docs_in(
 fn stored_file(a: &Access, file: Uuid) -> bool {
     let blob_dir = std::path::PathBuf::from(std::env::var("BLOB_DIR").unwrap());
 
-    blob_dir
-        .join(a.account.to_string())
-        .join(file.to_string())
-        .exists()
+    blob_path(&blob_dir, a, file).exists()
 }
 
 #[tokio::test]

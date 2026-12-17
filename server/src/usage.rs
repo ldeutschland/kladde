@@ -47,7 +47,7 @@ async fn owned_spaces(relay: &Shared, account: Uuid) -> Result<Vec<Uuid>> {
     )
 }
 
-fn reported_quota(quota: i64) -> Option<i64> {
+pub(crate) fn reported_quota(quota: i64) -> Option<i64> {
     (quota != UNLIMITED_QUOTA).then_some(quota)
 }
 

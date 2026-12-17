@@ -361,6 +361,7 @@ pub fn store_new(
     doc: Uuid,
     data: &[u8],
 ) -> Result<Uuid, String> {
+    part_files::ensure_room(app, data.len() as u64)?;
     let id = Uuid::new_v4();
     let key = c::key();
     let file = c::files::encrypt(&key, data).map_err(|e| e.to_string())?;

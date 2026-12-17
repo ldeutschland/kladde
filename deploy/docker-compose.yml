@@ -19,9 +19,16 @@ services:
     command: [init-setup, /data/opaque.setup]
     volumes: [data:/data]
     network_mode: none
+  upkeep:
+    image: kladde-relay
+    profiles: [upkeep]
+    user: "0:0"
+    volumes: [data:/data]
+    network_mode: none
   relay:
     image: kladde-relay
     restart: unless-stopped
+    stop_grace_period: 40s
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]

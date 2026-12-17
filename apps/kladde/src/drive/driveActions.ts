@@ -5,7 +5,13 @@ import { exportFile } from "../files/attachments";
 import { useAsk } from "../ui/dialog";
 import { copyItems, movedName, nameKey, takenNames } from "./copying";
 import { exportFolder } from "./exporting";
-import { driveItem, moveItem, renameItem, type DriveItem } from "./drive";
+import {
+  NO_ROOM,
+  driveItem,
+  moveItem,
+  renameItem,
+  type DriveItem,
+} from "./drive";
 import { driveStep } from "./driveSteps";
 import type { DriveShown } from "./DrivePreview";
 import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
@@ -342,6 +348,8 @@ export function useDriveActions(context: ActionContext) {
 }
 
 function readable(error: unknown, t: T) {
+  if (String(error).includes(NO_ROOM)) return Error(t("driveNoRoom"));
+
   return String(error).includes(TOO_MANY)
     ? Error(t("driveTooMany").replace("{count}", String(MAX_IMPORT_FILES)))
     : error;

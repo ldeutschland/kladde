@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement } from "react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import {
+  NO_ROOM,
   TOO_MANY_VERSIONS,
   addPickedVersion,
   addVersion,
@@ -19,6 +20,8 @@ export interface VersionUpload {
 }
 
 export function readableVersionError(error: unknown, t: T) {
+  if (String(error).includes(NO_ROOM)) return Error(t("driveNoRoom"));
+
   return String(error).includes(TOO_MANY_VERSIONS)
     ? Error(t("driveTooManyVersions"))
     : error;

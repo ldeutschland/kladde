@@ -24,3 +24,6 @@ else
 fi
 test -s "$work/dump"
 if grep -aqE 'KLADDE_PRIVATE_CANARY_84191|zweite Notiz|test-only-long-password|Offline am iPhone|offline ergänzt|Nach Erneuerung|ruhig|eins zwei|Seite 3 neu|vom Telefon|eigen neu|fremd neu|phone3|wiederbelebt|bleibt liegen|geht raus|im Verzeichnis|nur das Neue|unterwegs ergänzt|während des Abrufs|zurückgeholt|vor dem Wechsel|nur am Telefon|und ergänzt|ungesichert|überlebt den Wechsel|im neuen Konto gelöscht|unterwegs gerettet|vor der Wiederherstellung|unberührt|xxxxxxxxxxxxxxxx' "$work/dump"; then exit 1; fi
+kill "$relay_pid"
+wait "$relay_pid" 2>/dev/null || true
+sh scripts/test-relay-backup.sh "$binary" "$work"

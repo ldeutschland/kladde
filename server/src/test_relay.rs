@@ -141,6 +141,8 @@ fn shared(pool: PgPool, blobs: PathBuf, quota: i64, max_blobs: i64) -> App {
         quota,
         max_blobs,
         registration: false,
+        counts: crate::reports::Counts::default(),
+        closing: tokio::sync::watch::Sender::new(false),
     })
 }
 
@@ -179,6 +181,7 @@ impl Relay {
         self.blob_dir
             .path()
             .join(owner.to_string())
+            .join(format!("{:02x}", id.as_bytes()[0]))
             .join(id.to_string())
     }
 

@@ -315,18 +315,43 @@ A complete backup consists of three things that belong together:
 
 Without `opaque.setup`, nobody can log in after a restore. The data is end-to-end encrypted, but `opaque.setup` is the server's private key, so keep backups private.
 
-Stop the relay briefly so the database and attachments match:
+`deploy/backup.sh` writes the first two into a folder of your choice while the relay keeps running:
 
 ```sh
-docker compose stop relay
-docker compose exec -T postgres pg_dump -U kladde -Fc kladde > kladde.dump
-docker run --rm -v deploy_data:/data:ro -v "$PWD":/backup debian:bookworm-slim tar czf /backup/kladde-data.tar.gz -C /data .
-docker compose start relay
+cd deploy
+sh backup.sh /srv/kladde-backup
+cp .env /srv/kladde-backup/env
 ```
 
-Compose prefixes volumes with the project name, which defaults to the directory name (`deploy`). Check with `docker volume ls` if yours differ.
+It always works in the same order: it dumps the database to `database.dump`, copies `opaque.setup`, and then mirrors the attachments into `blobs/`. Because the dump comes first, every attachment it names is still on the server when the copy runs, unless a device deleted it in between. The mirror is incremental: stored parts never change, so a later run copies only new ones and removes those the server no longer has. `complete` holds the time the last run finished. Run it from cron as often as you like and let your own tool (restic, borg, a snapshotting file system) keep older states of the folder.
+
+`deploy/restore.sh` replaces everything on the server with the backup, so it wants that spelled out:
+
+```sh
+cd deploy
+sh restore.sh /srv/kladde-backup replace-server-data
+```
+
+It stops the relay, restores the database, `opaque.setup` and the attachments, runs `check-blobs repair` and starts the relay again. `check-blobs` compares the attachments on disk with the database. With `repair` it drops entries whose part is missing or has the wrong size and deletes parts the database does not know, so the storage each account is charged for matches what is there. You can run the check at any time:
+
+```sh
+docker compose run --rm relay check-blobs
+```
 
 Your devices keep a full copy of their data, so the relay is not your only copy. After restoring an older server state, run **Repair sync** in the app on every device. It uploads what the server is missing.
+
+Without Docker the same steps are `pg_dump --format=custom`, a copy of `opaque.setup` and `kladde-server mirror-blobs "$BLOB_DIR" <backup>/blobs`. To restore, stop the relay, then run `pg_restore --clean --if-exists --no-owner --single-transaction`, copy `opaque.setup` back, run `kladde-server mirror-blobs <backup>/blobs "$BLOB_DIR"` and `kladde-server check-blobs repair`. `scripts/test-relay.sh` runs exactly this round trip against a disposable database.
+
+### Logs and stopping
+
+The relay writes a few plain lines to its standard error, which `docker compose logs relay` shows. They never contain usernames, addresses, notebook or file identifiers:
+
+- `listening on …` at start, with whether registration is open and the limits in force
+- one `minute …` line per minute with traffic: requests, refused (4xx), throttled (429), full (507) and failed (5xx) answers, uploaded and downloaded bytes, and how many sync connections and transfers are open
+- `failed <method> <route> status=…` for a request the relay could not serve, with the route pattern only and at most 20 such lines per minute
+- `stopping …` and `stopped` on shutdown
+
+On `docker compose stop`, `restart` or an update, the relay stops accepting connections, closes the sync connections and gives running requests such as uploads up to 30 seconds to finish. Compose waits 40 seconds before it ends the process.
 
 ### Updating
 
@@ -337,7 +362,7 @@ cd deploy
 docker compose up -d
 ```
 
-Database migrations run automatically at startup. If the app and the relay are too far apart in version, the app reports it and keeps your changes locally until both are updated, so update the relay together with the app.
+Database migrations run automatically at startup. The relay keeps attachments in subfolders named after the first two characters of their id. The first start after an update from an older relay moves them there once; an older relay no longer finds them, so take a backup before you update and do not go back to an older image afterwards. If the app and the relay are too far apart in version, the app reports it and keeps your changes locally until both are updated, so update the relay together with the app.
 
 ### Running without Docker
 

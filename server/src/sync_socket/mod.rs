@@ -65,6 +65,14 @@ pub async fn socket(
         }))
 }
 
+pub(crate) fn open_sockets(relay: &Shared) -> u64 {
+    relay
+        .sockets
+        .lock()
+        .map(|accounts| accounts.values().map(|known| u64::from(known.open)).sum())
+        .unwrap_or(0)
+}
+
 fn reserve_socket(relay: &Shared, account: Uuid) -> Result<Arc<Semaphore>> {
     let mut accounts = relay.sockets.lock().map_err(|_| bad())?;
     let open_total: usize = accounts.values().map(|known| usize::from(known.open)).sum();
@@ -158,10 +166,12 @@ async fn serve(
     history: &Semaphore,
 ) -> Result<()> {
     let mut watched: Option<Watched> = None;
+    let mut closing = relay.closing.subscribe();
 
     loop {
         let incoming = tokio::select! {
             message = tokio::time::timeout(IDLE_TIMEOUT, ws.recv()) => message.map_err(|_| bad())?,
+            _ = closing.changed() => return Ok(()),
             change = next_change(&mut watched) => {
                 if !forward_change(relay, ws, &hash, watched.as_ref(), change).await? {
                     return Ok(());
