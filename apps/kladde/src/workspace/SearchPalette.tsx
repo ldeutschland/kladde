@@ -199,9 +199,13 @@ function SearchResult({
           <span>
             <Highlight text={page.title || t("untitled")} query={lowerQuery} />
             {marked && found.similar && (
-              <em className="similartag">
-                <Sparkles />
-                {t("similarMatch")}
+              <em
+                className="similartag"
+                role="img"
+                title={t("similarMatch")}
+                aria-label={t("similarMatch")}
+              >
+                <Sparkles aria-hidden="true" />
               </em>
             )}
           </span>
