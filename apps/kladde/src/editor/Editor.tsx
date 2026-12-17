@@ -30,6 +30,8 @@ import { LinkBar } from "./LinkBar";
 import { BlockedImages } from "./BlockedImages";
 import { SelectionMarks } from "./SelectionMarks";
 import { openLink } from "./openLink";
+import { calloutMenu } from "./callouts";
+import { Outline } from "./Outline";
 import { setPageLinkContext } from "./pageLinkSpec";
 
 const EDITOR_LINK = ".bn-editor a[href]";
@@ -49,6 +51,7 @@ export interface EditorProps {
   setupAi: () => void;
   notify: (text: string) => void;
   record?: () => void;
+  outline?: boolean;
   after?: ReactNode;
   reveal?: Reveal;
   revealed?: () => void;
@@ -128,9 +131,10 @@ export function Editor(props: EditorProps) {
         })
       }
       onClick={(event) => focusEnd(editor, event)}
-      onClickCapture={(event) =>
-        followLink(props, event, event.metaKey || event.ctrlKey)
-      }
+      onClickCapture={(event) => {
+        if (calloutMenu(event, editor, t)) return;
+        followLink(props, event, event.metaKey || event.ctrlKey);
+      }}
       onContextMenuCapture={(event) =>
         driveChipMenu(event, { editor, book, entry, t, notify })
       }
@@ -143,6 +147,7 @@ export function Editor(props: EditorProps) {
       onDropCapture={drop.dropPage}
       onDrop={drop.dropFiles}
     >
+      {props.outline && <Outline editor={editor} section={section} t={t} />}
       <BlockNoteView
         editor={editor}
         theme={props.dark ? "dark" : "light"}

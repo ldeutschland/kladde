@@ -200,6 +200,86 @@
 .writing:has(~ .inlinedb) {
   min-height: 0;
 }
+.outline {
+  position: sticky;
+  top: 24px;
+  z-index: 4;
+  height: 0;
+}
+.outline ol {
+  position: absolute;
+  top: 0;
+  right: -80px;
+  display: grid;
+  gap: 8px;
+  max-height: calc(100dvh - 220px);
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 10px;
+  list-style: none;
+}
+.outline button {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.outlinemark {
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+.outline [data-level="2"] .outlinemark {
+  width: 12px;
+}
+.outline [data-level="3"] .outlinemark {
+  width: 8px;
+}
+.outline [aria-current] .outlinemark {
+  background: var(--text);
+}
+.outlinetext {
+  display: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outline:is(:hover, :focus-within) ol {
+  gap: 0;
+  width: 260px;
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--popover);
+  box-shadow: var(--shadow);
+}
+.outline:is(:hover, :focus-within) button {
+  justify-content: flex-start;
+  padding: 4px 8px;
+}
+.outline:is(:hover, :focus-within) [data-level="2"] button {
+  padding-left: 20px;
+}
+.outline:is(:hover, :focus-within) [data-level="3"] button {
+  padding-left: 32px;
+}
+.outline:is(:hover, :focus-within) .outlinemark {
+  display: none;
+}
+.outline:is(:hover, :focus-within) .outlinetext {
+  display: block;
+}
+.outline:is(:hover, :focus-within) [aria-current] {
+  color: var(--text);
+  font-weight: 500;
+}
 html .bn-root,
 html .bn-root[data-color-scheme] {
   --bn-colors-editor-text: var(--text);

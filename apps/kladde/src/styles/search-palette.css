@@ -318,6 +318,7 @@
   top: 8px;
   right: 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   width: min(400px, calc(100% - 32px));
@@ -373,6 +374,30 @@
 .findbar button svg.lucide {
   width: 16px;
   height: 16px;
+}
+.findbar button[aria-pressed="true"] {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+.replacerow {
+  display: flex;
+  flex: 0 0 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  padding-top: 4px;
+}
+.replacerow > svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.replacerow button {
+  width: auto;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 .foundmarks rect {
   fill: var(--found);

@@ -3,16 +3,10 @@ import {
   getDefaultReactSlashMenuItems,
 } from "@blocknote/react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
-import {
-  FileText,
-  Lightbulb,
-  Mic,
-  PenLine,
-  Sparkles,
-  Table2,
-} from "lucide-react";
+import { FileText, Mic, PenLine, Sparkles, Table2 } from "lucide-react";
 import type { Entry, Notebook } from "../notebook/notebook";
 import type { T, Word } from "../locale/locale";
+import { CALLOUT_KINDS, insertCallout } from "./callouts";
 import { insertPageLink, pageSuggestions } from "./pageLinks";
 
 const ICON_SIZE = 18;
@@ -85,22 +79,20 @@ function recordItems({ t, record }: SuggestionMenusProps) {
   ];
 }
 
+function calloutItems({ editor, t }: SuggestionMenusProps) {
+  return CALLOUT_KINDS.map((kind) => ({
+    title: t(kind.word),
+    group: t("callouts"),
+    icon: <kind.Icon size={ICON_SIZE} />,
+    aliases: ["callout", "hinweis", ...kind.aliases],
+    onItemClick: () => insertCallout(editor, kind),
+  }));
+}
+
 function workspaceItems(props: SuggestionMenusProps) {
-  const { editor, t } = props;
+  const { t } = props;
 
   return [
-    {
-      title: t("note"),
-      group: t("workspace"),
-      icon: <Lightbulb size={ICON_SIZE} />,
-      aliases: ["callout", "hinweis", "note"],
-      onItemClick: () =>
-        editor.insertBlocks(
-          [{ type: "quote", content: "💡 " }],
-          editor.getTextCursorPosition().block,
-          "after",
-        ),
-    },
     {
       title: t("child"),
       group: t("workspace"),
@@ -123,6 +115,7 @@ function slashItems(props: SuggestionMenusProps, query: string) {
     [
       ...aiItems(props),
       ...getDefaultReactSlashMenuItems(props.editor),
+      ...calloutItems(props),
       ...recordItems(props),
       ...workspaceItems(props),
     ],

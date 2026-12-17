@@ -129,6 +129,9 @@ function OpenPage({
         <FindBar
           root={navigation.view}
           finding={finding}
+          editor={
+            page.kind === "database" ? undefined : workspace.editor.editor
+          }
           setQuery={(query) =>
             workspace.setFinding((current) => ({ ...current, query }))
           }

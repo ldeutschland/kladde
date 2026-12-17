@@ -8,7 +8,10 @@ import { useEditorState } from "@blocknote/react";
 import { SuggestionMenu } from "@blocknote/core/extensions";
 import type { BlockNoteEditor } from "@blocknote/core";
 import {
+  ArrowDown,
+  ArrowUp,
   Bold,
+  CopyPlus,
   Heading2,
   Highlighter,
   ImagePlus,
@@ -21,10 +24,12 @@ import {
   Redo2,
   Slash,
   Sparkles,
+  Trash2,
   Undo2,
 } from "lucide-react";
 import type { T } from "../locale/locale";
 import { insertFileAtCursor } from "./fileBlocks";
+import { duplicateAtCursor, removeAtCursor } from "./blockActions";
 import { isHighlighted, toggleHighlight } from "./colors";
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
@@ -159,6 +164,38 @@ function FormatTools({ editor, cursor, t }: ToolProps) {
   );
 }
 
+function MoveTools({ editor, t }: Omit<ToolProps, "cursor">) {
+  return (
+    <>
+      <Tool label={t("outdent")} run={() => editor.unnestBlock()}>
+        <IndentDecrease />
+      </Tool>
+      <Tool label={t("indent")} run={() => editor.nestBlock()}>
+        <IndentIncrease />
+      </Tool>
+      <Tool label={t("blockUp")} run={() => editor.moveBlocksUp()}>
+        <ArrowUp />
+      </Tool>
+      <Tool label={t("blockDown")} run={() => editor.moveBlocksDown()}>
+        <ArrowDown />
+      </Tool>
+    </>
+  );
+}
+
+function BlockTools({ editor, t }: Omit<ToolProps, "cursor">) {
+  return (
+    <>
+      <Tool label={t("blockDuplicate")} run={() => duplicateAtCursor(editor)}>
+        <CopyPlus />
+      </Tool>
+      <Tool label={t("blockDelete")} run={() => removeAtCursor(editor)}>
+        <Trash2 />
+      </Tool>
+    </>
+  );
+}
+
 function KeyboardTools({
   editor,
   cursor,
@@ -187,15 +224,11 @@ function KeyboardTools({
         </Tool>
       )}
       <FormatTools editor={editor} cursor={cursor} t={t} />
-      <Tool label={t("outdent")} run={() => editor.unnestBlock()}>
-        <IndentDecrease />
-      </Tool>
-      <Tool label={t("indent")} run={() => editor.nestBlock()}>
-        <IndentIncrease />
-      </Tool>
+      <MoveTools editor={editor} t={t} />
       <Tool label={t("image")} run={pickImage}>
         <ImagePlus />
       </Tool>
+      <BlockTools editor={editor} t={t} />
       <Tool label={t("redo")} run={() => editor.redo()}>
         <Redo2 />
       </Tool>

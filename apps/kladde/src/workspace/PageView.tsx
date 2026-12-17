@@ -364,6 +364,7 @@ function PageContent({
           setupAi={setup.setupAi}
           notify={setup.notify}
           record={setup.record}
+          outline={!mobile}
           reveal={setup.reveal?.page === entry.id ? setup.reveal : undefined}
           revealed={setup.revealed}
           after={

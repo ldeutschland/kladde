@@ -18,8 +18,10 @@ export const CALLOUTS: Callout[] = [
   { kind: "CAUTION", color: "red", icon: "🚨" },
 ];
 const MARKER = /^\[!([a-z]+)\][ \t]*\n?[ \t]*/i;
-const EMOJI =
-  /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|‍|️)*$/u;
+
+export const LEADING_EMOJI =
+  /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|‍|️)*/u;
+const EMOJI = new RegExp(LEADING_EMOJI.source + "$", "u");
 const ICON_LENGTH = 16;
 
 export function emojiIcon(value: unknown) {
