@@ -4,7 +4,7 @@ use kladde_protocol::{MAX_ENCODED_ATTACHMENT, decode_attachment, encode};
 use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -143,12 +143,17 @@ pub fn exists(dir: &Path, id: Uuid) -> bool {
     is_regular(&path_of(dir, id)).unwrap_or(false)
 }
 
-fn read_limited(path: &Path) -> Result<Option<Vec<u8>>, String> {
+fn is_readable(path: &Path) -> Result<bool, String> {
     match is_regular(path) {
-        Ok(true) => {}
-        Ok(false) => return Err(READ_FAILED.into()),
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(READ_FAILED.into()),
+        Ok(true) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        _ => Err(READ_FAILED.into()),
+    }
+}
+
+fn read_limited(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    if !is_readable(path)? {
+        return Ok(None);
     }
 
     let limit = MAX_ENCODED_ATTACHMENT as u64 + 1;
@@ -163,6 +168,34 @@ fn read_limited(path: &Path) -> Result<Option<Vec<u8>>, String> {
     if bytes.len() > MAX_ENCODED_ATTACHMENT {
         return Err(READ_FAILED.into());
     }
+
+    Ok(Some(bytes))
+}
+
+pub fn read_span(
+    dir: &Path,
+    id: Uuid,
+    offset: u64,
+    length: usize,
+) -> Result<Option<Vec<u8>>, String> {
+    let path = path_of(dir, id);
+
+    if length > MAX_ENCODED_ATTACHMENT {
+        return Err(READ_FAILED.into());
+    }
+
+    if !is_readable(&path)? {
+        return Ok(None);
+    }
+
+    let mut file = File::open(&path).map_err(|_| READ_FAILED)?;
+    let mut bytes = Vec::with_capacity(length);
+
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|_| READ_FAILED)?;
+    file.take(length as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| READ_FAILED)?;
 
     Ok(Some(bytes))
 }

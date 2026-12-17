@@ -12,6 +12,7 @@ use std::{
     collections::BTreeMap,
     ffi::{c_char, c_void},
     mem::{ManuallyDrop, take},
+    ops::Range,
     ptr::NonNull,
     sync::{
         Arc, Mutex, OnceLock,
@@ -78,12 +79,27 @@ unsafe extern "C" {
         image: *mut *mut c_void,
     ) -> i32;
 
-    fn kladde_recognized_text_lines(image: *mut c_void, result: *mut c_void, copy: JpegCopy)
-    -> i32;
+    fn kladde_recognized_text_lines(
+        opened: *mut c_void,
+        index: usize,
+        image: *mut c_void,
+        result: *mut c_void,
+        copy: JpegCopy,
+    ) -> i32;
 
     fn kladde_pdf_find_boxes(
         opened: *mut c_void,
         index: usize,
+        term: *const c_char,
+        boxes: *mut f32,
+        capacity: usize,
+        image: *mut *mut c_void,
+    ) -> usize;
+
+    fn kladde_recognized_find_boxes(
+        opened: *mut c_void,
+        index: usize,
+        image: *mut c_void,
         term: *const c_char,
         boxes: *mut f32,
         capacity: usize,
@@ -95,7 +111,7 @@ unsafe extern "C" {
         known: *const u8,
         known_length: usize,
         known_pages: usize,
-        pages: *const usize,
+        pages: *mut usize,
         matches: *mut u32,
         places: *mut u32,
         boxes: *mut f32,
@@ -197,6 +213,7 @@ struct Kept {
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 static GATES: Mutex<BTreeMap<Key, Gate>> = Mutex::new(BTreeMap::new());
 static SWEEPING: AtomicBool = AtomicBool::new(false);
+static RECOGNIZING: Mutex<()> = Mutex::new(());
 
 pub async fn load(
     app: &AppHandle,
@@ -475,6 +492,12 @@ fn collected(work: impl FnOnce(*mut c_void, JpegCopy) -> i32) -> (i32, Zeroizing
     (found, text)
 }
 
+fn one_at_a_time<T>(recognize: impl FnOnce() -> T) -> T {
+    let _held = RECOGNIZING.lock();
+
+    recognize()
+}
+
 pub fn text_lines(pdf: &OpenPdf, index: usize) -> Option<Zeroizing<Vec<u8>>> {
     let mut image = std::ptr::null_mut();
     let (found, json) = pdf.with(|native| {
@@ -486,8 +509,11 @@ pub fn text_lines(pdf: &OpenPdf, index: usize) -> Option<Zeroizing<Vec<u8>>> {
     match found {
         TEXT_FOUND => Some(json),
         IMAGE_FOR_OCR if !image.is_null() => {
-            let (read, json) = collected(|result, copy| unsafe {
-                kladde_recognized_text_lines(image, result, copy)
+            let native = pdf.native.as_ptr();
+            let (read, json) = one_at_a_time(|| {
+                collected(|result, copy| unsafe {
+                    kladde_recognized_text_lines(native, index, image, result, copy)
+                })
             });
 
             (read == TEXT_FOUND).then_some(json)
@@ -497,12 +523,24 @@ pub fn text_lines(pdf: &OpenPdf, index: usize) -> Option<Zeroizing<Vec<u8>>> {
 }
 
 pub fn found_boxes(pdf: &OpenPdf, index: usize, term: &str) -> Vec<FoundBox> {
-    pdf.with(|native| {
+    let mut image = std::ptr::null_mut();
+    let embedded = pdf.with(|native| {
         boxes_found(term, |term, boxes, capacity| unsafe {
-            kladde_pdf_find_boxes(native, index, term, boxes, capacity)
+            kladde_pdf_find_boxes(native, index, term, boxes, capacity, &raw mut image)
+        })
+    });
+
+    if image.is_null() {
+        return embedded.unwrap_or_default();
+    }
+
+    let native = pdf.native.as_ptr();
+
+    one_at_a_time(|| {
+        boxes_found(term, |term, boxes, capacity| unsafe {
+            kladde_recognized_find_boxes(native, index, image, term, boxes, capacity)
         })
     })
-    .unwrap_or_default()
 }
 
 struct SearchBatch<'a> {
@@ -531,7 +569,7 @@ fn searched_batch(
             known.as_ptr(),
             known.len(),
             batch.known.len(),
-            batch.pages.as_ptr(),
+            batch.pages.as_mut_ptr(),
             &raw mut batch.matches,
             slots.places.add(written * 2),
             slots.boxes.add(written * 4),
@@ -542,33 +580,67 @@ fn searched_batch(
     .min(capacity)
 }
 
-pub fn found_matches(pdf: &OpenPdf, term: &str, indexed: &IndexedText) -> Vec<FoundMatch> {
-    let pages = pdf
-        .with(|native| unsafe { kladde_pdf_page_count(native) })
-        .unwrap_or_default()
-        .min(SEARCHED_PAGES);
-    let known: Vec<&str> = indexed.text.split(PAGE_BREAK).take(indexed.pages).collect();
+pub struct Searched {
+    pub matches: Vec<FoundMatch>,
+    pub next: usize,
+    pub pages: usize,
+}
 
-    matches_found(term, |slots| {
+pub fn searchable_pages(pdf: &OpenPdf) -> usize {
+    pdf.with(|native| unsafe { kladde_pdf_page_count(native) })
+        .unwrap_or_default()
+        .min(SEARCHED_PAGES)
+}
+
+pub fn found_matches(
+    pdf: &OpenPdf,
+    term: &str,
+    indexed: &IndexedText,
+    wanted: Range<usize>,
+    budget: Duration,
+) -> Searched {
+    let pages = searchable_pages(pdf);
+    let end = wanted.end.min(pages);
+    let known: Vec<&str> = indexed.text.split(PAGE_BREAK).take(indexed.pages).collect();
+    let started = Instant::now();
+    let mut next = wanted.start.min(end);
+    let matches = matches_found(term, |slots| {
         let mut written = 0;
         let mut matches = 0;
 
-        for first in (0..pages).step_by(SEARCH_BATCH) {
-            if written >= slots.capacity {
-                break;
-            }
-
-            let end = (first + SEARCH_BATCH).min(pages);
+        while next < end && written < slots.capacity {
+            let batch_end = (next + SEARCH_BATCH).min(end);
             let mut batch = SearchBatch {
-                known: known.get(first..end.min(known.len())).unwrap_or_default(),
-                pages: [first, end],
+                known: known
+                    .get(next..batch_end.min(known.len()))
+                    .unwrap_or_default(),
+                pages: [next, batch_end],
                 matches,
             };
 
             written += searched_batch(pdf, &slots, written, &mut batch);
             matches = batch.matches;
+            next = reached(next, batch.pages[0], batch_end);
+
+            if started.elapsed() >= budget {
+                break;
+            }
         }
 
         written
-    })
+    });
+
+    Searched {
+        matches,
+        next,
+        pages,
+    }
+}
+
+fn reached(from: usize, reported: usize, batch_end: usize) -> usize {
+    if reported > from {
+        return reported.min(batch_end);
+    }
+
+    batch_end
 }

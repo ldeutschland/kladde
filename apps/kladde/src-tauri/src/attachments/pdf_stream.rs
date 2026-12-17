@@ -1,26 +1,38 @@
 use super::{
     encrypted_files::FILE_PART_BYTES,
-    file_reading::FileReadError,
+    file_reading::{FileReadError, touch},
+    part_files,
     plain_parts::{PartKey, PlainPart, decrypted_part, recent_part},
     text_and_previews::is_pdf,
 };
 
 use crate::notebook::vault::Vault;
+use kladde_crypto::{
+    Key,
+    files::{CHUNK, LAYOUT_HEAD, Layout},
+};
+
 use std::{
+    collections::VecDeque,
     ffi::c_void,
     panic::{AssertUnwindSafe, catch_unwind},
+    path::{Path, PathBuf},
     ptr::NonNull,
-    sync::mpsc,
+    sync::{Arc, Mutex, OnceLock, mpsc},
 };
 
 use tauri::{AppHandle, Manager};
 use tokio::runtime::Handle;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 type ReadAt = unsafe extern "C" fn(*mut c_void, *mut c_void, i64, usize) -> usize;
 type ReleaseInfo = unsafe extern "C" fn(*mut c_void);
+type PlainChunk = Arc<Zeroizing<Vec<u8>>>;
 
 const NO_RUNTIME: &str = "PDF unavailable";
+const PART_CHUNKS: usize = FILE_PART_BYTES / CHUNK;
+const KEPT_CHUNKS: usize = 64;
 
 unsafe extern "C" {
     fn kladde_pdf_open_streamed(
@@ -31,13 +43,66 @@ unsafe extern "C" {
     ) -> *mut c_void;
 }
 
+struct StoredPart {
+    id: Uuid,
+    key: Key,
+    layout: Layout,
+    length: usize,
+}
+
+impl StoredPart {
+    fn found(
+        app: &AppHandle,
+        vault: &Vault,
+        dir: &Path,
+        owner: PartKey,
+    ) -> Result<Option<Self>, FileReadError> {
+        let PartKey { space, doc, id } = owner;
+        let Some(part) = vault.read(app, |store| store.part_key(space, id))? else {
+            return Ok(None);
+        };
+
+        if part.doc != doc {
+            return Err(FileReadError::Invalid);
+        }
+
+        let Some(head) = part_files::read_span(dir, id, 0, LAYOUT_HEAD)? else {
+            return Ok(None);
+        };
+
+        let layout = Layout::of(&head).map_err(|_| FileReadError::Invalid)?;
+        let length = part_files::size(dir, id)
+            .and_then(|stored| layout.plain_length(stored))
+            .ok_or(FileReadError::Invalid)?;
+
+        touch(app, vault, id);
+
+        Ok(Some(Self {
+            id,
+            key: part.key,
+            layout,
+            length,
+        }))
+    }
+
+    fn chunk(&self, dir: &Path, index: usize) -> Option<Zeroizing<Vec<u8>>> {
+        let span = self.layout.span(index)?;
+        let stored = part_files::read_span(dir, self.id, span.offset, span.length).ok()??;
+
+        self.layout.opened(&self.key, index, &stored).ok()
+    }
+}
+
 pub struct PdfStream {
     app: AppHandle,
     runtime: Handle,
+    dir: PathBuf,
     space: Uuid,
     doc: Uuid,
     parts: Vec<Uuid>,
     size: usize,
+    stored: Vec<OnceLock<Option<StoredPart>>>,
+    recent: Mutex<VecDeque<(usize, PlainChunk)>>,
 }
 
 impl PdfStream {
@@ -48,33 +113,75 @@ impl PdfStream {
         doc: Uuid,
         parts: &[Uuid],
     ) -> Result<Option<Self>, FileReadError> {
-        let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
+        if parts.is_empty() {
             return Err(FileReadError::Invalid);
-        };
-
-        let key = |id| PartKey { space, doc, id };
-        let head = decrypted_part(app, vault, key(*first)).await?;
-
-        if !is_pdf(&head) {
-            return Ok(None);
         }
 
-        let tail = decrypted_part(app, vault, key(*last)).await?;
-        let size = (parts.len() - 1)
-            .checked_mul(FILE_PART_BYTES)
-            .and_then(|full| full.checked_add(tail.len()))
-            .ok_or(FileReadError::Invalid)?;
         let runtime =
             Handle::try_current().map_err(|_| FileReadError::from(NO_RUNTIME.to_string()))?;
-
-        Ok(Some(Self {
+        let mut stream = Self {
             app: app.clone(),
             runtime,
+            dir: part_files::folder(app)?,
             space,
             doc,
             parts: parts.to_vec(),
-            size,
-        }))
+            size: 0,
+            stored: parts.iter().map(|_| OnceLock::new()).collect(),
+            recent: Mutex::new(VecDeque::new()),
+        };
+
+        let tail = stream.part_length(vault, parts.len() - 1).await?;
+
+        stream.size = (parts.len() - 1)
+            .checked_mul(FILE_PART_BYTES)
+            .and_then(|full| full.checked_add(tail))
+            .ok_or(FileReadError::Invalid)?;
+
+        Ok(stream.starts_as_pdf(vault).await?.then_some(stream))
+    }
+
+    fn key(&self, index: usize) -> Option<PartKey> {
+        Some(PartKey {
+            space: self.space,
+            doc: self.doc,
+            id: *self.parts.get(index)?,
+        })
+    }
+
+    fn stored_part(&self, index: usize) -> Option<&StoredPart> {
+        let found = self.stored.get(index)?.get_or_init(|| {
+            let vault = self.app.state::<Vault>();
+            let key = self.key(index)?;
+
+            StoredPart::found(&self.app, &vault, &self.dir, key)
+                .ok()
+                .flatten()
+        });
+
+        found.as_ref()
+    }
+
+    async fn part_length(&self, vault: &Vault, index: usize) -> Result<usize, FileReadError> {
+        if let Some(stored) = self.stored_part(index) {
+            return Ok(stored.length);
+        }
+
+        let key = self.key(index).ok_or(FileReadError::Invalid)?;
+
+        Ok(decrypted_part(&self.app, vault, key).await?.len())
+    }
+
+    async fn starts_as_pdf(&self, vault: &Vault) -> Result<bool, FileReadError> {
+        if let Some(stored) = self.stored_part(0) {
+            let head = stored.chunk(&self.dir, 0).ok_or(FileReadError::Invalid)?;
+
+            return Ok(is_pdf(&head));
+        }
+
+        let key = self.key(0).ok_or(FileReadError::Invalid)?;
+
+        Ok(is_pdf(&decrypted_part(&self.app, vault, key).await?))
     }
 
     fn fits(&self, index: usize, length: usize) -> bool {
@@ -101,15 +208,63 @@ impl PdfStream {
     }
 
     fn part(&self, index: usize) -> Option<PlainPart> {
-        let key = PartKey {
-            space: self.space,
-            doc: self.doc,
-            id: *self.parts.get(index)?,
-        };
-
+        let key = self.key(index)?;
         let bytes = recent_part(key).or_else(|| self.loaded(key))?;
 
         self.fits(index, bytes.len()).then_some(bytes)
+    }
+
+    fn cut_from_part(&self, index: usize, chunk: usize) -> Option<Zeroizing<Vec<u8>>> {
+        let part = self.part(index)?;
+        let rest = part.get(chunk * CHUNK..)?;
+
+        Some(Zeroizing::new(rest[..rest.len().min(CHUNK)].to_vec()))
+    }
+
+    fn chunk_length(&self, at: usize) -> usize {
+        self.size.saturating_sub(at * CHUNK).min(CHUNK)
+    }
+
+    fn recalled(&self, at: usize) -> Option<PlainChunk> {
+        let mut recent = self.recent.lock().ok()?;
+        let position = recent.iter().position(|(known, _)| *known == at)?;
+        let entry = recent.remove(position)?;
+        let chunk = entry.1.clone();
+
+        recent.push_front(entry);
+
+        Some(chunk)
+    }
+
+    fn remember(&self, at: usize, chunk: &PlainChunk) {
+        let Ok(mut recent) = self.recent.lock() else {
+            return;
+        };
+
+        recent.truncate(KEPT_CHUNKS - 1);
+        recent.push_front((at, chunk.clone()));
+    }
+
+    fn decrypted(&self, at: usize) -> Option<Zeroizing<Vec<u8>>> {
+        let (part, chunk) = (at / PART_CHUNKS, at % PART_CHUNKS);
+        let stored = self.stored_part(part);
+        let plain = stored
+            .and_then(|stored| stored.chunk(&self.dir, chunk))
+            .or_else(|| self.cut_from_part(part, chunk))?;
+
+        (plain.len() == self.chunk_length(at)).then_some(plain)
+    }
+
+    fn chunk(&self, at: usize) -> Option<PlainChunk> {
+        if let Some(known) = self.recalled(at) {
+            return Some(known);
+        }
+
+        let chunk = Arc::new(self.decrypted(at)?);
+
+        self.remember(at, &chunk);
+
+        Some(chunk)
     }
 
     fn read_at(&self, position: usize, out: &mut [u8]) -> usize {
@@ -120,12 +275,11 @@ impl PdfStream {
                 break;
             };
 
-            let index = at / FILE_PART_BYTES;
-            let Some(part) = self.part(index) else {
+            let Some(chunk) = self.chunk(at / CHUNK) else {
                 break;
             };
 
-            let Some(available) = part.get(at - index * FILE_PART_BYTES..) else {
+            let Some(available) = chunk.get(at % CHUNK..) else {
                 break;
             };
 

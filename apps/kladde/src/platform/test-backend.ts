@@ -731,7 +731,14 @@ function simulatedMatches(args: Record<string, unknown>) {
     found.push({ page: scan.page, boxes: [[0.2, top, 0.3, 0.08]] });
   }
 
-  return found;
+  const { first, end } = args.pages as { first: number; end: number };
+  const pages = scan ? scan.page + 1 : 0;
+
+  return {
+    matches: found.filter(({ page }) => page >= first && page < end),
+    next: Math.min(end, pages),
+    pages,
+  };
 }
 
 function simulatedFound(args: Record<string, unknown>) {

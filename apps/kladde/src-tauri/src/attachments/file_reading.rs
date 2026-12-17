@@ -2,6 +2,7 @@ use super::{
     downloads::{fetch_opened, unix_now},
     encrypted_files::{FILE_PART_BYTES, Local, content_hash, decrypt_local, is_stored, read_local},
     ipc_file_data::file_response,
+    plain_parts::PartKey,
     relay_blobs::{SmallFetch, fetch_small_blob, keep_fetched},
     transfers::{Direction, Expected},
 };
@@ -15,7 +16,7 @@ use crate::{
 use kladde_store::{DerivedBlob, Listing};
 use kladde_sync::account::Access;
 use std::collections::BTreeMap;
-use tauri::{AppHandle, State, ipc::Response};
+use tauri::{AppHandle, Manager, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -217,6 +218,47 @@ async fn unkept_downloads(
         .await
 }
 
+async fn plain_part(
+    app: &AppHandle,
+    vault: &Vault,
+    owner: PartKey,
+    unkept: Option<Local>,
+) -> Result<Zeroizing<Vec<u8>>, FileReadError> {
+    let PartKey { space, doc, id } = owner;
+    let reader = app.clone();
+    let decrypted = tokio::task::spawn_blocking(move || {
+        let vault = reader.state::<Vault>();
+        let local = match unkept {
+            Some(local) => Some(local),
+            None => stored_local(&reader, &vault, space, id)?,
+        };
+
+        local
+            .map(|local| decrypt_local(&local, doc, id))
+            .transpose()
+    });
+
+    match decrypted.await.map_err(|_| FileReadError::Invalid)?? {
+        Some(bytes) => Ok(bytes),
+        None => part_bytes(app, vault, space, doc, id).await,
+    }
+}
+
+fn stored_local(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    id: Uuid,
+) -> Result<Option<Local>, FileReadError> {
+    let local = read_local(app, vault, space, id)?;
+
+    if local.is_some() {
+        touch(app, vault, id);
+    }
+
+    Ok(local)
+}
+
 async fn joined(
     app: &AppHandle,
     vault: &Vault,
@@ -224,21 +266,29 @@ async fn joined(
     doc: Uuid,
     parts: &[Uuid],
 ) -> Result<Listed, FileReadError> {
+    use futures_util::StreamExt;
+
     let mut unkept = unkept_downloads(app, vault, space, doc, parts).await?;
     let mut whole = joined_buffer(parts.len());
     let mut evenly_split = true;
+    let sources: Vec<(PartKey, Option<Local>)> = parts
+        .iter()
+        .map(|&id| (PartKey { space, doc, id }, unkept.remove(&id)))
+        .collect();
+    let mut plain = futures_util::stream::iter(sources)
+        .map(|(owner, unkept)| plain_part(app, vault, owner, unkept))
+        .buffered(PARALLEL_PARTS);
+    let mut joined = 0;
 
-    for (index, part) in parts.iter().enumerate() {
-        let bytes = match unkept.remove(part) {
-            Some(local) => decrypt_local(&local, doc, *part)?,
-            None => part_bytes(app, vault, space, doc, *part).await?,
-        };
+    while let Some(bytes) = plain.next().await {
+        let bytes = bytes?;
 
         if bytes.len() > JOINED_LIMIT - whole.len() {
             return Err(FileReadError::Invalid);
         }
 
-        evenly_split &= fits_split(bytes.len(), index + 1 == parts.len());
+        joined += 1;
+        evenly_split &= fits_split(bytes.len(), joined == parts.len());
         whole.extend_from_slice(&bytes);
     }
 
@@ -325,7 +375,7 @@ pub async fn hold_revision(
     Ok(())
 }
 
-fn touch(app: &AppHandle, vault: &Vault, id: Uuid) {
+pub(super) fn touch(app: &AppHandle, vault: &Vault, id: Uuid) {
     let _ = vault.access(app, |store| store.touch_parts(&[id], unix_now()));
 }
 

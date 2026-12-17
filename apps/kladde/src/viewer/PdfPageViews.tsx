@@ -93,6 +93,7 @@ export function PdfPage({
   zoom,
   stage,
   editing,
+  reading,
   pens,
   change,
   t,
@@ -107,6 +108,7 @@ export function PdfPage({
   zoom: number;
   stage: RefObject<HTMLElement | null>;
   editing: boolean;
+  reading: boolean;
   pens: Pens;
   change: (index: number, marks: Mark[]) => void;
   t: T;
@@ -141,7 +143,7 @@ export function PdfPage({
     placement,
     near && exceedsPicture(pixels),
   );
-  const text = usePageText(source, page.source, near && !editing);
+  const text = usePageText(source, page.source, near && reading && !editing);
 
   return (
     <div className="pdfsheet" ref={holder}>

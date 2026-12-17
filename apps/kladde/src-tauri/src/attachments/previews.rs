@@ -6,6 +6,7 @@ use super::{
 
 use crate::notebook::vault::Vault;
 use serde::{Deserialize, Serialize};
+use std::{ops::Range, time::Duration};
 use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -15,6 +16,7 @@ const REGION_EDGE: usize = 4096;
 const SMALLEST_REGION: f32 = 0.005;
 const REGION_SLACK: f32 = 0.001;
 const INVALID_REGION: &str = "Invalid page region";
+const INVALID_PAGES: &str = "Invalid page range";
 const MAX_PAGE_LINES: usize = 4000;
 const MAX_LINE_BYTES: usize = 4096;
 const BOX_SLACK: f32 = 0.05;
@@ -22,6 +24,7 @@ const QUARTER_TURNS: [u16; 4] = [0, 90, 180, 270];
 const PAGE_BREAK: char = '\u{c}';
 const PARTIAL: &str = "partial";
 const SEARCH_UNAVAILABLE: &str = "File search unavailable";
+const SEARCH_BUDGET: Duration = Duration::from_millis(150);
 
 async fn loaded(
     app: &AppHandle,
@@ -261,6 +264,54 @@ fn covered_pages(text: &str, status: &str) -> usize {
     pages
 }
 
+#[derive(Serialize)]
+pub struct FoundPages {
+    matches: Vec<text_and_previews::FoundMatch>,
+    next: usize,
+    pages: usize,
+}
+
+fn found_pages(
+    loaded: Loaded,
+    term: &str,
+    indexed: &text_and_previews::IndexedText,
+    wanted: Range<usize>,
+) -> FoundPages {
+    match loaded {
+        Loaded::Pdf(pdf) => {
+            let found = pdf_documents::found_matches(&pdf, term, indexed, wanted, SEARCH_BUDGET);
+
+            FoundPages {
+                matches: found.matches,
+                next: found.next,
+                pages: found.pages,
+            }
+        }
+        Loaded::Other(bytes) if wanted.start == 0 && wanted.end > 0 => FoundPages {
+            matches: text_and_previews::found_matches(&bytes, term, indexed),
+            next: 1,
+            pages: 1,
+        },
+        Loaded::Other(_) => FoundPages {
+            matches: Vec::new(),
+            next: 1,
+            pages: 1,
+        },
+        Loaded::Unreadable => FoundPages {
+            matches: Vec::new(),
+            next: 0,
+            pages: 0,
+        },
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchedPages {
+    first: usize,
+    end: usize,
+}
+
 #[tauri::command]
 pub async fn find_all_in_attachment(
     app: AppHandle,
@@ -269,19 +320,24 @@ pub async fn find_all_in_attachment(
     doc: Uuid,
     file: Uuid,
     term: String,
-) -> Result<Vec<text_and_previews::FoundMatch>, String> {
+    pages: SearchedPages,
+) -> Result<FoundPages, String> {
     check_term(&term)?;
+
+    if pages.first > pages.end {
+        return Err(INVALID_PAGES.into());
+    }
+
     let loaded = loaded(&app, &vault, space, doc, file).await?;
-    let (text, pages) = indexed_text(&app, &vault, space, doc, file);
+    let (text, known) = indexed_text(&app, &vault, space, doc, file);
 
     tokio::task::spawn_blocking(move || {
-        let indexed = text_and_previews::IndexedText { text: &text, pages };
+        let indexed = text_and_previews::IndexedText {
+            text: &text,
+            pages: known,
+        };
 
-        match loaded {
-            Loaded::Pdf(pdf) => pdf_documents::found_matches(&pdf, &term, &indexed),
-            Loaded::Other(bytes) => text_and_previews::found_matches(&bytes, &term, &indexed),
-            Loaded::Unreadable => Vec::new(),
-        }
+        found_pages(loaded, &term, &indexed, pages.first..pages.end)
     })
     .await
     .map_err(|_| SEARCH_UNAVAILABLE.into())

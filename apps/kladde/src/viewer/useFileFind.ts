@@ -1,46 +1,88 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { command } from "../platform/native";
 import { findableQuery } from "../search/FindBar";
-import type { FoundView, PageMarks } from "./foundMarks";
+import type { FoundBox, FoundView, PageMarks } from "./foundMarks";
 import type { PdfSource } from "./pdfPages";
-import { fileMatches, firstFrom, pageMarks, type FileMatch } from "./fileFind";
+import {
+  ALL_PAGES,
+  MAX_MATCHES,
+  NOTHING_GATHERED,
+  currentMatch,
+  gathered,
+  pageMarks,
+  searchRange,
+  type FileMatch,
+  type Gathered,
+} from "./fileFind";
 
-interface Found {
+interface Found extends Gathered {
   key: string;
-  matches: FileMatch[];
-  start: number;
+  searching: boolean;
 }
 
 const SEARCH_DELAY_MS = 250;
 const NO_MATCHES: FileMatch[] = [];
 const NO_MARKS = new Map<number, PageMarks>();
 
-function useFileMatches(
+function of(known: Found | undefined, key: string): Found {
+  if (known?.key === key) return known;
+
+  return { ...NOTHING_GATHERED, key, searching: true };
+}
+
+async function searchFile(
+  source: PdfSource & { term: string },
+  start: number,
+  keep: (matches: FileMatch[], earlier: boolean) => boolean,
+) {
+  const ask = (first: number, end: number) =>
+    command<unknown>("find_all_in_attachment", {
+      ...source,
+      pages: { first, end },
+    });
+  const fromStart = await searchRange(ask, start, ALL_PAGES, (matches) =>
+    keep(matches, false),
+  );
+
+  if (fromStart)
+    await searchRange(ask, 0, start, (matches) => keep(matches, true));
+}
+
+function useFound(
   { space, doc, file }: PdfSource,
-  query: string,
+  term: string,
+  key: string,
   startPage: RefObject<number>,
 ) {
-  const term = query.trim();
-  const key = [space, doc, file, term].join("\n");
   const [found, setFound] = useState<Found>();
 
   useEffect(() => {
     if (!term) return;
     let live = true;
-    const request = { space, doc, file, term };
-    const keep = (matches: FileMatch[]) => {
-      if (live)
-        setFound({
-          key,
-          matches,
-          start: firstFrom(matches, startPage.current),
-        });
+    let kept = 0;
+    const keep = (matches: FileMatch[], earlier: boolean) => {
+      if (!live) return false;
+      kept += matches.length;
+      setFound((known) => gathered(of(known, key), matches, earlier));
+
+      return kept < MAX_MATCHES;
     };
-    const timer = setTimeout(() => {
-      command<unknown>("find_all_in_attachment", request)
-        .then((value) => keep(fileMatches(value)))
-        .catch(() => keep(NO_MATCHES));
-    }, SEARCH_DELAY_MS);
+    const settle = () => {
+      if (live) setFound((known) => ({ ...of(known, key), searching: false }));
+    };
+    const search = () =>
+      searchFile({ space, doc, file, term }, startPage.current, keep);
+    const timer = setTimeout(
+      () => void search().then(settle, settle),
+      SEARCH_DELAY_MS,
+    );
 
     return () => {
       live = false;
@@ -48,10 +90,42 @@ function useFileMatches(
     };
   }, [key, space, doc, file, term, startPage]);
 
-  if (!term || !found)
-    return { matches: NO_MATCHES, start: 0, searching: !!term };
+  return [found, setFound] as const;
+}
 
-  return { ...found, searching: found.key !== key };
+function useFileMatches(
+  source: PdfSource,
+  query: string,
+  startPage: RefObject<number>,
+) {
+  const term = query.trim();
+  const key = [source.space, source.doc, source.file, term].join("\n");
+  const [found, setFound] = useFound(source, term, key, startPage);
+  const choose = useCallback(
+    (chosen: number) => setFound((known) => known && { ...known, chosen }),
+    [setFound],
+  );
+  const before = found?.before ?? NO_MATCHES;
+  const after = found?.after ?? NO_MATCHES;
+  const matches = useMemo(() => [...before, ...after], [before, after]);
+  const settled = found?.key === key;
+
+  if (!term || !found)
+    return {
+      matches: NO_MATCHES,
+      current: 0,
+      searching: !!term,
+      settled: false,
+      choose,
+    };
+
+  return {
+    matches,
+    current: currentMatch(found),
+    searching: !settled || (found.searching && !matches.length),
+    settled,
+    choose,
+  };
 }
 
 export function useFileFind(source: PdfSource, initial: string, page: number) {
@@ -59,14 +133,13 @@ export function useFileFind(source: PdfSource, initial: string, page: number) {
   const [touched, setTouched] = useState(false);
   const [query, setQuery] = useState("");
   const [requested, setRequested] = useState(0);
-  const [chosen, setChosen] = useState({ matches: NO_MATCHES, index: 0 });
+  const [stepped, setStepped] = useState(0);
   const startPage = useRef(page);
-  const { matches, start, searching } = useFileMatches(
+  const { matches, current, searching, settled, choose } = useFileMatches(
     source,
     open ? query : "",
     startPage,
   );
-  const current = chosen.matches === matches ? chosen.index : start;
   const marks = useMemo(
     () => (open ? pageMarks(matches, current) : NO_MARKS),
     [open, matches, current],
@@ -85,9 +158,8 @@ export function useFileFind(source: PdfSource, initial: string, page: number) {
 
   function step(by: number) {
     if (!matches.length) return;
-    const index = (current + by + matches.length) % matches.length;
-
-    setChosen({ matches, index });
+    choose((current + by + matches.length) % matches.length);
+    setStepped((count) => count + 1);
   }
 
   return {
@@ -100,6 +172,8 @@ export function useFileFind(source: PdfSource, initial: string, page: number) {
     current,
     match: matches.at(current),
     searching,
+    settled,
+    stepped,
     marks,
     show,
     hide: () => setOpen(false),
@@ -109,15 +183,15 @@ export function useFileFind(source: PdfSource, initial: string, page: number) {
 
 export type FileFind = ReturnType<typeof useFileFind>;
 
-export function useJumpToPageOnlyMatch(
+export function useRevealedMatch(
   find: FileFind,
-  go: (page: number) => void,
+  reveal: (page: number, box?: FoundBox) => void,
 ) {
-  const { match } = find;
+  const { match, stepped } = find;
 
   useEffect(() => {
-    if (match && !match.boxes.length) go(match.page);
-  }, [match, go]);
+    if (match) reveal(match.page, match.boxes[0]);
+  }, [match, stepped, reveal]);
 }
 
 export function shownMarks(

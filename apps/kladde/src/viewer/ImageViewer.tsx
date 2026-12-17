@@ -63,7 +63,7 @@ function ImageTools({
 }
 
 function useImageViewer(props: ViewerProps) {
-  const { book, entry, target, t, mobile } = props;
+  const { book, entry, target, mobile } = props;
   const stage = useStage();
   const size = useStageSize(stage.element);
   const zoom = useZoom(stage);

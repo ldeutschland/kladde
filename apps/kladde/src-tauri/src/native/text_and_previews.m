@@ -18,6 +18,11 @@ static const float regionSlack = 0.001f;
 static const size_t labelEdge = 768;
 static const NSUInteger pageLimit = 200;
 static const NSUInteger searchPageLimit = 5000;
+static const NSUInteger recognizedPageLimit = 24;
+static const NSUInteger copiedByteLimit = 48 * 1024 * 1024;
+static const NSUInteger copiedStreamLimit = 2000;
+static const int copiedDepthLimit = 40;
+static const size_t firstCopiedStream = 4;
 static const NSStringCompareOptions findOptions = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
 
 typedef void (*PlainRelease)(uint8_t *, size_t, size_t);
@@ -29,13 +34,26 @@ typedef void (^PageDrawing)(CGContextRef context);
 @property(nonatomic, strong) NSData *data;
 @property(nonatomic, strong) PDFDocument *document;
 @property(nonatomic, assign) CGPDFDocumentRef streamed;
+@property(nonatomic, strong) NSCache<NSNumber *, NSArray<VNRecognizedTextObservation *> *> *recognized;
 @end
 
 @implementation KladdeOpenedPdf
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    _recognized = [NSCache new];
+    _recognized.countLimit = recognizedPageLimit;
+    return self;
+}
+
 - (void)dealloc {
     CGPDFDocumentRelease(_streamed);
 }
 @end
+
+static NSArray<VNRecognizedTextObservation *> *knownLines(void *opened, size_t index) {
+    return opened ? [((__bridge KladdeOpenedPdf *)opened).recognized objectForKey:@(index)] : nil;
+}
 
 PDFDocument *kladde_opened_document(void *opened) {
     return opened ? ((__bridge KladdeOpenedPdf *)opened).document : nil;
@@ -135,6 +153,12 @@ static NSArray<VNRecognizedTextObservation *> *recognizedLines(CGImageRef image)
     VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
     if (![handler performRequests:@[request] error:nil]) return nil;
     return request.results;
+}
+
+static NSArray<VNRecognizedTextObservation *> *pageLines(void *opened, size_t index, CGImageRef image) {
+    NSArray<VNRecognizedTextObservation *> *lines = recognizedLines(image);
+    if (lines && opened) [((__bridge KladdeOpenedPdf *)opened).recognized setObject:lines forKey:@(index)];
+    return lines;
 }
 
 static BOOL recognize(CGImageRef image, NSMutableString *output, NSString *embedded) {
@@ -261,8 +285,8 @@ static void textBoxes(PDFPage *page, NSString *term, Found *into) {
     }
 }
 
-static void recognizedBoxes(CGImageRef image, NSString *term, Found *into) {
-    for (VNRecognizedTextObservation *line in recognizedLines(image)) {
+static void boxesInLines(NSArray<VNRecognizedTextObservation *> *lines, NSString *term, Found *into) {
+    for (VNRecognizedTextObservation *line in lines) {
         VNRecognizedText *candidate = [line topCandidates:1].firstObject;
         NSString *text = candidate.string;
         NSRange remaining = NSMakeRange(0, text.length);
@@ -275,6 +299,10 @@ static void recognizedBoxes(CGImageRef image, NSString *term, Found *into) {
             remaining = NSMakeRange(NSMaxRange(match), text.length - NSMaxRange(match));
         }
     }
+}
+
+static void recognizedBoxes(CGImageRef image, NSString *term, Found *into) {
+    boxesInLines(recognizedLines(image), term, into);
 }
 
 static CGPDFDictionaryRef pageResources(CGPDFPageRef page) {
@@ -320,31 +348,223 @@ static BOOL pageMayHaveText(CGPDFPageRef page) {
     return holdsForms(resources);
 }
 
+typedef struct {
+    __unsafe_unretained NSMutableData *out;
+    __unsafe_unretained NSMutableArray<NSValue *> *streams;
+    __unsafe_unretained NSMutableDictionary<NSValue *, NSNumber *> *numbers;
+    BOOL failed;
+} PageCopy;
+
+static void putBytes(PageCopy *copy, const void *bytes, NSUInteger length) {
+    if (copy->failed || copy->out.length + length > copiedByteLimit) {
+        copy->failed = YES;
+        return;
+    }
+    [copy->out appendBytes:bytes length:length];
+}
+
+static void put(PageCopy *copy, NSString *text) {
+    NSData *encoded = [text dataUsingEncoding:NSASCIIStringEncoding allowLossyConversion:YES];
+    putBytes(copy, encoded.bytes, encoded.length);
+}
+
+static void putName(PageCopy *copy, const char *name) {
+    NSMutableString *escaped = [NSMutableString stringWithString:@"/"];
+    for (const unsigned char *byte = (const unsigned char *)name; *byte; byte++) {
+        BOOL plain = *byte > 32 && *byte < 127 && !strchr("#()<>[]{}/%", *byte);
+        [escaped appendFormat:plain ? @"%c" : @"#%02X", *byte];
+    }
+    put(copy, escaped);
+}
+
+static void putString(PageCopy *copy, CGPDFStringRef string) {
+    const unsigned char *bytes = CGPDFStringGetBytePtr(string);
+    size_t length = CGPDFStringGetLength(string);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:length * 2 + 2];
+    [hex appendString:@"<"];
+    for (size_t i = 0; bytes && i < length; i++) [hex appendFormat:@"%02X", bytes[i]];
+    [hex appendString:@">"];
+    put(copy, hex);
+}
+
+static void putNumber(PageCopy *copy, CGFloat number) {
+    put(copy, [NSString stringWithFormat:@"%.6f", isfinite(number) ? number : 0]);
+}
+
+static void putReference(PageCopy *copy, CGPDFStreamRef stream) {
+    NSValue *key = [NSValue valueWithPointer:stream];
+    NSNumber *number = copy->numbers[key];
+    if (!number) {
+        if (copy->streams.count >= copiedStreamLimit) {
+            copy->failed = YES;
+            return;
+        }
+        number = @(firstCopiedStream + copy->streams.count);
+        copy->numbers[key] = number;
+        [copy->streams addObject:key];
+    }
+    put(copy, [NSString stringWithFormat:@"%@ 0 R", number]);
+}
+
+static BOOL isCopiedKey(const char *key, BOOL ofStream) {
+    static const char *const dropped[] = {"Parent", "Metadata", "PieceInfo", "Thumb", "StructParent", "StructParents"};
+    static const char *const encoded[] = {"Length", "Filter", "DecodeParms", "F", "FFilter", "FDecodeParms", "DL"};
+    for (size_t i = 0; i < sizeof(dropped) / sizeof(*dropped); i++)
+        if (!strcmp(key, dropped[i])) return NO;
+    for (size_t i = 0; ofStream && i < sizeof(encoded) / sizeof(*encoded); i++)
+        if (!strcmp(key, encoded[i])) return NO;
+    return YES;
+}
+
+static void putObject(PageCopy *copy, CGPDFObjectRef object, int depth);
+
+static void putEntries(PageCopy *copy, CGPDFDictionaryRef dictionary, BOOL ofStream, int depth) {
+    CGPDFDictionaryApplyBlock(dictionary, ^bool(const char *key, CGPDFObjectRef value, __unused void *info) {
+        if (!isCopiedKey(key, ofStream)) return true;
+        putName(copy, key);
+        put(copy, @" ");
+        putObject(copy, value, depth + 1);
+        put(copy, @" ");
+        return !copy->failed;
+    }, NULL);
+}
+
+static void putArray(PageCopy *copy, CGPDFArrayRef array, int depth) {
+    put(copy, @"[");
+    for (size_t i = 0; i < CGPDFArrayGetCount(array) && !copy->failed; i++) {
+        CGPDFObjectRef item = NULL;
+        if (CGPDFArrayGetObject(array, i, &item)) putObject(copy, item, depth + 1);
+        else put(copy, @"null");
+        put(copy, @" ");
+    }
+    put(copy, @"]");
+}
+
+static void putScalar(PageCopy *copy, CGPDFObjectRef object) {
+    CGPDFBoolean truth = 0;
+    CGPDFInteger integer = 0;
+    CGPDFReal real = 0;
+    const char *name = NULL;
+    CGPDFStringRef string = NULL;
+    CGPDFObjectType type = CGPDFObjectGetType(object);
+    if (type == kCGPDFObjectTypeString && CGPDFObjectGetValue(object, type, &string)) putString(copy, string);
+    else if (type == kCGPDFObjectTypeName && CGPDFObjectGetValue(object, type, &name)) putName(copy, name);
+    else if (type == kCGPDFObjectTypeInteger && CGPDFObjectGetValue(object, type, &integer))
+        put(copy, [NSString stringWithFormat:@"%ld", (long)integer]);
+    else if (type == kCGPDFObjectTypeReal && CGPDFObjectGetValue(object, type, &real)) putNumber(copy, real);
+    else if (type == kCGPDFObjectTypeBoolean && CGPDFObjectGetValue(object, type, &truth))
+        put(copy, truth ? @"true" : @"false");
+    else put(copy, @"null");
+}
+
+static void putObject(PageCopy *copy, CGPDFObjectRef object, int depth) {
+    CGPDFArrayRef array = NULL;
+    CGPDFDictionaryRef dictionary = NULL;
+    CGPDFStreamRef stream = NULL;
+    if (depth > copiedDepthLimit) {
+        put(copy, @"null");
+    } else if (CGPDFObjectGetValue(object, kCGPDFObjectTypeStream, &stream)) {
+        putReference(copy, stream);
+    } else if (CGPDFObjectGetValue(object, kCGPDFObjectTypeDictionary, &dictionary)) {
+        put(copy, @"<<");
+        putEntries(copy, dictionary, NO, depth);
+        put(copy, @">>");
+    } else if (CGPDFObjectGetValue(object, kCGPDFObjectTypeArray, &array)) {
+        putArray(copy, array, depth);
+    } else {
+        putScalar(copy, object);
+    }
+}
+
+static BOOL isImage(CGPDFDictionaryRef dictionary) {
+    const char *subtype = NULL;
+    return dictionary && CGPDFDictionaryGetName(dictionary, "Subtype", &subtype) && strcmp(subtype, "Image") == 0;
+}
+
+static NSData *copiedContent(CGPDFStreamRef stream) {
+    CGPDFDataFormat format = CGPDFDataFormatRaw;
+    if (isImage(CGPDFStreamGetDictionary(stream))) return nil;
+    NSData *content = CFBridgingRelease(CGPDFStreamCopyData(stream, &format));
+    return format == CGPDFDataFormatRaw ? content : nil;
+}
+
+static void putStream(PageCopy *copy, CGPDFStreamRef stream, size_t number) {
+    NSData *content = copiedContent(stream);
+    CGPDFDictionaryRef dictionary = CGPDFStreamGetDictionary(stream);
+    put(copy, [NSString stringWithFormat:@"%zu 0 obj\n<<", number]);
+    if (content && dictionary) putEntries(copy, dictionary, YES, 0);
+    else put(copy, @"/Type /XObject /Subtype /Form /BBox [0 0 0 0] ");
+    put(copy, [NSString stringWithFormat:@"/Length %lu>>\nstream\n", (unsigned long)content.length]);
+    putBytes(copy, content.bytes, content.length);
+    put(copy, @"\nendstream\nendobj\n");
+}
+
+static void putBox(PageCopy *copy, NSString *name, CGRect box) {
+    put(copy, [NSString stringWithFormat:@"/%@ [%.6f %.6f %.6f %.6f] ", name, CGRectGetMinX(box), CGRectGetMinY(box),
+                                         CGRectGetMaxX(box), CGRectGetMaxY(box)]);
+}
+
+static void putPage(PageCopy *copy, CGPDFPageRef page) {
+    CGPDFDictionaryRef dictionary = CGPDFPageGetDictionary(page);
+    CGPDFDictionaryRef resources = pageResources(page);
+    CGPDFObjectRef contents = NULL;
+    CGPDFReal unit = 0;
+    put(copy, @"3 0 obj\n<</Type /Page /Parent 2 0 R ");
+    putBox(copy, @"MediaBox", CGPDFPageGetBoxRect(page, kCGPDFMediaBox));
+    putBox(copy, @"CropBox", CGPDFPageGetBoxRect(page, kCGPDFCropBox));
+    put(copy, [NSString stringWithFormat:@"/Rotate %d ", quarterTurns(page)]);
+    if (CGPDFDictionaryGetNumber(dictionary, "UserUnit", &unit) && isfinite(unit) && unit > 0) {
+        put(copy, @"/UserUnit ");
+        putNumber(copy, unit);
+        put(copy, @" ");
+    }
+    put(copy, @"/Resources <<");
+    if (resources) putEntries(copy, resources, NO, 0);
+    put(copy, @">> ");
+    if (CGPDFDictionaryGetObject(dictionary, "Contents", &contents)) {
+        put(copy, @"/Contents ");
+        putObject(copy, contents, 0);
+    }
+    put(copy, @">>\nendobj\n");
+}
+
+static void putTable(PageCopy *copy, NSArray<NSNumber *> *offsets) {
+    NSUInteger table = copy->out.length;
+    put(copy, [NSString stringWithFormat:@"xref\n0 %lu\n0000000000 65535 f \n", (unsigned long)offsets.count + 1]);
+    for (NSNumber *offset in offsets) put(copy, [NSString stringWithFormat:@"%010lu 00000 n \n", offset.unsignedLongValue]);
+    put(copy, [NSString stringWithFormat:@"trailer\n<</Size %lu /Root 1 0 R>>\nstartxref\n%lu\n%%%%EOF\n",
+                                         (unsigned long)offsets.count + 1, (unsigned long)table]);
+}
+
 static NSData *pageCopy(CGPDFPageRef source) {
-    CGRect crop = CGPDFPageGetBoxRect(source, kCGPDFCropBox);
-    if (!drawable(crop.size)) return nil;
-    CGRect box = CGRectMake(0, 0, crop.size.width, crop.size.height);
-    NSMutableData *copy = [NSMutableData data];
-    CGDataConsumerRef consumer = CGDataConsumerCreateWithCFData((__bridge CFMutableDataRef)copy);
-    CGContextRef context = consumer ? CGPDFContextCreate(consumer, &box, NULL) : NULL;
-    CGDataConsumerRelease(consumer);
-    if (!context) return nil;
-    CGPDFContextBeginPage(context, NULL);
-    CGContextTranslateCTM(context, -crop.origin.x, -crop.origin.y);
-    CGContextDrawPDFPage(context, source);
-    CGPDFContextEndPage(context);
-    CGPDFContextClose(context);
-    CGContextRelease(context);
-    return copy;
+    if (!CGPDFPageGetDictionary(source) || !drawable(CGPDFPageGetBoxRect(source, kCGPDFCropBox).size)) return nil;
+    NSMutableData *out = [NSMutableData data];
+    NSMutableArray<NSValue *> *streams = [NSMutableArray array];
+    NSMutableDictionary<NSValue *, NSNumber *> *numbers = [NSMutableDictionary dictionary];
+    NSMutableArray<NSNumber *> *offsets = [NSMutableArray array];
+    PageCopy copy = {out, streams, numbers, NO};
+    put(&copy, @"%PDF-1.7\n");
+    [offsets addObject:@(out.length)];
+    put(&copy, @"1 0 obj\n<</Type /Catalog /Pages 2 0 R>>\nendobj\n");
+    [offsets addObject:@(out.length)];
+    put(&copy, @"2 0 obj\n<</Type /Pages /Kids [3 0 R] /Count 1>>\nendobj\n");
+    [offsets addObject:@(out.length)];
+    putPage(&copy, source);
+    for (NSUInteger next = 0; next < streams.count && !copy.failed; next++) {
+        @autoreleasepool {
+            [offsets addObject:@(out.length)];
+            putStream(&copy, streams[next].pointerValue, firstCopiedStream + next);
+        }
+    }
+    putTable(&copy, offsets);
+    return copy.failed ? nil : out;
 }
 
 static PDFDocument *textCopy(CGPDFPageRef source) {
     if (!source || !pageMayHaveText(source)) return nil;
     NSData *copy = pageCopy(source);
     PDFDocument *document = copy ? [[PDFDocument alloc] initWithData:copy] : nil;
-    if (!document.pageCount) return nil;
-    [document pageAtIndex:0].rotation = quarterTurns(source);
-    return document;
+    return document.pageCount ? document : nil;
 }
 
 static CGPDFPageRef streamedPage(void *opened, size_t index) {
@@ -651,9 +871,7 @@ static NSArray<NSDictionary *> *embeddedLines(PDFPage *page) {
     return lines;
 }
 
-static NSArray<NSDictionary *> *recognizedTextLines(CGImageRef image) {
-    NSArray<VNRecognizedTextObservation *> *found = recognizedLines(image);
-    if (!found) return nil;
+static NSArray<NSDictionary *> *recognizedTextLines(NSArray<VNRecognizedTextObservation *> *found) {
     NSMutableArray<NSDictionary *> *lines = [NSMutableArray array];
     for (VNRecognizedTextObservation *line in found) {
         NSString *text = [line topCandidates:1].firstObject.string;
@@ -676,21 +894,21 @@ static BOOL sendLines(NSArray *lines, NSInteger rotation, void *result, void (*c
     return YES;
 }
 
-static int pageTextLines(PDFPage *page, void *result, void (*copy)(void *, const uint8_t *, size_t), void **image) {
-    NSArray *lines = embeddedLines(page);
-    if (lines.count) return sendLines(lines, page.rotation, result, copy) ? 1 : 0;
-    if (!page.pageRef) return 0;
-    *image = (void *)renderPage(page, NO, imageEdge);
-    return *image ? 2 : 0;
+static PDFDocument *textDocument(void *opened, size_t index, size_t *at) {
+    CGPDFPageRef streamed = streamedPage(opened, index);
+    *at = streamed ? 0 : index;
+    if (streamed) return textCopy(streamed);
+    PDFDocument *document = kladde_opened_document(opened);
+    return document && !document.isLocked && index < document.pageCount ? document : nil;
 }
 
-static int streamedTextLines(CGPDFPageRef page, void *result, void (*copy)(void *, const uint8_t *, size_t),
-                             void **image) {
-    PDFDocument *copied = textCopy(page);
-    NSArray *lines = copied ? embeddedLines([copied pageAtIndex:0]) : nil;
-    if (lines.count) return sendLines(lines, quarterTurns(page), result, copy) ? 1 : 0;
-    *image = (void *)renderStreamed(page, NO, imageEdge);
-    return *image ? 2 : 0;
+static CGImageRef grayPage(void *opened, size_t index) {
+    CGPDFPageRef streamed = streamedPage(opened, index);
+    if (streamed) return renderStreamed(streamed, NO, imageEdge);
+    PDFDocument *document = kladde_opened_document(opened);
+    if (!document || document.isLocked || index >= document.pageCount) return NULL;
+    PDFPage *page = [document pageAtIndex:index];
+    return page.pageRef ? renderPage(page, NO, imageEdge) : NULL;
 }
 
 int kladde_pdf_text_lines(void *opened, size_t index, void *result, void (*copy)(void *, const uint8_t *, size_t),
@@ -698,23 +916,28 @@ int kladde_pdf_text_lines(void *opened, size_t index, void *result, void (*copy)
     @autoreleasepool {
         @try {
             if (!image) return 0;
-            CGPDFPageRef streamed = streamedPage(opened, index);
-            if (streamed) return streamedTextLines(streamed, result, copy, image);
-            PDFDocument *document = kladde_opened_document(opened);
-            if (!document || document.isLocked || index >= document.pageCount) return 0;
-            return pageTextLines([document pageAtIndex:index], result, copy, image);
+            size_t at = 0;
+            PDFDocument *document = textDocument(opened, index, &at);
+            PDFPage *page = document ? [document pageAtIndex:at] : nil;
+            NSArray *lines = page ? embeddedLines(page) : nil;
+            if (lines.count) return sendLines(lines, page.rotation, result, copy) ? 1 : 0;
+            NSArray<VNRecognizedTextObservation *> *known = knownLines(opened, index);
+            if (known) return sendLines(recognizedTextLines(known), 0, result, copy) ? 1 : 0;
+            *image = (void *)grayPage(opened, index);
+            return *image ? 2 : 0;
         } @catch (NSException *exception) {
             return 0;
         }
     }
 }
 
-int kladde_recognized_text_lines(void *image, void *result, void (*copy)(void *, const uint8_t *, size_t)) {
+int kladde_recognized_text_lines(void *opened, size_t index, void *image, void *result,
+                                 void (*copy)(void *, const uint8_t *, size_t)) {
     if (!image) return 0;
     @autoreleasepool {
         @try {
-            NSArray *lines = recognizedTextLines((CGImageRef)image);
-            return lines && sendLines(lines, 0, result, copy) ? 1 : 0;
+            NSArray<VNRecognizedTextObservation *> *lines = pageLines(opened, index, (CGImageRef)image);
+            return lines && sendLines(recognizedTextLines(lines), 0, result, copy) ? 1 : 0;
         } @catch (NSException *exception) {
             return 0;
         } @finally {
@@ -759,30 +982,40 @@ size_t kladde_find_boxes(const uint8_t *bytes, size_t length, size_t index, bool
     }
 }
 
-static void recognizedStreamed(CGPDFPageRef page, NSString *term, Found *into) {
-    CGImageRef image = renderStreamed(page, NO, imageEdge);
-    recognizedBoxes(image, term, into);
-    if (image) CGImageRelease(image);
-}
-
-static void streamedBoxes(CGPDFPageRef page, NSString *wanted, Found *into) {
-    PDFDocument *copied = textCopy(page);
-    if (copied) textBoxes([copied pageAtIndex:0], wanted, into);
-    if (!into->count) recognizedStreamed(page, wanted, into);
-}
-
-size_t kladde_pdf_find_boxes(void *opened, size_t index, const char *term, float *boxes, size_t capacity) {
+size_t kladde_pdf_find_boxes(void *opened, size_t index, const char *term, float *boxes, size_t capacity,
+                             void **image) {
     @autoreleasepool {
         @try {
             NSString *wanted = [NSString stringWithUTF8String:term];
-            if (!wanted.length || !capacity) return 0;
+            if (!wanted.length || !capacity || !image) return 0;
             Found into = {boxes, NULL, capacity, 0, 0, 0};
-            CGPDFPageRef streamed = streamedPage(opened, index);
-            if (streamed) streamedBoxes(streamed, wanted, &into);
-            else pdfBoxes(kladde_opened_document(opened), index, wanted, &into);
+            size_t at = 0;
+            PDFDocument *document = textDocument(opened, index, &at);
+            if (document) textBoxes([document pageAtIndex:at], wanted, &into);
+            if (into.count) return into.count;
+            NSArray<VNRecognizedTextObservation *> *known = knownLines(opened, index);
+            if (known) boxesInLines(known, wanted, &into);
+            else *image = (void *)grayPage(opened, index);
             return into.count;
         } @catch (NSException *exception) {
             return 0;
+        }
+    }
+}
+
+size_t kladde_recognized_find_boxes(void *opened, size_t index, void *image, const char *term, float *boxes,
+                                    size_t capacity) {
+    if (!image) return 0;
+    @autoreleasepool {
+        @try {
+            NSString *wanted = [NSString stringWithUTF8String:term];
+            Found into = {boxes, NULL, capacity, 0, 0, 0};
+            if (wanted.length && capacity) boxesInLines(pageLines(opened, index, (CGImageRef)image), wanted, &into);
+            return into.count;
+        } @catch (NSException *exception) {
+            return 0;
+        } @finally {
+            CGImageRelease((CGImageRef)image);
         }
     }
 }
@@ -821,8 +1054,9 @@ static void searchPage(Found *into, BOOL known, void (^byText)(void), void (^byI
     if (into->matches == before) markPage(into);
 }
 
-static void findInPages(NSRange pages, NSString *term, NSArray<NSString *> *indexed, Found *into, PageFind find) {
-    for (size_t index = pages.location; index < NSMaxRange(pages) && !isFull(into); index++) {
+static size_t findInPages(NSRange pages, NSString *term, NSArray<NSString *> *indexed, Found *into, PageFind find) {
+    size_t index = pages.location;
+    for (; index < NSMaxRange(pages) && !isFull(into); index++) {
         @autoreleasepool {
             size_t place = index - pages.location;
             BOOL known = place < indexed.count;
@@ -831,11 +1065,12 @@ static void findInPages(NSRange pages, NSString *term, NSArray<NSString *> *inde
             find(index, known);
         }
     }
+    return index;
 }
 
 static NSRange searchedPages(size_t first, size_t end, size_t count) {
     size_t last = MIN(end, MIN(count, searchPageLimit));
-    return first < last ? NSMakeRange(first, last - first) : NSMakeRange(0, 0);
+    return first < last ? NSMakeRange(first, last - first) : NSMakeRange(first, 0);
 }
 
 static void findInDocument(PDFDocument *document, NSString *term, NSArray<NSString *> *indexed, size_t first,
@@ -847,16 +1082,16 @@ static void findInDocument(PDFDocument *document, NSString *term, NSArray<NSStri
     });
 }
 
-static void findInStreamed(CGPDFDocumentRef document, NSString *term, NSArray<NSString *> *indexed, size_t first,
-                           size_t end, Found *into) {
-    size_t count = CGPDFDocumentGetNumberOfPages(document);
-    findInPages(searchedPages(first, end, count), term, indexed, into, ^(size_t index, BOOL known) {
-        CGPDFPageRef page = CGPDFDocumentGetPage(document, index + 1);
-        if (!page) return;
-        PDFDocument *copied = textCopy(page);
-        searchPage(into, known, ^{
-            if (copied) textBoxes([copied pageAtIndex:0], term, into);
-        }, ^{ recognizedStreamed(page, term, into); });
+static size_t findInOpened(void *opened, NSString *term, NSArray<NSString *> *indexed, size_t first, size_t end,
+                           Found *into) {
+    NSRange pages = searchedPages(first, end, openedPageCount(opened));
+    return findInPages(pages, term, indexed, into, ^(size_t index, BOOL known) {
+        size_t at = 0;
+        uint32_t before = into->matches;
+        PDFDocument *document = textDocument(opened, index, &at);
+        if (document) textBoxes([document pageAtIndex:at], term, into);
+        if (into->matches == before) boxesInLines(knownLines(opened, index), term, into);
+        if (into->matches == before && known) markPage(into);
     });
 }
 
@@ -892,16 +1127,14 @@ size_t kladde_find_all(const uint8_t *bytes, size_t length, bool pdf, const char
 }
 
 size_t kladde_pdf_find_all(void *opened, const char *term, const uint8_t *known, size_t knownLength, size_t knownPages,
-                           const size_t *pages, uint32_t *matches, uint32_t *places, float *boxes, size_t capacity) {
+                           size_t *pages, uint32_t *matches, uint32_t *places, float *boxes, size_t capacity) {
     @autoreleasepool {
         @try {
             NSString *wanted = [NSString stringWithUTF8String:term];
             if (!wanted.length || !capacity || !pages || !matches) return 0;
             NSArray<NSString *> *indexed = indexedPages(known, knownLength, knownPages);
             Found into = {boxes, places, capacity, 0, *matches, 0};
-            CGPDFDocumentRef streamed = kladde_opened_streamed(opened);
-            if (streamed) findInStreamed(streamed, wanted, indexed, pages[0], pages[1], &into);
-            else findInDocument(kladde_opened_document(opened), wanted, indexed, pages[0], pages[1], &into);
+            pages[0] = findInOpened(opened, wanted, indexed, pages[0], pages[1], &into);
             *matches = into.matches;
             return into.count;
         } @catch (NSException *exception) {

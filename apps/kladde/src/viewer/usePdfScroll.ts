@@ -6,10 +6,15 @@ import {
   useState,
   type RefObject,
 } from "react";
+import type { FoundBox } from "./foundMarks";
 import type { PdfInfo } from "./pdfPages";
 import type { Stage } from "./useStage";
 
 const FOCUS_LINE = 0.35;
+
+function boxMiddle([, top, , height]: FoundBox) {
+  return top + height / 2;
+}
 
 function pageAtLine(list: HTMLElement, line: number) {
   let low = 0,
@@ -25,12 +30,38 @@ function pageAtLine(list: HTMLElement, line: number) {
   return low;
 }
 
-export function useCurrentPage(
+export interface PagesInView {
+  current: number;
+  first: number;
+  last: number;
+}
+
+const FIRST_PAGE: PagesInView = { current: 0, first: 0, last: 0 };
+
+function pagesInView(element: HTMLElement, list: HTMLElement): PagesInView {
+  const top = element.scrollTop - list.offsetTop;
+
+  return {
+    current: pageAtLine(list, top + element.clientHeight * FOCUS_LINE),
+    first: pageAtLine(list, top),
+    last: pageAtLine(list, top + element.clientHeight),
+  };
+}
+
+function sameView(one: PagesInView, other: PagesInView) {
+  return (
+    one.current === other.current &&
+    one.first === other.first &&
+    one.last === other.last
+  );
+}
+
+export function usePagesInView(
   element: HTMLElement | null,
   column: RefObject<HTMLElement | null>,
   count: number,
 ) {
-  const [current, setCurrent] = useState(0);
+  const [view, setView] = useState(FIRST_PAGE);
 
   useEffect(() => {
     if (!element) return;
@@ -40,10 +71,9 @@ export function useCurrentPage(
       const list = column.current;
 
       if (!list?.children.length) return;
-      const line =
-        element.scrollTop + element.clientHeight * FOCUS_LINE - list.offsetTop;
+      const seen = pagesInView(element, list);
 
-      setCurrent(pageAtLine(list, line));
+      setView((known) => (sameView(known, seen) ? known : seen));
     };
     const scrolled = () => {
       frame ||= requestAnimationFrame(measure);
@@ -58,7 +88,7 @@ export function useCurrentPage(
     };
   }, [element, column, count]);
 
-  return current;
+  return view;
 }
 
 interface ScrollOptions {
@@ -74,13 +104,17 @@ export function usePageJump(options: ScrollOptions) {
   const { stage, column, padding, info, stageWidth, startPage } = options;
   const opened = useRef(false);
   const go = useCallback(
-    (index: number) => {
+    (index: number, box?: FoundBox) => {
       const element = stage.ref.current,
         list = column.current;
       const page = list?.children[index] as HTMLElement | undefined;
 
-      if (element && list && page)
-        element.scrollTop = list.offsetTop + page.offsetTop - padding / 2;
+      if (!element || !list || !page) return;
+      const top = list.offsetTop + page.offsetTop;
+
+      element.scrollTop = box
+        ? top + boxMiddle(box) * page.offsetHeight - element.clientHeight / 2
+        : top - padding / 2;
     },
     [padding],
   );
