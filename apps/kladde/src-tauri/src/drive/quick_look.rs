@@ -33,12 +33,20 @@ const QUICK_LOOK: &[&str] = &[
     "pptx", "psd", "rtf", "tif", "tiff", "xls", "xlsx", "zip",
 ];
 
+fn copy_name(name: &str) -> Option<String> {
+    let (stem, extension) = name.rsplit_once('.')?;
+    let extension = extension.to_ascii_lowercase();
+    let shown = QUICK_LOOK.contains(&extension.as_str());
+
+    if name.len() > MAX_NAME_BYTES || stem.is_empty() || !shown {
+        return None;
+    }
+
+    Some(format!("{}.{extension}", clean_name(stem)))
+}
+
 pub(super) fn quick_lookable(name: &str) -> bool {
-    name.len() <= MAX_NAME_BYTES
-        && Path::new(name)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| QUICK_LOOK.contains(&extension.to_ascii_lowercase().as_str()))
+    copy_name(name).is_some()
 }
 
 fn previews_folder(app: &AppHandle) -> Result<PathBuf, String> {
@@ -102,7 +110,7 @@ async fn plain_copy(
     space: Uuid,
     doc: Uuid,
     file: Uuid,
-    name: &str,
+    copy_name: &str,
 ) -> Result<PlainCopy, String> {
     let root = previews_folder(app)?;
 
@@ -111,7 +119,7 @@ async fn plain_copy(
     let folder = root.join(Uuid::new_v4().to_string());
 
     private_folder(&folder)?;
-    let path = folder.join(clean_name(name));
+    let path = folder.join(copy_name);
     let written = match private_file(&path) {
         Ok(out) => file_reading::write_file(app, vault, space, doc, file, out).await,
         Err(problem) => Err(problem),
@@ -132,14 +140,10 @@ fn allowed(
     space: Uuid,
     doc: Uuid,
     name: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
     checked_file(app, vault, space, doc)?;
 
-    if quick_lookable(name) {
-        Ok(())
-    } else {
-        Err(UNAVAILABLE.into())
-    }
+    copy_name(name).ok_or_else(|| UNAVAILABLE.into())
 }
 
 #[tauri::command]
@@ -151,13 +155,13 @@ pub async fn drive_quick_look(
     file: Uuid,
     name: String,
 ) -> Result<(), String> {
-    allowed(&app, &vault, space, doc, &name)?;
+    let copy_name = allowed(&app, &vault, space, doc, &name)?;
 
     if !fits(&app, &vault, space, doc, file, MAX_PREVIEW_PARTS)? {
         return Err(TOO_LARGE.into());
     }
 
-    let copy = plain_copy(&app, &vault, space, doc, file, &name).await?;
+    let copy = plain_copy(&app, &vault, space, doc, file, &copy_name).await?;
 
     if native::show(&copy.path, &copy.folder, &clean_name(&name)) {
         return Ok(());
@@ -177,7 +181,7 @@ pub async fn drive_quick_look_thumbnail(
     file: Uuid,
     name: String,
 ) -> Result<Option<(usize, String)>, String> {
-    allowed(&app, &vault, space, doc, &name)?;
+    let copy_name = allowed(&app, &vault, space, doc, &name)?;
 
     if !native::AVAILABLE || !fits(&app, &vault, space, doc, file, MAX_THUMBNAIL_PARTS)? {
         return Ok(None);
@@ -187,7 +191,7 @@ pub async fn drive_quick_look_thumbnail(
         return Ok(None);
     }
 
-    let copy = plain_copy(&app, &vault, space, doc, file, &name).await?;
+    let copy = plain_copy(&app, &vault, space, doc, file, &copy_name).await?;
     let thumbnail = tauri::async_runtime::spawn_blocking(move || {
         let made = native::thumbnail(&copy.path, THUMBNAIL_EDGE);
         let _ = std::fs::remove_dir_all(&copy.folder);
@@ -200,7 +204,7 @@ pub async fn drive_quick_look_thumbnail(
     Ok(thumbnail.map(|jpeg| (1, jpeg)))
 }
 
-fn written_copy(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PlainCopy, String> {
+fn written_copy(app: &AppHandle, copy_name: &str, bytes: &[u8]) -> Result<PlainCopy, String> {
     use std::io::Write;
 
     let root = previews_folder(app)?;
@@ -210,7 +214,7 @@ fn written_copy(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PlainCopy, 
     let folder = root.join(Uuid::new_v4().to_string());
 
     private_folder(&folder)?;
-    let path = folder.join(clean_name(name));
+    let path = folder.join(copy_name);
     let written = private_file(&path).and_then(|mut out| {
         out.write_all(bytes)
             .and_then(|()| out.flush())
@@ -238,7 +242,7 @@ pub(super) fn thumbnail_of_bytes(
         return None;
     }
 
-    let copy = written_copy(app, name, bytes).ok()?;
+    let copy = written_copy(app, &copy_name(name)?, bytes).ok()?;
     let made = native::thumbnail(&copy.path, edge);
     let _ = std::fs::remove_dir_all(&copy.folder);
 

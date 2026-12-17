@@ -23,6 +23,7 @@ const DUE: &str = "SELECT id,doc FROM pruned_blobs WHERE space=?1 AND due<=?2";
 const STALE_PARTS: &str = "SELECT id FROM local_parts WHERE space=?1 AND doc=?2 AND used_at<?3";
 const DRIVE_FILES: &str = "SELECT id FROM notes WHERE space=?1 AND kind='file'";
 const SAVED_SINCE: &str = "SELECT n.id FROM notes n JOIN save_times s ON s.id=n.id WHERE n.space=?1 AND n.kind='file' AND s.time>=?2";
+const OWNED_ELSEWHERE: &str = "SELECT exists(SELECT 1 FROM file_owners WHERE id=?1 AND doc!=?2) OR exists(SELECT 1 FROM local_parts WHERE id=?1 AND doc!=?2)";
 const ERASE: [&str; 4] = [
     "INSERT OR IGNORE INTO erased_files VALUES(?1,?2)",
     "DELETE FROM local_parts WHERE id=?1 AND space=?2",
@@ -56,8 +57,18 @@ fn retention_in(db: &Connection, space: Uuid) -> Result<Option<Retention>, Error
     Ok(retention_of(&root.data))
 }
 
+fn owned_elsewhere(db: &Connection, blob: Uuid, doc: Uuid) -> Result<bool, Error> {
+    let ids = params![blob.to_string(), doc.to_string()];
+
+    Ok(db.query_row(OWNED_ELSEWHERE, ids, |r| r.get(0))?)
+}
+
 fn remember(db: &Connection, note: &Note, blobs: &BTreeSet<Uuid>, due: i64) -> Result<(), Error> {
     for blob in blobs {
+        if owned_elsewhere(db, *blob, note.id)? {
+            continue;
+        }
+
         db.execute(
             REMEMBER,
             params![
@@ -110,10 +121,10 @@ fn named_by(db: &Connection, space: Uuid, doc: Uuid) -> Result<BTreeSet<Uuid>, E
 fn settle_pruned(
     db: &Connection,
     space: Uuid,
-    blob: Uuid,
+    (blob, doc): (Uuid, Uuid),
     named: &BTreeSet<Uuid>,
 ) -> Result<bool, Error> {
-    if named.contains(&blob) {
+    if named.contains(&blob) || owned_elsewhere(db, blob, doc)? {
         db.execute("DELETE FROM pruned_blobs WHERE id=?1", [blob.to_string()])?;
 
         return Ok(false);
@@ -282,7 +293,7 @@ impl Store {
                 Entry::Vacant(slot) => slot.insert(named_by(&tx, space, doc)?),
             };
 
-            if settle_pruned(&tx, space, blob, still_named)? {
+            if settle_pruned(&tx, space, (blob, doc), still_named)? {
                 erased.push(blob);
             }
         }
