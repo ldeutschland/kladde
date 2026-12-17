@@ -24,7 +24,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     }
 
     private func changed(_ body: [String: Any]) throws -> DriveItem {
-        let reply = try AppLink.request(body, launching: true)
+        let reply = try AppLink.request(body)
         guard let item = DriveItem(reply["item"]) else { throw LinkError(code: "failed") }
         return item
     }
@@ -64,7 +64,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             return Progress()
         }
         return run({
-            let reply = try AppLink.request(["op": "item", "id": try place(identifier)], launching: false)
+            let reply = try AppLink.request(["op": "item", "id": try place(identifier)])
             guard let item = DriveItem(reply["item"]) else { throw LinkError(code: "notFound") }
             completionHandler(item, nil)
         }, failed: { completionHandler(nil, $0) })
@@ -74,7 +74,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                        request: NSFileProviderRequest,
                        completionHandler: @escaping (URL?, NSFileProviderItem?, Error?) -> Void) -> Progress {
         run({
-            let reply = try AppLink.request(["op": "fetch", "id": try place(itemIdentifier)], launching: true)
+            let reply = try AppLink.request(["op": "fetch", "id": try place(itemIdentifier)])
             guard let item = DriveItem(reply["item"]), let token = DriveItem.identifier(reply["file"]) else {
                 throw LinkError(code: "failed")
             }
@@ -129,7 +129,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                     options: NSFileProviderDeleteItemOptions, request: NSFileProviderRequest,
                     completionHandler: @escaping (Error?) -> Void) -> Progress {
         run({
-            _ = try AppLink.request(["op": "delete", "id": try place(identifier)], launching: true)
+            _ = try AppLink.request(["op": "delete", "id": try place(identifier)])
             completionHandler(nil)
         }, failed: { completionHandler($0) })
     }

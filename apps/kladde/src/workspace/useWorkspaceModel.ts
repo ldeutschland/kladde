@@ -19,6 +19,7 @@ import { useQuickCapture, useSharedItems } from "./useCaptureSources";
 import { useClipInbox } from "./useClipInbox";
 import { useSharedDriveItems } from "../drive/useSharedDriveItems";
 import { useFinderRequests } from "../drive/useFinderRequests";
+import { useMenuBar } from "../platform/useMenuBar";
 import { useOverlays } from "./useOverlays";
 import { usePageLinks } from "./usePageLinks";
 import { usePageNavigation } from "./usePageNavigation";
@@ -97,6 +98,7 @@ export function useWorkspaceModel(props: WorkspaceProps) {
   );
   useSharedDriveItems(mobile, t, toasts.notify);
   useFinderRequests();
+  useMenuBar(t);
 
   return {
     ...props,

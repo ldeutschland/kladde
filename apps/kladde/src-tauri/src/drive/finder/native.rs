@@ -31,6 +31,10 @@ mod mac {
 
         fn kladde_finder_signal();
 
+        fn kladde_finder_reconnect();
+
+        fn kladde_finder_disconnect(reason: *const c_char);
+
         fn kladde_finder_reveal();
     }
 
@@ -87,13 +91,27 @@ mod mac {
         unsafe { kladde_finder_signal() };
     }
 
+    pub fn reconnect() {
+        unsafe { kladde_finder_reconnect() };
+    }
+
+    pub fn disconnect(reason: &str) {
+        let Ok(reason) = CString::new(reason) else {
+            return;
+        };
+
+        unsafe { kladde_finder_disconnect(reason.as_ptr()) };
+    }
+
     pub fn reveal() {
         unsafe { kladde_finder_reveal() };
     }
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{allowed, evict, open_settings, peer_trusted, reveal, set_domain, signal};
+pub use mac::{
+    allowed, disconnect, evict, open_settings, peer_trusted, reconnect, reveal, set_domain, signal,
+};
 
 #[cfg(target_os = "macos")]
 pub fn group_folder() -> Option<PathBuf> {
@@ -130,6 +148,12 @@ pub fn open_settings() {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn signal() {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn reconnect() {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn disconnect(_: &str) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn reveal() {}

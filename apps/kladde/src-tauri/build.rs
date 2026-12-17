@@ -9,6 +9,7 @@ const MAC_FINDER_SWIFT: [&str; 2] = [
     "src/native/finder_trust.swift",
     "src/native/finder_domain.swift",
 ];
+const MAC_MENU_BAR_SWIFT: &str = "src/native/menu_bar.swift";
 const SWIFT_MODULE: &str = "KladdeNative";
 const MAC_SDK: &str = "macosx";
 const INTENT_PROTOCOLS: &str = r#"["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicMigration_v1","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","StaticMigration_v1","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]"#;
@@ -130,6 +131,7 @@ fn swift_build(target: &str) -> SwiftBuild {
         MAC_SDK => {
             sources.push(MAC_SWIFT);
             sources.extend(MAC_FINDER_SWIFT);
+            sources.push(MAC_MENU_BAR_SWIFT);
         }
         _ => sources.extend(PHONE_SWIFT),
     }
@@ -371,6 +373,7 @@ fn build_tauri() {
         "remember_screen",
         "app_shortcut_requests",
         "app_shortcut_reply",
+        "menu_bar_labels",
         "spaces",
         "opened_space",
         "remember_space",

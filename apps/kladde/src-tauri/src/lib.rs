@@ -98,6 +98,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     attachments::downloads_folder::discard_shared(app.handle());
     sync::live_watch::start(app.handle().clone());
     sync::drive_sync::start(app.handle().clone());
+    platform::menu_bar::start(app.handle().clone());
     drive::finder::start(app.handle().clone());
     notebook::snapshots::start(app.handle().clone());
 
@@ -119,6 +120,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         platform::ios_navigation_bars::remember_screen,
         platform::app_shortcuts::app_shortcut_requests,
         platform::app_shortcuts::app_shortcut_reply,
+        platform::menu_bar::menu_bar_labels,
         notebook::pages::spaces,
         notebook::pages::opened_space,
         notebook::pages::remember_space,
@@ -302,11 +304,14 @@ fn stay_for_finder(window: &tauri::Window, event: &tauri::WindowEvent) {
 
     api.prevent_close();
     let _ = window.hide();
+
+    platform::menu_bar::window_hidden(window.app_handle());
 }
 
 fn follow_app_events(app: &AppHandle, event: RunEvent) {
     match event {
         RunEvent::Exit => {
+            drive::finder::closing();
             let _ = app.state::<Vault>().closed();
         }
         #[cfg(target_os = "macos")]

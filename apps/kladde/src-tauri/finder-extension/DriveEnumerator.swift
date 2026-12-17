@@ -26,7 +26,7 @@ final class DriveEnumerator: NSObject, NSFileProviderEnumerator {
         guard container != .trashContainer else { return observer.finishEnumerating(upTo: nil) }
         work.async {
             do {
-                let reply = try AppLink.request(self.listing(after: page), launching: false)
+                let reply = try AppLink.request(self.listing(after: page))
                 let listed = reply["page"] as? [String: Any] ?? [:]
                 observer.didEnumerate(DriveItem.items(listed["items"]))
                 observer.finishEnumerating(upTo: self.nextPage(listed))
@@ -40,7 +40,7 @@ final class DriveEnumerator: NSObject, NSFileProviderEnumerator {
         work.async {
             do {
                 let known = String(data: anchor.rawValue, encoding: .utf8) ?? ""
-                let reply = try AppLink.request(["op": "changes", "anchor": known], launching: false)
+                let reply = try AppLink.request(["op": "changes", "anchor": known])
                 self.report(reply["changes"] as? [String: Any] ?? [:], to: observer)
             } catch {
                 observer.finishEnumeratingWithError(shownError(error))
@@ -63,7 +63,7 @@ final class DriveEnumerator: NSObject, NSFileProviderEnumerator {
 
     func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
         work.async {
-            let reply = try? AppLink.request(["op": "anchor"], launching: false)
+            let reply = try? AppLink.request(["op": "anchor"])
             let anchor = (reply?["anchor"] as? String).map { NSFileProviderSyncAnchor(Data($0.utf8)) }
             completionHandler(anchor)
         }

@@ -1,4 +1,4 @@
-use crate::{attachments::uploads::upload_marker, notebook::vault::Vault};
+use crate::{attachments::uploads::upload_marker, notebook::vault::Vault, platform::menu_bar};
 use journal::{Journal, Marks};
 use kladde_store::DRIVE;
 use serde::Serialize;
@@ -17,6 +17,11 @@ const ENABLED_MARK: &[u8] = b"1";
 const SOCKET: &str = "finder.sock";
 const SETTLE: Duration = Duration::from_millis(300);
 const TIDY_PAUSE: Duration = Duration::from_secs(15 * 60);
+const RECONNECT_PAUSES: [Duration; 3] = [
+    Duration::ZERO,
+    Duration::from_secs(3),
+    Duration::from_secs(15),
+];
 const NOT_AVAILABLE: &str = "Finder integration unavailable";
 const NO_DRIVE: &str = "No Drive on this device";
 
@@ -117,6 +122,13 @@ async fn tidy(root: PathBuf) {
     }
 }
 
+async fn reconnect() {
+    for pause in RECONNECT_PAUSES {
+        tokio::time::sleep(pause).await;
+        native::reconnect();
+    }
+}
+
 fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
     let root = native::group_folder().ok_or(NOT_AVAILABLE)?;
 
@@ -127,6 +139,7 @@ fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
         tauri::async_runtime::spawn(watch(app.clone())),
         tauri::async_runtime::spawn(tidy(root.clone())),
         tauri::async_runtime::spawn(eviction::run(app.clone())),
+        tauri::async_runtime::spawn(reconnect()),
     ];
 
     let running = Running {
@@ -142,6 +155,7 @@ fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
 
     refresh(app);
     native::signal();
+    menu_bar::refresh();
 
     Ok(())
 }
@@ -184,6 +198,8 @@ pub async fn disable(app: &AppHandle) -> Result<(), String> {
         halt(running);
     }
 
+    menu_bar::refresh();
+
     if !is_enabled(app) {
         return Ok(());
     }
@@ -209,6 +225,16 @@ async fn resume(app: AppHandle) {
 
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(resume(app));
+}
+
+pub fn closing() {
+    if !keeps_running() {
+        return;
+    }
+
+    if let Some(reason) = menu_bar::closed_reason() {
+        native::disconnect(&reason);
+    }
 }
 
 #[tauri::command]

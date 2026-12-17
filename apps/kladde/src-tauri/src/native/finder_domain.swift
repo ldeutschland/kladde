@@ -7,6 +7,9 @@ typealias FinderDone = @convention(c) (UnsafeMutableRawPointer?, Bool) -> Void
 private let installFolder = "/Applications/"
 private let extensionSettings = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
 
+private let disconnectLimit: TimeInterval = 3
+private let maxReasonLength = 300
+
 private let finderDomainName = "Drive"
 private let finderDomain = NSFileProviderDomain(
     identifier: NSFileProviderDomainIdentifier(FinderLink.domain),
@@ -72,6 +75,25 @@ func finderSignal() {
     guard let manager = NSFileProviderManager(for: finderDomain) else { return }
     manager.signalErrorResolved(NSFileProviderError(.serverUnreachable)) { _ in }
     manager.signalEnumerator(for: .workingSet) { _ in }
+}
+
+@_cdecl("kladde_finder_reconnect")
+func finderReconnect() {
+    NSFileProviderManager.getDomainsWithCompletionHandler { domains, _ in
+        let added = domains.first { $0.identifier == finderDomain.identifier }
+        guard let added, added.isDisconnected, let manager = NSFileProviderManager(for: added) else { return }
+        manager.reconnect { _ in finderSignal() }
+    }
+}
+
+@_cdecl("kladde_finder_disconnect")
+func finderDisconnect(_ reason: UnsafePointer<CChar>?) {
+    guard let reason, let manager = NSFileProviderManager(for: finderDomain) else { return }
+    let shown = String(String(cString: reason).prefix(maxReasonLength))
+    guard !shown.isEmpty else { return }
+    let settled = DispatchSemaphore(value: 0)
+    manager.disconnect(reason: shown, options: .temporary) { _ in settled.signal() }
+    _ = settled.wait(timeout: .now() + disconnectLimit)
 }
 
 @_cdecl("kladde_finder_reveal")

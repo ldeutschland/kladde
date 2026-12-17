@@ -1,4 +1,3 @@
-import AppKit
 import FileProvider
 import Foundation
 
@@ -9,13 +8,11 @@ struct LinkError: Error {
 
 enum AppLink {
     private static let extensionSuffixLength = FinderLink.extensionSuffix.count
-    private static let launchChecks = 80
-    private static let launchCheckPause: TimeInterval = 0.25
     private static let readChunk = 64 * 1024
     private static let lineEnd = UInt8(ascii: "\n")
 
-    static func request(_ body: [String: Any], launching: Bool) throws -> [String: Any] {
-        guard let socket = connected(launching: launching) else {
+    static func request(_ body: [String: Any]) throws -> [String: Any] {
+        guard let socket = opened() else {
             throw LinkError(code: LinkError.unreachable)
         }
         defer { close(socket) }
@@ -60,29 +57,6 @@ enum AppLink {
             return nil
         }
         return descriptor
-    }
-
-    private static func connected(launching: Bool) -> Int32? {
-        if let socket = opened() { return socket }
-        guard launching else { return nil }
-        launchApp()
-        for _ in 0..<launchChecks {
-            Thread.sleep(forTimeInterval: launchCheckPause)
-            if let socket = opened() { return socket }
-        }
-        return nil
-    }
-
-    private static func launchApp() {
-        let app = Bundle.main.bundleURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        configuration.hides = true
-        configuration.addsToRecentItems = false
-        NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, _ in }
     }
 
     private static func send(_ body: [String: Any], over socket: Int32) throws {

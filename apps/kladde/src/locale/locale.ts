@@ -2101,8 +2101,8 @@ const copy = {
   driveFinderTitle: ["Finder", "Finder"],
   driveFinder: ["Drive im Finder anzeigen", "Show the Drive in the Finder"],
   driveFinderHint: [
-    "Das Drive erscheint als Ort im Finder. Dateien lädt der Mac erst beim Öffnen; was du dort ablegst, änderst oder löschst, gleicht Kladde verschlüsselt ab, Gelöschtes landet im Papierkorb des Drives. Kladde läuft dafür im Hintergrund weiter, auch bei geschlossenem Fenster. Geladene Dateien liegen auf diesem Mac lesbar im Finder-Ordner.",
-    "The Drive appears as a location in the Finder. The Mac downloads files only when you open them; what you add, change or delete there is synced by Kladde with encryption, and deleted items go to the Drive's trash. Kladde keeps running in the background for this, even with its window closed. Downloaded files are stored readable in the Finder folder on this Mac.",
+    "Das Drive erscheint als Ort im Finder. Dateien lädt der Mac erst beim Öffnen; was du dort ablegst, änderst oder löschst, gleicht Kladde verschlüsselt ab, Gelöschtes landet im Papierkorb des Drives. Kladde läuft dafür mit einem Symbol in der Menüleiste weiter, auch bei geschlossenem Fenster. Ist Kladde beendet, wird nichts abgeglichen; der Finder zeigt das an, und was du dort inzwischen änderst, gleicht Kladde nach dem nächsten Start ab. Geladene Dateien liegen auf diesem Mac lesbar im Finder-Ordner.",
+    "The Drive appears as a location in the Finder. The Mac downloads files only when you open them; what you add, change or delete there is synced by Kladde with encryption, and deleted items go to the Drive's trash. Kladde keeps running with an icon in the menu bar for this, even with its window closed. While Kladde is quit, nothing is synced; the Finder shows this, and what you change there in the meantime is synced after the next start. Downloaded files are stored readable in the Finder folder on this Mac.",
   ],
   driveFinderShow: ["Im Finder zeigen", "Show in Finder"],
   driveFinderAllow: [
@@ -2122,6 +2122,16 @@ const copy = {
   driveFinderOpenSettings: [
     "Systemeinstellungen öffnen",
     "Open System Settings",
+  ],
+  menuBarOpen: ["Kladde öffnen", "Open Kladde"],
+  menuBarReveal: ["Drive im Finder zeigen", "Show Drive in Finder"],
+  menuBarQuit: ["Kladde beenden", "Quit Kladde"],
+  menuBarIdle: ["Keine Übertragungen", "No transfers"],
+  menuBarTransferring: ["Dateien werden übertragen …", "Transferring files …"],
+  menuBarPaused: ["Übertragungen pausiert", "Transfers paused"],
+  menuBarClosed: [
+    "Kladde ist beendet. Öffne Kladde, um das Drive abzugleichen.",
+    "Kladde is not running. Open Kladde to sync the Drive.",
   ],
 } as const;
 

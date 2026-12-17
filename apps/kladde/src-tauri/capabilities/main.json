@@ -20,6 +20,7 @@
     "allow-remember-screen",
     "allow-app-shortcut-requests",
     "allow-app-shortcut-reply",
+    "allow-menu-bar-labels",
     "allow-spaces",
     "allow-opened-space",
     "allow-remember-space",
