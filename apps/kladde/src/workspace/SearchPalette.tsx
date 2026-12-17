@@ -1,12 +1,16 @@
 import {
   CircleX,
+  Clock,
   FilePlus,
+  HardDrive,
+  NotebookText,
   Search,
   Settings,
   Sparkles,
   Table2,
   Type,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useRef } from "react";
 import type { Notebook, Page } from "../notebook/notebook";
@@ -179,6 +183,15 @@ function SearchResult({
         />
       ))}
     </div>
+  );
+}
+
+function GroupTitle({ Icon, title }: { Icon: LucideIcon; title: string }) {
+  return (
+    <h4 className="resultgroup">
+      <Icon aria-hidden="true" />
+      {title}
+    </h4>
   );
 }
 
@@ -388,7 +401,12 @@ export function SearchPalette({
           )}
         </div>
         <div className="results">
-          {found.length > 0 && <h4>{searching ? t("pages") : t("recent")}</h4>}
+          {found.length > 0 && (
+            <GroupTitle
+              Icon={searching ? NotebookText : Clock}
+              title={searching ? t("pages") : t("recent")}
+            />
+          )}
           {found.map((item) => (
             <SearchResult
               key={item.page.id}
@@ -400,7 +418,9 @@ export function SearchPalette({
               openFound={actions.openFound}
             />
           ))}
-          {inDrive.length > 0 && <h4>{t("drive")}</h4>}
+          {inDrive.length > 0 && (
+            <GroupTitle Icon={HardDrive} title={t("drive")} />
+          )}
           {inDrive.map((item) => (
             <DriveResult
               key={item.item.id}

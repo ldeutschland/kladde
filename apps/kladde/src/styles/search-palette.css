@@ -260,6 +260,23 @@
 .results h4:first-child {
   margin-top: 4px;
 }
+.results h4.resultgroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text);
+}
+.results h4.resultgroup:not(:first-child) {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.resultgroup svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
 .results button {
   display: flex;
   align-items: center;
@@ -421,10 +438,29 @@
   color: var(--muted);
 }
 .results .file-result {
+  position: relative;
   width: calc(100% - 24px);
   min-height: 56px;
   margin-left: 24px;
   padding: 4px 8px;
+}
+.results .file-result::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  left: -8px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.results .search-result > .file-result:last-child::before {
+  bottom: 50%;
+}
+.results .driveplace svg.lucide {
+  width: 11px;
+  height: 11px;
+  margin-right: 4px;
+  vertical-align: -1px;
 }
 .results .drive-result {
   min-height: 56px;

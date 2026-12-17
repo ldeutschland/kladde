@@ -1,3 +1,4 @@
+import { HardDrive } from "lucide-react";
 import type { DriveFound } from "../drive/searching";
 import { DriveThumb } from "../drive/DriveThumb";
 import type { T } from "../locale/locale";
@@ -35,7 +36,8 @@ export function DriveResult({
         <span>
           <Highlight text={found.item.name} query={query} />
         </span>
-        <small>
+        <small className="driveplace">
+          <HardDrive aria-hidden="true" />
           {found.place}
           {detail && " · "}
           {detail}

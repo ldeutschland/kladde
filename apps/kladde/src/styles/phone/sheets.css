@@ -301,6 +301,10 @@ body:has(.phone) .searchpalette .results h4 {
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
+body:has(.phone) .searchpalette .results h4.resultgroup:not(:first-child) {
+  margin-top: 16px;
+  padding-top: 16px;
+}
 body:has(.phone) .searchpalette .results h4:first-child {
   margin-top: 8px;
 }
@@ -365,6 +369,9 @@ body:has(.phone) .searchpalette .results .file-result {
   width: calc(100% - 44px);
   margin-left: 44px;
   padding: 6px 10px;
+}
+body:has(.phone) .searchpalette .results .file-result::before {
+  left: -18px;
 }
 body:has(.phone) .panel.peek {
   padding-left: 0;
