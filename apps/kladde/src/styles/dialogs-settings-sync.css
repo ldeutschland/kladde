@@ -560,8 +560,11 @@ button.dangerlink svg.lucide {
   .home[data-drop]::after {
     animation: fade 0.15s ease-out;
   }
-  .cardslot {
-    animation: pop 0.16s ease-out;
+  .boardcard[data-drop]::after {
+    animation: dropline 0.14s ease-out;
+  }
+  .column[data-drop]::after {
+    animation: fade 0.15s ease-out;
   }
   .boardcard.floating {
     animation: lift 0.14s ease-out;

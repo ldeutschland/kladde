@@ -1,13 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Entry, Notebook } from "../notebook/notebook";
 import { localDate } from "../database/rules";
 import { computeScope, rowSnapshot } from "../database/computedRows";
 import { retainRows } from "../database/rowIndex";
+import { orderVersion, rowOrder } from "../database/rowOrder";
 import { type Row } from "../database/types";
 import type { ComputeScope } from "../database/compute";
 
 const DAY_CHECK_MS = 30000;
 const PAGE_SCROLLERS = ".document, .panel";
+const NO_ORDER: string[] = [];
 
 export function useToday() {
   const [today, updateDay] = useState(localDate);
@@ -55,6 +57,16 @@ export function useRows(book: Notebook, db: Entry) {
   }, [book, db, book.tick]);
 
   return { rows, setRows, scope };
+}
+
+export function useManualOrder(db: Entry, manual: boolean) {
+  const list = rowOrder(db);
+  const version = orderVersion(list);
+
+  return useMemo(
+    () => (manual ? list.toArray() : NO_ORDER),
+    [list, version, manual],
+  );
 }
 
 export function useScrollOffset(

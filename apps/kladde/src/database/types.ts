@@ -87,6 +87,7 @@ export interface Rule {
   field: string;
   value: string;
 }
+export const MANUAL_ORDER = "@manual";
 export interface View {
   id: string;
   name: string;
@@ -94,6 +95,7 @@ export interface View {
   filters: Rule[];
   match: "all" | "any";
   sort: string;
+  columns?: string[];
   descending: boolean;
   group: string;
   visible: string[] | null;

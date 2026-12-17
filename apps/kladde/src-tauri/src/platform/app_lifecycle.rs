@@ -118,7 +118,7 @@ extern "C" fn leaving() {
 #[cfg(target_os = "ios")]
 extern "C" fn memory_warning() {
     crate::attachments::pdf_documents::forget_all();
-    crate::attachments::media_stream::forget_recent();
+    crate::attachments::plain_parts::forget_recent();
     crate::local_ai::release();
 }
 

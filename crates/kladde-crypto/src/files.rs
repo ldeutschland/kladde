@@ -85,7 +85,7 @@ pub fn decrypt(key: &Key, file: &File) -> Result<Zeroizing<Vec<u8>>, Invalid> {
     }
 
     let (last, rest) = file.chunks.split_last().ok_or(Invalid)?;
-    let mut out = Zeroizing::new(Vec::new());
+    let mut out = Zeroizing::new(Vec::with_capacity(file.chunks.len() * CHUNK));
     let mut stream =
         DecryptorBE32::<XChaCha20Poly1305>::new(key.as_ref().into(), (&file.nonce).into());
     for c in rest {

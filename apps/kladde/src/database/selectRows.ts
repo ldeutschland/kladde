@@ -1,6 +1,7 @@
 import { matchesRule, localDate } from "./rules";
 import { compareValues } from "./compute";
 import {
+  MANUAL_ORDER,
   type Field,
   type Row,
   type Rule,
@@ -48,11 +49,51 @@ function sortsLast(row: Row, key: SortKey, field: Field | undefined) {
   return cellText(row, key.field) === "";
 }
 
+function byCreation(a: Row, b: Row) {
+  return (a.created ?? 0) - (b.created ?? 0);
+}
+
+function inManualOrder(rows: Row[], order: readonly unknown[]) {
+  const rank = new Map<string, number>();
+
+  order.forEach((id, index) => {
+    if (typeof id === "string" && !rank.has(id)) rank.set(id, index);
+  });
+
+  const place = (row: Row) => rank.get(row.id) ?? Infinity;
+
+  return rows.sort((a, b) => place(a) - place(b) || byCreation(a, b));
+}
+
+function bySortKeys(rows: Row[], view: View, byId: Map<string, Field>) {
+  const sortKeys = [
+    { field: view.sort, descending: view.descending },
+    ...(view.thenSort ?? []),
+  ];
+  const collator = new Intl.Collator(undefined, { numeric: true });
+
+  return rows.sort((a, b) => {
+    for (const key of sortKeys) {
+      const field = byId.get(key.field);
+      const blank =
+        Number(sortsLast(a, key, field)) - Number(sortsLast(b, key, field));
+
+      if (blank) return blank;
+      const diff = compareRows(a, b, key, field, collator);
+
+      if (diff) return key.descending ? -diff : diff;
+    }
+
+    return byCreation(a, b);
+  });
+}
+
 export function selectRows(
   rows: Row[],
   view: View,
   query: string,
   schema: Field[],
+  order: readonly unknown[] = [],
 ) {
   const today = localDate();
   const byId = new Map(schema.map((f) => [f.id, f]));
@@ -81,26 +122,10 @@ export function selectRows(
         : groups.every(groupMatches))
     );
   });
-  const sortKeys = [
-    { field: view.sort, descending: view.descending },
-    ...(view.thenSort ?? []),
-  ];
-  const collator = new Intl.Collator(undefined, { numeric: true });
 
-  return visible.sort((a, b) => {
-    for (const key of sortKeys) {
-      const field = byId.get(key.field);
-      const blank =
-        Number(sortsLast(a, key, field)) - Number(sortsLast(b, key, field));
+  if (view.sort === MANUAL_ORDER) return inManualOrder(visible, order);
 
-      if (blank) return blank;
-      const diff = compareRows(a, b, key, field, collator);
-
-      if (diff) return key.descending ? -diff : diff;
-    }
-
-    return (a.created ?? 0) - (b.created ?? 0);
-  });
+  return bySortKeys(visible, view, byId);
 }
 export function rowTint(
   row: Row,

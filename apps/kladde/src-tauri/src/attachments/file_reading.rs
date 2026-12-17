@@ -20,6 +20,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const JOINED_LIMIT: usize = 256 * 1024 * 1024;
+pub const JOINED_PARTS: usize = JOINED_LIMIT / FILE_PART_BYTES;
 const PARALLEL_PARTS: usize = 3;
 const DEVICE_FULL: &str = "Device full";
 const SEALED_OVERHEAD: usize = 64 * 1024;
@@ -155,6 +156,43 @@ fn joined_buffer(parts: usize) -> Zeroizing<Vec<u8>> {
     Zeroizing::new(Vec::with_capacity(expected))
 }
 
+fn missing_parts(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    parts: &[Uuid],
+) -> Result<Vec<Uuid>, FileReadError> {
+    let mut missing = Vec::new();
+
+    for part in parts {
+        if !is_stored(app, vault, space, *part)? {
+            missing.push(*part);
+        }
+    }
+
+    Ok(missing)
+}
+
+pub async fn prefetch_parts(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    doc: Uuid,
+    parts: &[Uuid],
+) -> Result<(), FileReadError> {
+    use futures_util::{StreamExt, TryStreamExt};
+
+    let missing = missing_parts(app, vault, space, parts)?;
+    let _expected = Expected::new(Direction::Down, space, doc, missing.clone(), PART_ESTIMATE);
+
+    futures_util::stream::iter(missing)
+        .map(|part| downloaded_part(app, vault, space, doc, part))
+        .buffer_unordered(PARALLEL_PARTS)
+        .try_take_while(|(_, kept)| std::future::ready(Ok(*kept)))
+        .try_for_each(|_| std::future::ready(Ok(())))
+        .await
+}
+
 async fn unkept_downloads(
     app: &AppHandle,
     vault: &Vault,
@@ -164,14 +202,7 @@ async fn unkept_downloads(
 ) -> Result<BTreeMap<Uuid, Local>, FileReadError> {
     use futures_util::{StreamExt, TryStreamExt};
 
-    let mut missing = Vec::new();
-
-    for part in parts {
-        if !is_stored(app, vault, space, *part)? {
-            missing.push(*part);
-        }
-    }
-
+    let missing = missing_parts(app, vault, space, parts)?;
     let _expected = Expected::new(Direction::Down, space, doc, missing.clone(), PART_ESTIMATE);
 
     futures_util::stream::iter(missing)

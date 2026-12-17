@@ -19,6 +19,7 @@ export interface Page {
   archived: number | null;
   updated: number;
   cover: string;
+  coverPosition?: number;
   wide: boolean;
   ai?: string;
   aiExcluded?: boolean;
@@ -375,6 +376,7 @@ export class Notebook {
         | "archived"
         | "wide"
         | "cover"
+        | "coverPosition"
         | "ai"
         | "aiExcluded"
       >

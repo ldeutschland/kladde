@@ -5,6 +5,7 @@ import { command } from "../platform/native";
 import { saveFile } from "../files/attachments";
 import { download } from "../files/download";
 import { isFixedAiPage } from "../ai/fixedAiPages";
+import { CENTERED } from "./coverPosition";
 import type { ImageKey, Toast } from "./types";
 
 export const IMAGE_TYPES = [
@@ -110,7 +111,12 @@ export async function savePageImage(
   const owner = await book.load(target);
   const reference = await saveFile(book, owner, file);
 
-  await book.change(target, { [key]: reference });
+  await book.change(
+    target,
+    key === "cover"
+      ? { cover: reference, coverPosition: CENTERED }
+      : { icon: reference },
+  );
 }
 
 export async function movePage(

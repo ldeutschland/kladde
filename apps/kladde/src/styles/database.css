@@ -342,6 +342,7 @@
   overflow-x: auto;
 }
 .column {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -354,8 +355,59 @@
   gap: 8px;
   height: 28px;
   padding: 0 2px;
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.column[data-lifted] {
+  opacity: 0.45;
+}
+.column[data-drop]::after,
+.boardcard[data-drop]::after {
+  content: "";
+  position: absolute;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.column[data-drop]::after {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+.column[data-drop="before"]::after {
+  left: -7px;
+}
+.column[data-drop="after"]::after {
+  right: -7px;
+}
+.boardcard[data-drop]::after {
+  left: 4px;
+  right: 4px;
+  height: 2px;
+}
+.boardcard[data-drop="before"]::after {
+  top: -5px;
+}
+.boardcard[data-drop="after"]::after {
+  bottom: -5px;
+}
+.columnfloat {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  pointer-events: none;
 }
 .boardcard {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -387,12 +439,6 @@
 }
 .column {
   border-radius: 10px;
-}
-.cardslot {
-  height: 44px;
-  border: 1.5px dashed var(--accent);
-  border-radius: 8px;
-  background: var(--drop);
 }
 .datarow.head .cell[data-drop] {
   box-shadow: inset 2px 0 0 var(--accent);

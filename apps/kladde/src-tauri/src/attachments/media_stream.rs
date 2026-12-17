@@ -1,21 +1,16 @@
 use super::{
     encrypted_files::FILE_PART_BYTES,
-    file_reading::{FileReadError, part_bytes, parts_of},
+    file_reading::{FileReadError, parts_of},
+    plain_parts::{PartKey, PlainPart, decrypted_part},
 };
 
 use crate::notebook::vault::Vault;
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
-};
-
 use tauri::{
     AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Wry,
     http::{HeaderValue, Method, Request, Response, StatusCode, header},
 };
 
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 pub const SCHEME: &str = "kladde-media";
 
@@ -23,7 +18,6 @@ const HOST: &str = "localhost";
 const APP_WEBVIEW: &str = "main";
 const TYPE_QUERY: &str = "type=";
 const BYTES_UNIT: &str = "bytes=";
-const KEPT_PARTS: usize = 4;
 const PLAYABLE_TYPES: [&str; 9] = [
     "audio/mpeg",
     "audio/ogg",
@@ -47,11 +41,6 @@ struct Span {
     start: usize,
     end: usize,
 }
-
-type PartKey = (Uuid, Uuid, Uuid);
-type PlainPart = Arc<Zeroizing<Vec<u8>>>;
-
-static RECENT_PARTS: Mutex<VecDeque<(PartKey, PlainPart)>> = Mutex::new(VecDeque::new());
 
 pub fn serve(
     context: UriSchemeContext<'_, Wry>,
@@ -117,7 +106,7 @@ async fn served(
     let vault = app.state::<Vault>();
     let parts = parts_of(app, &vault, media.space, media.doc, media.id)?;
     let last = parts.len().checked_sub(1).ok_or(FileReadError::Invalid)?;
-    let tail = decrypted_part(app, &vault, media, parts[last]).await?;
+    let tail = media_part(app, &vault, media, parts[last]).await?;
     let size = last * FILE_PART_BYTES + tail.len();
 
     let Some(span) = requested_span(range, size) else {
@@ -151,7 +140,7 @@ async fn full_part(
     media: &Media,
     id: Uuid,
 ) -> Result<PlainPart, FileReadError> {
-    let bytes = decrypted_part(app, vault, media, id).await?;
+    let bytes = media_part(app, vault, media, id).await?;
 
     if bytes.len() != FILE_PART_BYTES {
         return Err(FileReadError::Invalid);
@@ -160,55 +149,19 @@ async fn full_part(
     Ok(bytes)
 }
 
-async fn decrypted_part(
+async fn media_part(
     app: &AppHandle,
     vault: &Vault,
     media: &Media,
     id: Uuid,
 ) -> Result<PlainPart, FileReadError> {
-    let key = (media.space, media.doc, id);
-
-    if let Some(bytes) = recent_part(key) {
-        return Ok(bytes);
-    }
-
-    let bytes = Arc::new(part_bytes(app, vault, media.space, media.doc, id).await?);
-
-    if bytes.len() <= FILE_PART_BYTES {
-        remember_part(key, &bytes);
-    }
-
-    Ok(bytes)
-}
-
-fn recent_part(key: PartKey) -> Option<PlainPart> {
-    let mut recent = RECENT_PARTS.lock().ok()?;
-    let position = recent.iter().position(|(known, _)| *known == key)?;
-    let entry = recent.remove(position)?;
-    let bytes = entry.1.clone();
-
-    recent.push_front(entry);
-
-    Some(bytes)
-}
-
-#[cfg(target_os = "ios")]
-pub fn forget_recent() {
-    let recent = RECENT_PARTS
-        .lock()
-        .map(|mut parts| std::mem::take(&mut *parts));
-
-    drop(recent);
-}
-
-fn remember_part(key: PartKey, bytes: &PlainPart) {
-    let Ok(mut recent) = RECENT_PARTS.lock() else {
-        return;
+    let key = PartKey {
+        space: media.space,
+        doc: media.doc,
+        id,
     };
 
-    recent.retain(|(known, _)| *known != key);
-    recent.truncate(KEPT_PARTS - 1);
-    recent.push_front((key, bytes.clone()));
+    decrypted_part(app, vault, key).await
 }
 
 fn requested_span(range: Option<&HeaderValue>, size: usize) -> Option<Span> {

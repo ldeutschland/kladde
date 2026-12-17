@@ -247,9 +247,22 @@ size_t kladde_pdf_pages(const uint8_t *bytes, size_t length, double *sizes, size
     }
 }
 
+static size_t streamedPages(CGPDFDocumentRef document, double *sizes, size_t capacity, bool *editable) {
+    size_t count = CGPDFDocumentGetNumberOfPages(document);
+    for (size_t i = 0; i < MIN(count, capacity); i++) {
+        CGSize shown = kladde_streamed_size(CGPDFDocumentGetPage(document, i + 1));
+        sizes[2 * i] = shown.width;
+        sizes[2 * i + 1] = shown.height;
+    }
+    *editable = false;
+    return count;
+}
+
 size_t kladde_pdf_sizes(void *opened, double *sizes, size_t capacity, bool *editable) {
     @autoreleasepool {
         @try {
+            CGPDFDocumentRef streamed = kladde_opened_streamed(opened);
+            if (streamed) return streamedPages(streamed, sizes, capacity, editable);
             return documentPages(kladde_opened_document(opened), sizes, capacity, editable);
         } @catch (NSException *exception) {
             return 0;

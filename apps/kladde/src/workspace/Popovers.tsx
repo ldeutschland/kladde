@@ -1,16 +1,16 @@
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
 import {
   BookCopy,
   Camera,
   Check,
   FilePlus,
+  ImageUp,
   Mic,
   Plus,
   Scissors,
   SquarePen,
   Table2,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import type { Notebook, Page } from "../notebook/notebook";
@@ -202,6 +202,7 @@ export function CoverPopover({
   page: Page;
   upload: (key: ImageKey, target: string, file: File | undefined) => void;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
   const setCover = (cover: string) => {
     void book.change(page.id, { cover });
     close();
@@ -209,33 +210,37 @@ export function CoverPopover({
 
   return (
     <Popover anchor={anchor} label={t("cover")} close={close} width={300}>
-      <div className="swatches">
-        {COVER_TONES.map((tone, index) => (
-          <button
-            key={tone}
-            className="swatch"
-            data-tone={tone}
-            aria-label={t("cover") + " " + (index + 1)}
-            aria-pressed={page.cover === tone}
-            onClick={() => setCover(tone)}
-          />
-        ))}
-      </div>
-      <div className="menu">
-        <label className="menuitem">
-          <Upload />
-          {t("upload")}
-          <input
-            className="hidden"
-            type="file"
-            accept={IMAGE_TYPES.join(",")}
-            onChange={(e) => upload("cover", page.id, e.target.files?.[0])}
-          />
-        </label>
-        <button onClick={() => setCover("")}>
-          <Trash2 />
-          {t("remove")}
+      <div className="menu coverchooser">
+        <button className="coverupload" onClick={() => picker.current?.click()}>
+          <ImageUp />
+          {t("chooseImage")}
         </button>
+        <input
+          ref={picker}
+          className="hidden"
+          type="file"
+          accept={IMAGE_TYPES.join(",")}
+          onChange={(e) => upload("cover", page.id, e.target.files?.[0])}
+        />
+        <small className="coverlabel">{t("coverColors")}</small>
+        <div className="covertones">
+          {COVER_TONES.map((tone, index) => (
+            <button
+              key={tone}
+              className="covertone"
+              data-tone={tone}
+              aria-label={t("cover") + " " + (index + 1)}
+              aria-pressed={page.cover === tone}
+              onClick={() => setCover(tone)}
+            />
+          ))}
+        </div>
+        {page.cover && (
+          <button onClick={() => setCover("")}>
+            <Trash2 />
+            {t("remove")}
+          </button>
+        )}
       </div>
     </Popover>
   );

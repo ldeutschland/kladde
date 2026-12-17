@@ -13,6 +13,8 @@ pub mod part_migration;
 pub mod pdf_documents;
 pub mod pdf_editing;
 mod pdf_increment;
+mod pdf_stream;
+pub mod plain_parts;
 pub mod previews;
 pub mod relay_blobs;
 pub mod search_index;

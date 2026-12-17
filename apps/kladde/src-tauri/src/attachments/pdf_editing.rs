@@ -65,6 +65,7 @@ const PROTECTED: &str = "PDF is protected against changes";
 const INVALID: &str = "Invalid PDF edit";
 const UNWRITABLE: &str = "PDF could not be saved";
 const UNAVAILABLE: &str = "PDF unavailable";
+const TOO_LARGE: &str = "PDF is too large to edit";
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -329,6 +330,12 @@ pub async fn edit_pdf(
     let plan = Zeroizing::new(serde_json::to_vec(&edit).map_err(|_| INVALID)?);
     let loaded = loaded(&app, &vault, space, doc, file).await?;
     let target = SavedFile { space, doc, file };
+
+    if let Loaded::Pdf(pdf) = &loaded
+        && pdf.is_streamed()
+    {
+        return Err(TOO_LARGE.into());
+    }
 
     tokio::task::spawn_blocking(move || {
         let vault = app.state::<Vault>();

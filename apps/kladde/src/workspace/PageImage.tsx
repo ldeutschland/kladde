@@ -7,11 +7,13 @@ export function PageImage({
   entry,
   reference,
   cover = false,
+  position,
 }: {
   book: Notebook;
   entry: Entry;
   reference: string;
   cover?: boolean;
+  position?: number;
 }) {
   const [url, setUrl] = useState("");
 
@@ -41,6 +43,16 @@ export function PageImage({
   }, [book, entry, reference]);
 
   return url ? (
-    <img className={cover ? "coverimage" : "iconimage"} src={url} alt="" />
+    <img
+      className={cover ? "coverimage" : "iconimage"}
+      src={url}
+      alt=""
+      draggable={false}
+      style={
+        position === undefined
+          ? undefined
+          : { objectPosition: `50% ${position}%` }
+      }
+    />
   ) : null;
 }

@@ -1,8 +1,9 @@
 use super::{
-    file_reading::{FileReadError, listed, parts_of},
+    file_reading::{FileReadError, JOINED_PARTS, listed, parts_of, prefetch_parts},
+    pdf_stream::{self, PdfStream},
     text_and_previews::{
-        FoundBox, FoundMatch, IndexedText, JpegCopy, boxes_found, copy_bytes, is_pdf, jpeg_preview,
-        matches_found,
+        FoundBox, FoundMatch, IndexedText, JpegCopy, MatchSlots, boxes_found, copy_bytes, is_pdf,
+        jpeg_preview, matches_found,
     },
 };
 
@@ -32,6 +33,10 @@ const KEPT_BYTES: usize = 96 * 1024 * 1024;
 const KEPT_BYTES: usize = 512 * 1024 * 1024;
 const IDLE: Duration = Duration::from_secs(90);
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
+const STREAMED_SIZE: usize = 0;
+const SEARCHED_PAGES: usize = 5000;
+const SEARCH_BATCH: usize = 8;
+const PAGE_BREAK: &str = "\u{c}";
 
 type PlainRelease = unsafe extern "C" fn(*mut u8, usize, usize);
 type Gate = Arc<tokio::sync::Mutex<()>>;
@@ -90,10 +95,14 @@ unsafe extern "C" {
         known: *const u8,
         known_length: usize,
         known_pages: usize,
+        pages: *const usize,
+        matches: *mut u32,
         places: *mut u32,
         boxes: *mut f32,
         capacity: usize,
     ) -> usize;
+
+    fn kladde_pdf_page_count(opened: *mut c_void) -> usize;
 }
 
 unsafe extern "C" fn release_plain(bytes: *mut u8, length: usize, capacity: usize) {
@@ -111,14 +120,29 @@ pub struct OpenPdf {
     using: Mutex<()>,
     parts: OnceLock<Vec<Uuid>>,
     size: usize,
+    streamed: bool,
 }
 
 unsafe impl Send for OpenPdf {}
 unsafe impl Sync for OpenPdf {}
 
 impl OpenPdf {
+    fn new(native: NonNull<c_void>, size: usize, streamed: bool) -> Arc<Self> {
+        Arc::new(Self {
+            native,
+            using: Mutex::new(()),
+            parts: OnceLock::new(),
+            size,
+            streamed,
+        })
+    }
+
     pub fn parts(&self) -> &[Uuid] {
         self.parts.get().map_or(&[], Vec::as_slice)
+    }
+
+    pub fn is_streamed(&self) -> bool {
+        self.streamed
     }
 
     pub fn with<T>(&self, work: impl FnOnce(*mut c_void) -> T) -> Option<T> {
@@ -201,9 +225,36 @@ pub async fn load(
     loaded
 }
 
+async fn load_streamed(app: &AppHandle, vault: &Vault, key: &Key) -> Result<Loaded, FileReadError> {
+    prefetch_parts(app, vault, key.space, key.doc, &key.parts).await?;
+
+    let Some(stream) = PdfStream::new(app, vault, key.space, key.doc, &key.parts).await? else {
+        return Ok(Loaded::Unreadable);
+    };
+
+    let opened = tokio::task::spawn_blocking(move || {
+        pdf_stream::opened(stream).map(|native| OpenPdf::new(native, STREAMED_SIZE, true))
+    })
+    .await
+    .ok()
+    .flatten();
+
+    let Some(pdf) = opened else {
+        return Ok(Loaded::Unreadable);
+    };
+
+    keep(key.clone(), pdf.clone());
+
+    Ok(Loaded::Pdf(pdf))
+}
+
 async fn load_once(app: &AppHandle, vault: &Vault, key: &Key) -> Result<Loaded, FileReadError> {
     if let Some(pdf) = kept(key) {
         return Ok(Loaded::Pdf(pdf));
+    }
+
+    if key.parts.len() > JOINED_PARTS {
+        return load_streamed(app, vault, key).await;
     }
 
     let listed = listed(app, vault, key.space, key.doc, &key.parts).await?;
@@ -260,14 +311,7 @@ pub fn open(mut bytes: Zeroizing<Vec<u8>>) -> Option<Arc<OpenPdf>> {
         )
     };
 
-    NonNull::new(native).map(|native| {
-        Arc::new(OpenPdf {
-            native,
-            using: Mutex::new(()),
-            parts: OnceLock::new(),
-            size,
-        })
-    })
+    NonNull::new(native).map(|native| OpenPdf::new(native, size, false))
 }
 
 fn gate_of(key: &Key) -> Gate {
@@ -461,20 +505,70 @@ pub fn found_boxes(pdf: &OpenPdf, index: usize, term: &str) -> Vec<FoundBox> {
     .unwrap_or_default()
 }
 
-pub fn found_matches(pdf: &OpenPdf, term: &str, indexed: &IndexedText) -> Vec<FoundMatch> {
-    pdf.with(|native| {
-        matches_found(term, |slots| unsafe {
-            kladde_pdf_find_all(
-                native,
-                slots.term,
-                indexed.text.as_ptr(),
-                indexed.text.len(),
-                indexed.pages,
-                slots.places,
-                slots.boxes,
-                slots.capacity,
-            )
-        })
+struct SearchBatch<'a> {
+    known: &'a [&'a str],
+    pages: [usize; 2],
+    matches: u32,
+}
+
+fn searched_batch(
+    pdf: &OpenPdf,
+    slots: &MatchSlots,
+    written: usize,
+    batch: &mut SearchBatch,
+) -> usize {
+    let known = Zeroizing::new(batch.known.join(PAGE_BREAK));
+    let capacity = slots.capacity.saturating_sub(written);
+
+    if capacity == 0 {
+        return 0;
+    }
+
+    pdf.with(|native| unsafe {
+        kladde_pdf_find_all(
+            native,
+            slots.term,
+            known.as_ptr(),
+            known.len(),
+            batch.known.len(),
+            batch.pages.as_ptr(),
+            &raw mut batch.matches,
+            slots.places.add(written * 2),
+            slots.boxes.add(written * 4),
+            capacity,
+        )
     })
     .unwrap_or_default()
+    .min(capacity)
+}
+
+pub fn found_matches(pdf: &OpenPdf, term: &str, indexed: &IndexedText) -> Vec<FoundMatch> {
+    let pages = pdf
+        .with(|native| unsafe { kladde_pdf_page_count(native) })
+        .unwrap_or_default()
+        .min(SEARCHED_PAGES);
+    let known: Vec<&str> = indexed.text.split(PAGE_BREAK).take(indexed.pages).collect();
+
+    matches_found(term, |slots| {
+        let mut written = 0;
+        let mut matches = 0;
+
+        for first in (0..pages).step_by(SEARCH_BATCH) {
+            if written >= slots.capacity {
+                break;
+            }
+
+            let end = (first + SEARCH_BATCH).min(pages);
+            let mut batch = SearchBatch {
+                known: known.get(first..end.min(known.len())).unwrap_or_default(),
+                pages: [first, end],
+                matches,
+            };
+
+            written += searched_batch(pdf, &slots, written, &mut batch);
+            matches = batch.matches;
+        }
+
+        written
+    })
 }

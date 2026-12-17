@@ -120,6 +120,16 @@ const copy = {
   count: ["Anzahl Zeilen", "Row count"],
   summaryDb: ["Auswertung", "Summary"],
   thenSort: ["Danach sortieren nach", "Then sort by"],
+  manualOrder: ["Manuell", "Manual"],
+  arrangeManuallyQuestion: [
+    "Karten manuell anordnen?",
+    "Arrange cards manually?",
+  ],
+  arrangeManuallyDetail: [
+    "Diese Ansicht ist sortiert. Beim manuellen Anordnen wird die Sortierung entfernt und die aktuelle Reihenfolge übernommen.",
+    "This view is sorted. Arranging manually removes the sort and keeps the current order.",
+  ],
+  arrangeManually: ["Manuell anordnen", "Arrange manually"],
   offsetDays: ["Tage ab heute", "Days from today"],
   action_dateOffset: [
     "Datum relativ zu heute setzen",
@@ -1252,6 +1262,14 @@ const copy = {
   addIcon: ["Symbol hinzufügen", "Add icon"],
   addCover: ["Titelbild hinzufügen", "Add cover"],
   changeCover: ["Titelbild ändern", "Change cover"],
+  chooseImage: ["Eigenes Bild wählen …", "Choose your own image…"],
+  coverColors: ["Farben", "Colours"],
+  reposition: ["Position anpassen", "Reposition"],
+  savePosition: ["Position speichern", "Save position"],
+  dragToReposition: [
+    "Bild ziehen, um den Ausschnitt zu wählen",
+    "Drag the image to choose what shows",
+  ],
   upload: ["Hochladen", "Upload"],
   filterEmoji: ["Filtern …", "Filter…"],
   newShort: ["Neu", "New"],
