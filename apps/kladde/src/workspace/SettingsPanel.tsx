@@ -233,7 +233,7 @@ export function SettingsPanel({
       title={t("settings")}
       t={t}
       close={actions.close}
-      className="settingspanel"
+      className="settingspanel settingspage"
     >
       <div className="settings">
         <WorkspaceSettings

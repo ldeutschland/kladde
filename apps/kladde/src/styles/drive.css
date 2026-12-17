@@ -572,6 +572,7 @@
 }
 .drivestorage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .drivestorage h3 {
@@ -585,6 +586,24 @@
 }
 .drivestorage .settingrow {
   padding: 0;
+}
+.drivestorage > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.drivestorage > label > .select {
+  flex: none;
+  max-width: 50%;
+}
+.drivestorage .segmented {
+  flex: none;
+  white-space: nowrap;
+}
+.drivestorage > :is(.switchitem, .actionrow) {
+  width: auto;
+  margin: 0 -8px;
 }
 .drivestoragevalue {
   color: var(--muted);
