@@ -30,6 +30,7 @@ targets:
     sources:
       - path: Sources
       - path: Shared
+      - path: ../../src/native/app_shortcuts.swift
       - path: Assets.xcassets
       - path: Externals
         excludes: ["**/*.a"]

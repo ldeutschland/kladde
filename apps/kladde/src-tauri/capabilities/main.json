@@ -17,6 +17,8 @@
     "allow-haptic",
     "allow-chrome",
     "allow-remember-screen",
+    "allow-app-shortcut-requests",
+    "allow-app-shortcut-reply",
     "allow-spaces",
     "allow-opened-space",
     "allow-remember-space",

@@ -1,0 +1,8 @@
+"Create a quick note in ${applicationName}" = "Schnellnotiz in ${applicationName} erstellen";
+"New quick note in ${applicationName}" = "Neue Schnellnotiz in ${applicationName}";
+"Record an audio note in ${applicationName}" = "Audionotiz in ${applicationName} aufnehmen";
+"New audio note in ${applicationName}" = "Neue Sprachnotiz in ${applicationName}";
+"Search in ${applicationName}" = "In ${applicationName} suchen";
+"Open a page in ${applicationName}" = "Seite in ${applicationName} öffnen";
+"Create a page in ${applicationName}" = "Seite in ${applicationName} erstellen";
+"Open quick capture in ${applicationName}" = "Schnellnotizen in ${applicationName} öffnen";

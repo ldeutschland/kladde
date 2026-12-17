@@ -1,4 +1,5 @@
 import { AiSwitch } from "../ai/aiSwitch";
+import { useWorkspaceShortcuts } from "../appShortcuts/useWorkspaceShortcuts";
 import { DRIVE_ROOT } from "../drive/driveSteps";
 import { ContextMenuHost } from "../ui/ContextMenu";
 import { AiDock } from "./AiDock";
@@ -19,6 +20,8 @@ import { useDriveMenus } from "../drive/phoneMenus";
 export function Workspace(props: WorkspaceProps) {
   const model = useWorkspaceModel(props);
   const actions = createWorkspaceActions(model);
+
+  useWorkspaceShortcuts(model);
 
   useDriveRequests(actions.openDriveItem);
 

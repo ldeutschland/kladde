@@ -17,7 +17,8 @@
         "height": 780,
         "minWidth": 640,
         "minHeight": 450,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "backgroundThrottling": "throttle"
       }
     ],
     "security": {
@@ -40,7 +41,11 @@
         "Resources/PrivacyInfo.xcprivacy": "PrivacyInfo.xcprivacy",
         "Resources/container-migration.plist": "container-migration.plist",
         "Resources/de.lproj/InfoPlist.strings": "locales/de.lproj/InfoPlist.strings",
-        "Resources/en.lproj/InfoPlist.strings": "locales/en.lproj/InfoPlist.strings"
+        "Resources/en.lproj/InfoPlist.strings": "locales/en.lproj/InfoPlist.strings",
+        "Resources/de.lproj/Localizable.strings": "locales/de.lproj/Localizable.strings",
+        "Resources/de.lproj/AppShortcuts.strings": "locales/de.lproj/AppShortcuts.strings",
+        "Resources/en.lproj/AppShortcuts.strings": "locales/en.lproj/AppShortcuts.strings",
+        "Resources/Metadata.appintents": "gen/app-intents/Metadata.appintents"
       }
     },
     "iOS": {

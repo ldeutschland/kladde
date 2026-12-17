@@ -1,6 +1,18 @@
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 const SHARED_SWIFT: &str = "src/native/audio_notes.swift";
+const MAC_SWIFT: &str = "src/native/app_shortcuts.swift";
+const SWIFT_MODULE: &str = "KladdeNative";
+const MAC_SDK: &str = "macosx";
+const INTENT_PROTOCOLS: &str = r#"["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicMigration_v1","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","StaticMigration_v1","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]"#;
+const INTENT_VALUES: &str = "native.swiftconstvalues";
+const INTENT_METADATA: &str = "Metadata.appintents";
+const INTENT_METADATA_FILES: [&str; 2] = ["extract.actionsdata", "version.json"];
+const INTENT_METADATA_HOME: &str = "gen/app-intents";
+const XCODE_BUILD_LABEL: &str = "Build version ";
 const PHONE_SWIFT: [&str; 3] = [
     "src/native/ios_navigation_bars.swift",
     "src/native/drive_pickers.swift",
@@ -36,8 +48,12 @@ struct Apple {
     runtime: &'static str,
 }
 
+fn macos_deployment() -> String {
+    std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| DEPLOYMENT.into())
+}
+
 fn apple(target: &str) -> Option<Apple> {
-    let macos = std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| DEPLOYMENT.into());
+    let macos = macos_deployment();
     let ios = std::env::var("IPHONEOS_DEPLOYMENT_TARGET").unwrap_or_else(|_| DEPLOYMENT.into());
     let (triple, sdk, runtime) = match target {
         "aarch64-apple-darwin" => (format!("arm64-apple-macos{macos}"), "macosx", "macosx"),
@@ -87,19 +103,67 @@ fn run_tool(sdk: &str, arguments: &[&str]) {
     assert!(status.success(), "xcrun {arguments:?} failed");
 }
 
-fn compile_swift(target: &str) {
+struct SwiftBuild {
+    platform: Apple,
+    sdk: String,
+    toolchain: PathBuf,
+    out: String,
+    sources: Vec<&'static str>,
+}
+
+impl SwiftBuild {
+    fn has_app_intents(&self) -> bool {
+        self.platform.sdk == MAC_SDK
+    }
+}
+
+fn swift_build(target: &str) -> SwiftBuild {
     let platform = apple(target).expect("Apple target");
-    let out = std::env::var("OUT_DIR").expect("OUT_DIR");
-    let object = format!("{out}/native.o");
-    let library = format!("{out}/libkladde_native.a");
     let mut sources = vec![SHARED_SWIFT];
 
-    if platform.sdk != "macosx" {
-        sources.extend(PHONE_SWIFT);
+    match platform.sdk {
+        MAC_SDK => sources.push(MAC_SWIFT),
+        _ => sources.extend(PHONE_SWIFT),
     }
 
-    let sdk = tool_output(platform.sdk, &["--show-sdk-path"]);
     let swiftc = tool_output(platform.sdk, &["--find", "swiftc"]);
+    let toolchain = Path::new(&swiftc)
+        .ancestors()
+        .nth(3)
+        .expect("Swift toolchain")
+        .to_path_buf();
+
+    SwiftBuild {
+        sdk: tool_output(platform.sdk, &["--show-sdk-path"]),
+        toolchain,
+        out: std::env::var("OUT_DIR").expect("OUT_DIR"),
+        sources,
+        platform,
+    }
+}
+
+fn intent_flags(build: &SwiftBuild) -> Vec<String> {
+    if !build.has_app_intents() {
+        return Vec::new();
+    }
+
+    let protocols = format!("{}/intent-protocols.json", build.out);
+
+    std::fs::write(&protocols, INTENT_PROTOCOLS).expect("intent protocols");
+
+    vec![
+        "-emit-const-values-path".into(),
+        format!("{}/{INTENT_VALUES}", build.out),
+        "-Xfrontend".into(),
+        "-const-gather-protocols-file".into(),
+        "-Xfrontend".into(),
+        protocols,
+    ]
+}
+
+fn compile_swift_object(build: &SwiftBuild) -> String {
+    let object = format!("{}/native.o", build.out);
+    let intent_flags = intent_flags(build);
     let mut compile = vec![
         "swiftc",
         "-swift-version",
@@ -108,42 +172,128 @@ fn compile_swift(target: &str) {
         "-whole-module-optimization",
         "-O",
         "-target",
-        &platform.triple,
+        &build.platform.triple,
         "-sdk",
-        &sdk,
+        &build.sdk,
         "-module-name",
-        "KladdeNative",
+        SWIFT_MODULE,
         "-emit-object",
         "-o",
         &object,
     ];
 
-    compile.extend(&sources);
-    run_tool(platform.sdk, &compile);
+    compile.extend(intent_flags.iter().map(String::as_str));
+    compile.extend(&build.sources);
+    run_tool(build.platform.sdk, &compile);
+
+    object
+}
+
+fn xcode_build_number(sdk: &str) -> String {
+    tool_output(sdk, &["xcodebuild", "-version"])
+        .lines()
+        .find_map(|line| line.strip_prefix(XCODE_BUILD_LABEL))
+        .expect("Xcode build number")
+        .to_owned()
+}
+
+fn extract_intent_metadata(build: &SwiftBuild) -> PathBuf {
+    let SwiftBuild {
+        platform, sdk, out, ..
+    } = build;
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let source_list = format!("{out}/intent-sources.txt");
+    let value_list = format!("{out}/intent-values.txt");
+    let extracted = Path::new(out).join(INTENT_METADATA);
+
+    std::fs::write(&source_list, format!("{manifest}/{MAC_SWIFT}")).expect("intent sources");
+    std::fs::write(&value_list, format!("{out}/{INTENT_VALUES}")).expect("intent values");
+    let _ = std::fs::remove_dir_all(&extracted);
+
+    run_tool(
+        platform.sdk,
+        &[
+            "appintentsmetadataprocessor",
+            "--toolchain-dir",
+            &build.toolchain.to_string_lossy(),
+            "--module-name",
+            SWIFT_MODULE,
+            "--sdk-root",
+            sdk,
+            "--xcode-version",
+            &xcode_build_number(platform.sdk),
+            "--platform-family",
+            "macOS",
+            "--deployment-target",
+            &macos_deployment(),
+            "--output",
+            out,
+            "--target-triple",
+            &platform.triple,
+            "--source-file-list",
+            &source_list,
+            "--swift-const-vals-list",
+            &value_list,
+            "--compile-time-extraction",
+            "--deployment-aware-processing",
+        ],
+    );
+
+    extracted
+}
+
+fn publish_intent_metadata(extracted: &Path) {
+    let published = Path::new(INTENT_METADATA_HOME).join(INTENT_METADATA);
+
+    std::fs::create_dir_all(&published).expect("intent metadata folder");
+
+    for name in INTENT_METADATA_FILES {
+        let fresh = std::fs::read(extracted.join(name)).expect("intent metadata");
+
+        if std::fs::read(published.join(name)).ok().as_ref() != Some(&fresh) {
+            std::fs::write(published.join(name), fresh).expect("intent metadata");
+        }
+
+        println!("cargo:rerun-if-changed={}", published.join(name).display());
+    }
+}
+
+fn link_swift(build: &SwiftBuild, object: &str) {
+    let SwiftBuild {
+        platform, sdk, out, ..
+    } = build;
+    let library = format!("{out}/libkladde_native.a");
+    let runtime = build.toolchain.join("usr/lib/swift").join(platform.runtime);
     let _ = std::fs::remove_file(&library);
 
-    run_tool(platform.sdk, &["ar", "rcs", &library, &object]);
-    let toolchain = Path::new(&swiftc)
-        .ancestors()
-        .nth(2)
-        .expect("Swift toolchain")
-        .join("lib/swift")
-        .join(platform.runtime);
-    for source in sources {
-        println!("cargo:rerun-if-changed={source}");
-    }
-
+    run_tool(platform.sdk, &["ar", "rcs", &library, object]);
     println!("cargo:rustc-link-search=native={out}");
     println!("cargo:rustc-link-lib=static=kladde_native");
     println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
-    println!("cargo:rustc-link-search=native={}", toolchain.display());
+    println!("cargo:rustc-link-search=native={}", runtime.display());
 
     for framework in ["AVFoundation", "AVFAudio", "Speech", "CoreMedia"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 
-    if platform.sdk == "macosx" {
+    if platform.sdk == MAC_SDK {
+        println!("cargo:rustc-link-lib=framework=AppIntents");
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    }
+}
+
+fn compile_swift(target: &str) {
+    let build = swift_build(target);
+    let object = compile_swift_object(&build);
+
+    if build.has_app_intents() {
+        publish_intent_metadata(&extract_intent_metadata(&build));
+    }
+
+    link_swift(&build, &object);
+
+    for source in &build.sources {
+        println!("cargo:rerun-if-changed={source}");
     }
 }
 
@@ -208,6 +358,8 @@ fn build_tauri() {
         "haptic",
         "chrome",
         "remember_screen",
+        "app_shortcut_requests",
+        "app_shortcut_reply",
         "spaces",
         "opened_space",
         "remember_space",

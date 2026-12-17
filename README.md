@@ -37,6 +37,7 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 - **Quick notes**: global `⌘⌥⇧N` on the Mac, "Share → Kladde" on the iPhone
 - **Web clips** from the share sheet or the browser extension, saved as readable articles
 - **Audio notes**, recorded and transcribed on the device
+- **Shortcuts, Siri and Spotlight** on the Mac and the iPhone: create a quick note or a page, append to a page, find pages and read their text without opening the app, or open a page, the search, the quick capture or an audio recording
 - **Import** of Markdown, CSV, PDFs, images, Office files, whole folders and Notion exports
 - **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments
 
@@ -120,6 +121,7 @@ Secrets are kept in zeroizing buffers and wiped from memory after use.
 - **Notebook database:** everything except the encrypted attachment contents (pages, databases, versions, search index, sync state, the account keys, the attachment keys) lives in a SQLCipher database. Its 256-bit key is generated randomly on first launch and stored in the Keychain. On the iPhone and in signed Mac builds it is marked "accessible when unlocked, this device only", so it never ends up in iCloud or device backups.
 - **Attachments:** every file is split into parts of up to 8 MiB. Each part gets its own random 256-bit key and is encrypted in 64 KiB chunks (XChaCha20-Poly1305 STREAM). Truncating, reordering or swapping chunks makes decryption fail. The encrypted parts are stored as separate files (`0600`, excluded from backups) next to the database, while their keys stay in the database. Deleting an attachment deletes its key right away, so the leftover file can no longer be decrypted; the file itself is removed once no kept snapshot refers to it.
 - **Quick capture inbox:** web clips and shared items that arrive while the app is closed are encrypted with a separate Keychain key and written with `0600` permissions until the app imports them.
+- **Shortcuts:** the actions run inside the app, so nothing is stored outside the notebook database. Every action needs the device to be unlocked, and a shortcut only receives what the action returns: the title and notebook of a page, or its text when the shortcut asks for it.
 - **Encrypted backups:** exported backups are encrypted with a key derived from a backup password (at least 12 characters) via Argon2id and a random salt. The file header is authenticated, so a backup cannot be relabelled for a different notebook.
 
 ### Account keys

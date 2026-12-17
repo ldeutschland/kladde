@@ -89,11 +89,24 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
+    pub fn recent_pages(&self, space: Option<Uuid>, limit: u32) -> Result<Vec<Uuid>, Error> {
+        Ok(self
+            .0
+            .prepare(RECENT_PAGES)?
+            .query_map(params![space.map(|id| id.to_string()), limit], |r| {
+                uuid_col(r, 0)
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
     pub fn backlinks(&self, id: Uuid) -> Result<Vec<Uuid>, Error> {
         Ok(self.0.prepare("SELECT source FROM backlinks JOIN notes ON source=id WHERE target=?1 AND archived=0")?.query_map([id.to_string()],|r|uuid_col(r,0))?.collect::<Result<_,_>>()?)
     }
 }
 
+const RECENT_PAGES: &str = "SELECT n.id FROM notes n LEFT JOIN save_times s ON s.id=n.id
+     WHERE n.archived=0 AND n.kind IN ('page','row','database') AND (?1 IS NULL OR n.space=?1)
+     ORDER BY coalesce(s.time,0) DESC,n.rowid DESC LIMIT ?2";
 const MAX_SAVED_NOTES: usize = 50000;
 const MAX_TITLE_BYTES: usize = 2048;
 const MAX_BODY_BYTES: usize = 2_000_000;

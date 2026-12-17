@@ -74,6 +74,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 
     #[cfg(all(target_os = "macos", feature = "browser-extension"))]
     capture::browser_extension_setup::refresh();
+    platform::app_shortcuts::start(app.handle().clone());
     attachments::transfers::attach(app.handle());
     drive::quick_look::sweep(app.handle());
     drive::import::sweep();
@@ -111,6 +112,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         platform::haptic::haptic,
         platform::ios_navigation_bars::chrome,
         platform::ios_navigation_bars::remember_screen,
+        platform::app_shortcuts::app_shortcut_requests,
+        platform::app_shortcuts::app_shortcut_reply,
         notebook::pages::spaces,
         notebook::pages::opened_space,
         notebook::pages::remember_space,

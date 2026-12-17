@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { useAppShortcutsBeforeSetup } from "./appShortcuts/useAppShortcuts";
 import { Notebook } from "./notebook/notebook";
 import { command } from "./platform/native";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
@@ -37,6 +38,7 @@ function StartScreen({
 }) {
   const recoverable = useHasSnapshots();
 
+  useAppShortcutsBeforeSetup(ready);
   if (!ready) return <Loading label={t("loading")} />;
 
   return (
