@@ -86,12 +86,10 @@
 .covertone {
   height: 44px;
   border-radius: 6px;
-  background: var(--tone-dim), var(--tone);
 }
-@media (hover: hover) {
-  .covertone:hover {
-    filter: brightness(0.96);
-  }
+.covertone,
+.covertone:hover {
+  background: var(--tone-dim), var(--tone);
 }
 .covertone[aria-pressed="true"] {
   box-shadow:
