@@ -16,7 +16,7 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: {node-version: 26}
-      - run: npm install -g pnpm@11.29.1 && pnpm install --frozen-lockfile
+      - run: npm install -g pnpm@12.29.0 && pnpm install --frozen-lockfile
       - run: rustup update stable && rustup component add clippy rustfmt && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - run: pnpm build && pnpm lint && pnpm test
       - run: cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace
@@ -69,7 +69,7 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: {node-version: 26}
-      - run: npm install -g pnpm@11.29.1 && pnpm install --frozen-lockfile && pnpm audit --audit-level moderate
+      - run: npm install -g pnpm@12.29.0 && pnpm install --frozen-lockfile && pnpm audit --audit-level moderate
       - run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
       - run: cargo deny check
       - if: "${{ !cancelled() }}"

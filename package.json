@@ -2,7 +2,7 @@
   "name": "kladde-workspace",
   "private": true,
   "license": "AGPL-3.0-only",
-  "packageManager": "pnpm@11.29.1",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "pnpm --filter kladde dev",
     "build": "pnpm --filter kladde build",
