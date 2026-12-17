@@ -120,7 +120,8 @@ fn refusal_of(status: reqwest::StatusCode) -> Refusal {
     match status {
         StatusCode::NOT_FOUND => Refusal::Missing,
         StatusCode::UNAUTHORIZED => Refusal::Expired,
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => Refusal::Busy,
+        StatusCode::TOO_MANY_REQUESTS => Refusal::Busy,
+        status if status.is_server_error() => Refusal::Busy,
         _ => Refusal::Denied,
     }
 }

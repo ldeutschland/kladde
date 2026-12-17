@@ -253,12 +253,9 @@ async fn follow(app: AppHandle) {
 
         set_followed(&app, Some(space));
 
-        match follow_space(&app, space).await {
-            Ok(()) => failures = 0,
-            Err(()) => {
-                failures += 1;
-                pause(retry_delay(failures)).await;
-            }
+        if follow_space(&app, space, &mut failures).await.is_err() {
+            failures += 1;
+            pause(retry_delay(failures)).await;
         }
     }
 }
@@ -274,11 +271,15 @@ fn retry_delay(failures: usize) -> Duration {
     Duration::from_millis(base + jitter)
 }
 
-async fn follow_space(app: &AppHandle, space: Uuid) -> Result<(), ()> {
+async fn follow_space(app: &AppHandle, space: Uuid, failures: &mut usize) -> Result<(), ()> {
     RECHECK.store(false, Ordering::SeqCst);
     PUSH.store(false, Ordering::SeqCst);
+    let listening = watched(app, space).await;
+
     push(app, space, true).await?;
-    let mut notices = watched(app, space).await?;
+    let mut notices = listening?;
+
+    *failures = 0;
     let _live = Live::begin();
     let mut full_at = Instant::now() + FULL_EVERY;
 

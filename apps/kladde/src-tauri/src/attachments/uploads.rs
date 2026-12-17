@@ -97,6 +97,14 @@ pub fn resume(app: &AppHandle) {
     }
 }
 
+pub fn restart(app: &AppHandle) {
+    resume(app);
+
+    if let Some(drive) = crate::sync::drive_sync::followed() {
+        start_upload(app, drive);
+    }
+}
+
 pub fn verify_again(app: &AppHandle, space: Uuid) {
     if let Some(uploads) = app.try_state::<Uploads>()
         && let Ok(mut verified) = uploads.verified.lock()
@@ -819,6 +827,7 @@ async fn check_upload_status(
         }
         StatusCode::INSUFFICIENT_STORAGE => Err(STORAGE_FULL.into()),
         StatusCode::UNAUTHORIZED => Err(UPLOAD_DENIED.into()),
+        StatusCode::TOO_MANY_REQUESTS => Err(UPLOAD_FAILED.into()),
         status if status.is_client_error() => Err(UPLOAD_REFUSED.into()),
         _ => Err(UPLOAD_FAILED.into()),
     }
@@ -854,7 +863,7 @@ pub fn pause_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), String
 pub fn resume_transfers(app: AppHandle, vault: State<Vault>) -> Result<(), String> {
     vault.access(&app, |store| store.clear_state(PAUSED_KEY))?;
     transfers::set_paused(false);
-    resume(&app);
+    restart(&app);
     downloads::wake();
     crate::sync::live_watch::wake(&app);
 

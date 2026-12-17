@@ -617,7 +617,7 @@ pub fn drive_set_offline(
     let _ = trimmed(&app, &vault, false);
 
     reconcile(&app);
-    crate::attachments::uploads::resume(&app);
+    crate::attachments::uploads::restart(&app);
     crate::sync::live_watch::wake(&app);
 
     Ok(())
