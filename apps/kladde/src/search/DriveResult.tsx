@@ -1,12 +1,18 @@
 import { HardDrive } from "lucide-react";
-import type { DriveFound } from "../drive/searching";
+import type { DriveItem } from "../drive/drive";
+import type { DriveHit } from "../drive/searching";
 import { DriveThumb } from "../drive/DriveThumb";
 import type { T } from "../locale/locale";
 import { Highlight } from "./Highlight";
 
-function detailOf(found: DriveFound, query: string, t: T) {
-  const { hit } = found;
+export interface DriveEntry {
+  item: DriveItem;
+  place: string;
+  hit?: DriveHit;
+}
 
+function detailOf(hit: DriveHit | undefined, query: string, t: T) {
+  if (!hit) return null;
   if (hit.snippet) return <Highlight text={hit.snippet} query={query} />;
   if (hit.label && hit.matched)
     return t("driveRecognized").replace("{label}", hit.matched);
@@ -22,12 +28,12 @@ export function DriveResult({
   open,
 }: {
   space: string;
-  found: DriveFound;
+  found: DriveEntry;
   query: string;
   t: T;
   open: () => void;
 }) {
-  const detail = detailOf(found, query, t);
+  const detail = detailOf(found.hit, query, t);
 
   return (
     <button className="drive-result" onClick={open}>

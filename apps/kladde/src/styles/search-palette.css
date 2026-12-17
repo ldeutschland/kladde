@@ -291,9 +291,30 @@
 }
 .palettebody:has(.searchbox input:focus)
   .results
-  > .search-result:first-of-type
-  > button:first-child {
+  > :is(
+    .search-result:first-of-type > button:first-child,
+    h4:first-child + .drive-result
+  ) {
   background: var(--hover);
+}
+.searchscopes {
+  flex: none;
+  align-self: flex-start;
+  margin: 10px 12px 2px;
+}
+.searchscopes > button {
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.results .showmore {
+  color: var(--accent-text);
+  font-size: 13px;
+}
+.results .showmore > svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: inherit;
 }
 .results button > svg.lucide {
   color: var(--muted);

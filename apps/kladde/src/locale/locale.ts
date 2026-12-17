@@ -572,6 +572,8 @@ const copy = {
   searchMeaning: ["Bedeutung", "Meaning"],
   searchBoth: ["Beidem", "Both"],
   searchWordsShort: ["Wörter", "Words"],
+  searchScope: ["Suchen in", "Search in"],
+  driveAllResults: ["Alle Treffer im Drive", "All results in Drive"],
   searchWordsHint: [
     "Findet Seiten mit den eingegebenen Wörtern",
     "Finds pages with the words you type",
