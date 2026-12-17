@@ -761,7 +761,7 @@ const copy = {
   done: ["Fertig", "Done"],
   save: ["Speichern", "Save"],
   cancel: ["Abbrechen", "Cancel"],
-  saved: ["Lokal gespeichert", "Saved locally"],
+  saved: ["Gespeichert", "Saved"],
   saving: ["Wird gespeichert …", "Saving…"],
   unsaved: ["Nicht gespeichert", "Unsaved changes"],
   retry: ["Erneut versuchen", "Retry"],

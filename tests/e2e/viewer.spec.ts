@@ -170,7 +170,7 @@ test("keeps a version of the page before an edited file is saved", async ({
   page,
 }) => {
   await expect(page.locator("header.top").getByRole("status")).toHaveText(
-    "Lokal gespeichert",
+    "Gespeichert",
   );
   await page
     .locator(".pdfblock")
@@ -200,7 +200,7 @@ test("keeps a version of the page before an edited file is saved", async ({
 
 async function searchFor(page: Page, query: string) {
   await expect(page.locator("header.top").getByRole("status")).toHaveText(
-    "Lokal gespeichert",
+    "Gespeichert",
   );
   await page.keyboard.press("Meta+p");
   const palette = page.getByRole("dialog", { name: "Suche" });

@@ -23,7 +23,7 @@ test("writes a page, restarts and searches in a fresh editor", async ({
 
   await editor.click();
   await page.keyboard.type("Nordlicht im November");
-  await expect(page.getByRole("status")).toHaveText("Lokal gespeichert");
+  await expect(page.getByRole("status")).toHaveText("Gespeichert");
   await page.reload();
   await page
     .locator(".recents")
@@ -145,7 +145,7 @@ test("keeps 5000 indexed rows usable while scrolling", async ({
     .locator(".quick")
     .getByRole("button", { name: "Neue Datenbank" })
     .click();
-  await expect(page.getByRole("status")).toHaveText("Lokal gespeichert");
+  await expect(page.getByRole("status")).toHaveText("Gespeichert");
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}");
     const db = Object.values(data).find(
@@ -525,7 +525,7 @@ test("names a version, shows what changed since and restores it", async ({
 
   await editor.click();
   await page.keyboard.type("Treffen am Montag");
-  await expect(saved).toHaveText("Lokal gespeichert");
+  await expect(saved).toHaveText("Gespeichert");
   await openHistory();
   const history = page.getByRole("dialog", { name: "Verlauf" });
 
@@ -544,7 +544,7 @@ test("names a version, shows what changed since and restores it", async ({
   await editor.click();
   await page.keyboard.press("Meta+ArrowDown");
   await page.keyboard.type(" und Dienstag");
-  await expect(saved).toHaveText("Lokal gespeichert");
+  await expect(saved).toHaveText("Gespeichert");
   await openHistory();
   await named.click();
   await expect(history.locator(".difftext ins")).toContainText("Dienstag");
@@ -948,7 +948,7 @@ test("a page excluded from AI stays out of the panel, the tools and inline AI", 
   await editor.click();
   await page.keyboard.type("Streng privater Eintrag");
   await expect(title).toHaveValue("Tagebuch");
-  await expect(page.getByRole("status")).toHaveText("Lokal gespeichert");
+  await expect(page.getByRole("status")).toHaveText("Gespeichert");
   await page
     .locator("header")
     .getByRole("button", { name: "Seitenaktionen" })
@@ -1184,7 +1184,7 @@ test("shows readable page text next to an audio note and jumps to it", async ({
   await recorder.getByRole("button", { name: "Fertig" }).click();
   await expect(editor.locator('[data-content-type="audio"]')).toHaveCount(1);
   await expect(page.locator("header.top").getByRole("status")).toHaveText(
-    "Lokal gespeichert",
+    "Gespeichert",
   );
   await page.keyboard.press("Meta+p");
   const palette = page.getByRole("dialog", { name: "Suche" });
