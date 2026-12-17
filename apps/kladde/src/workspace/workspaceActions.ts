@@ -42,6 +42,11 @@ function pageActionsFor(model: WorkspaceModel) {
     go(target, inNewTab);
   }
 
+  function openBlock(target: string, block: string, inNewTab = false) {
+    search.setReveal({ page: target, terms: [], block });
+    go(target, inNewTab);
+  }
+
   function openInDrive(item: DriveItem) {
     overlays.setModal(null);
     if (item.kind === "folder") return go(driveStep(item.id));
@@ -96,6 +101,7 @@ function pageActionsFor(model: WorkspaceModel) {
     openTab,
     go,
     openFound,
+    openBlock,
     openInDrive,
     showSearch,
     goBack,

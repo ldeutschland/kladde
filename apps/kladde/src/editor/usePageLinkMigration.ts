@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { BlockNoteEditor } from "@blocknote/core";
-import { linkedPage } from "../notebook/links";
+import { linkedBlock, linkedPage } from "../notebook/links";
 
 type Transaction = Parameters<Parameters<BlockNoteEditor["transact"]>[0]>[0];
 type DocNode = Transaction["doc"];
@@ -10,14 +10,17 @@ interface LinkedText {
   from: number;
   to: number;
   page: string;
+  block?: string;
   marks: readonly Mark[];
 }
 
 function pageLinkOf(marks: readonly Mark[]) {
   const link = marks.find((mark) => mark.type.name === "link");
-  const page = link ? linkedPage(String(link.attrs.href ?? "")) : null;
+  const href = String(link?.attrs.href ?? "");
+  const page = linkedPage(href);
+  const target = page ? { page, block: undefined } : linkedBlock(href);
 
-  return link && page ? { link, page } : null;
+  return link && target ? { link, ...target } : null;
 }
 
 function linkedTexts(doc: DocNode) {
@@ -30,12 +33,18 @@ function linkedTexts(doc: DocNode) {
     const last = found.at(-1);
     const to = pos + node.nodeSize;
 
-    if (last?.to === pos && last.page === linked.page) last.to = to;
+    if (
+      last?.to === pos &&
+      last.page === linked.page &&
+      last.block === linked.block
+    )
+      last.to = to;
     else
       found.push({
         from: pos,
         to,
         page: linked.page,
+        block: linked.block,
         marks: linked.link.removeFromSet(node.marks),
       });
 
@@ -69,7 +78,7 @@ export function convertPageLinks(editor: BlockNoteEditor) {
       tr.replaceWith(
         text.from,
         text.to,
-        type.create({ page: text.page }, null, text.marks),
+        type.create({ page: text.page, block: text.block }, null, text.marks),
       );
     tr.setMeta("addToHistory", false);
   });

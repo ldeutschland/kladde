@@ -7,7 +7,8 @@ import { FileText, Mic, PenLine, Sparkles, Table2 } from "lucide-react";
 import type { Entry, Notebook } from "../notebook/notebook";
 import type { T, Word } from "../locale/locale";
 import { CALLOUT_KINDS, insertCallout } from "./callouts";
-import { insertPageLink, pageSuggestions } from "./pageLinks";
+import { insertDay, insertPageLink, pageSuggestions } from "./pageLinks";
+import { localDay } from "./dateChip";
 
 const ICON_SIZE = 18;
 const AUDIO_ALIASES = [
@@ -25,7 +26,6 @@ export interface SuggestionMenusProps {
   book: Notebook;
   entry: Entry;
   t: T;
-  lang: string;
   open: (id: string) => void;
   record?: () => void;
   startInline?: (action?: Word) => void;
@@ -123,14 +123,27 @@ function slashItems(props: SuggestionMenusProps, query: string) {
   );
 }
 
+function dayItems({ editor, t }: SuggestionMenusProps, query: string) {
+  return filterSuggestionItems(
+    [
+      {
+        title: t("today"),
+        aliases: ["today", "heute", "date", "datum"],
+        onItemClick: () => insertDay(editor, localDay()),
+      },
+      {
+        title: t("tomorrow"),
+        aliases: ["tomorrow", "morgen", "date", "datum"],
+        onItemClick: () => insertDay(editor, localDay(1)),
+      },
+    ],
+    query,
+  );
+}
+
 export function SuggestionMenus(props: SuggestionMenusProps) {
   const { editor, book, t } = props;
   const mentions = (query: string) => pageSuggestions(editor, book, t, query);
-  const today = {
-    title: t("date"),
-    onItemClick: () =>
-      editor.insertInlineContent(new Date().toLocaleDateString(props.lang)),
-  };
 
   return (
     <>
@@ -140,7 +153,10 @@ export function SuggestionMenus(props: SuggestionMenusProps) {
       />
       <SuggestionMenuController
         triggerCharacter="@"
-        getItems={async (query) => [...mentions(query), today]}
+        getItems={async (query) => [
+          ...mentions(query),
+          ...dayItems(props, query),
+        ]}
       />
       <SuggestionMenuController
         triggerCharacter="[["

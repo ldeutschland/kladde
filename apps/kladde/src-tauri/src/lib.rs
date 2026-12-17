@@ -103,6 +103,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         platform::platform,
+        platform::print_page,
         capture::share_extension_inbox::shared_items,
         capture::share_extension_inbox::shared_item,
         capture::share_extension_inbox::finish_shared_item,

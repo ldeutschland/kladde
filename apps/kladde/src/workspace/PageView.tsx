@@ -51,6 +51,7 @@ export interface EditorSetup {
   reveal: Reveal | null;
   revealed: () => void;
   record: () => void;
+  openBlock: (id: string, block: string, inNewTab: boolean) => void;
 }
 
 function ChildPages({
@@ -359,6 +360,7 @@ function PageContent({
           mobile={mobile}
           dark={setup.dark}
           open={link.go}
+          openBlock={setup.openBlock}
           register={editor.register}
           ai={setup.ai}
           setupAi={setup.setupAi}

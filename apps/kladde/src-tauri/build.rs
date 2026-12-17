@@ -356,6 +356,7 @@ fn build_tauri() {
         "drive_import_shared",
         "finish_shared_drive_item",
         "haptic",
+        "print_page",
         "chrome",
         "remember_screen",
         "app_shortcut_requests",

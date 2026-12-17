@@ -32,6 +32,7 @@ import { SelectionMarks } from "./SelectionMarks";
 import { openLink } from "./openLink";
 import { calloutMenu } from "./callouts";
 import { Outline } from "./Outline";
+import { BlockSideMenu } from "./BlockMenu";
 import { setPageLinkContext } from "./pageLinkSpec";
 
 const EDITOR_LINK = ".bn-editor a[href]";
@@ -44,6 +45,7 @@ export interface EditorProps {
   lang: string;
   t: T;
   open: (id: string, inNewTab?: boolean) => void;
+  openBlock?: (id: string, block: string, inNewTab: boolean) => void;
   register: (editor: BlockNoteEditor | null) => void;
   mobile: boolean;
   dark: boolean;
@@ -99,7 +101,9 @@ export function Editor(props: EditorProps) {
     t,
     lang: props.lang,
     open: props.open,
+    openBlock: props.openBlock,
     notify,
+    current: entry.id,
   });
   useReveal({ ...props, editor, section, view: viewer.setViewing });
   const selection = useBlockSelection(editor, section, !mobile);
@@ -154,11 +158,12 @@ export function Editor(props: EditorProps) {
         slashMenu={false}
         formattingToolbar={false}
         linkToolbar={false}
-        sideMenu={!mobile}
+        sideMenu={false}
         onChange={() => storePlainText(editor, entry)}
       >
         {(!mobile || marking) && <FormattingBar t={t} askAi={askAi} />}
         <LinkBar />
+        {!mobile && <BlockSideMenu />}
         <SuggestionMenus
           {...props}
           editor={editor}

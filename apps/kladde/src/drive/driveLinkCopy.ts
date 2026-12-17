@@ -1,5 +1,5 @@
 import { FILE_ID } from "../files/attachments";
-import { pageLink } from "../notebook/links";
+import { blockIdOf, pageIdOf, pageLink } from "../notebook/links";
 import { command } from "../platform/native";
 
 const MAX_LINKED = 50;
@@ -23,29 +23,44 @@ export function escapedText(text: string) {
   return text.replace(/[&<>"']/g, (char) => ESCAPED[char]);
 }
 
+function anchorMarkup(href: string, name: string) {
+  return `<a href="${href}">${escapedText(name)}</a>`;
+}
+
 export function linkMarkup(id: string, name: string) {
   if (!FILE_ID.test(id)) throw Error("Invalid link");
 
-  return `<a href="${pageLink(id)}">${escapedText(name)}</a>`;
+  return anchorMarkup(pageLink(id), name);
 }
 
-async function writeRich(id: string, name: string) {
-  const html = new Blob([linkMarkup(id, name)], { type: "text/html" });
-  const text = new Blob([pageLink(id)], { type: "text/plain" });
+async function writeRich(href: string, name: string) {
+  const html = new Blob([anchorMarkup(href, name)], { type: "text/html" });
+  const text = new Blob([href], { type: "text/plain" });
 
   await navigator.clipboard.write([
     new ClipboardItem({ "text/html": html, "text/plain": text }),
   ]);
 }
 
-export async function copyDriveLink(id: string, name: string) {
-  if (!FILE_ID.test(id)) throw Error("Invalid link");
+async function copyLink(href: string, name: string) {
   if (typeof ClipboardItem === "function")
-    return writeRich(id, name).catch(() =>
-      navigator.clipboard.writeText(pageLink(id)),
+    return writeRich(href, name).catch(() =>
+      navigator.clipboard.writeText(href),
     );
 
-  await navigator.clipboard.writeText(pageLink(id));
+  await navigator.clipboard.writeText(href);
+}
+
+export async function copyDriveLink(id: string, name: string) {
+  if (!FILE_ID.test(id)) throw Error("Invalid link");
+  await copyLink(pageLink(id), name);
+}
+
+export async function copyPageLink(page: string, block: string, name: string) {
+  const id = pageIdOf(page);
+
+  if (!id || !blockIdOf(block)) throw Error("Invalid link");
+  await copyLink(pageLink(id, block), name);
 }
 
 function checkedLink(value: unknown): LinkedPage | null {

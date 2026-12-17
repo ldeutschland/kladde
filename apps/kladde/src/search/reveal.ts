@@ -1,6 +1,7 @@
 export interface Reveal {
   page: string;
   terms: string[];
+  block?: string;
   file?: string;
   index?: number;
   found?: string;

@@ -11,13 +11,16 @@ import {
   Mic,
   MoveHorizontal,
   Pencil,
+  Printer,
   Search,
   Share,
   Star,
   Table2,
   Trash2,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Notebook, Page } from "../notebook/notebook";
+import { countWords, readingMinutes } from "../notebook/wordCount";
 import type { T } from "../locale/locale";
 import { Popover, listKeys } from "../ui/dialog";
 import { ROLE_LABELS, exclusionSource, pageRole } from "../ai/aiPages";
@@ -243,12 +246,14 @@ function ShareItems({
   current,
   mobile,
   actions,
+  print,
 }: {
   page: Page;
   t: T;
   current: boolean;
   mobile: boolean;
   actions: PageMenuActions;
+  print?: () => void;
 }) {
   return (
     <>
@@ -269,7 +274,58 @@ function ShareItems({
         {mobile ? <Share /> : <Download />}
         {mobile ? t("shareFile") : t("export")}
       </button>
+      {print && current && page.kind !== "database" && (
+        <button onClick={print}>
+          <Printer />
+          {t("printPage")}
+        </button>
+      )}
     </>
+  );
+}
+
+function useWordCount(book: Notebook, page: Page, lang: string) {
+  const [words, setWords] = useState<number | null>(null);
+
+  useEffect(() => {
+    let current = true;
+
+    void book.load(page.id).then((entry) => {
+      const text = String(entry.doc.getMap("meta").get("text") ?? "");
+
+      if (current) setWords(countWords(text, lang));
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [book, page.id, lang]);
+
+  return words;
+}
+
+function WordCount({
+  book,
+  page,
+  lang,
+  t,
+}: {
+  book: Notebook;
+  page: Page;
+  lang: string;
+  t: T;
+}) {
+  const words = useWordCount(book, page, lang);
+
+  if (!words) return null;
+  const counted = t(words === 1 ? "wordCountOne" : "wordCount");
+  const minutes = String(readingMinutes(words));
+
+  return (
+    <footer>
+      {counted.replace("{n}", words.toLocaleString(lang))} ·{" "}
+      {t("readingTime").replace("{n}", minutes)}
+    </footer>
   );
 }
 
@@ -283,6 +339,7 @@ export function PageMenu({
   lang,
   mobile,
   actions,
+  print,
 }: {
   book: Notebook;
   page: Page;
@@ -293,6 +350,7 @@ export function PageMenu({
   lang: string;
   mobile: boolean;
   actions: PageMenuActions;
+  print: () => void;
 }) {
   return (
     <Popover anchor={anchor} label={t("actions")} close={close}>
@@ -322,6 +380,7 @@ export function PageMenu({
           current={current}
           mobile={mobile}
           actions={actions}
+          print={mobile ? undefined : print}
         />
         {!isFixedAiPage(book, page.id) && (
           <>
@@ -335,6 +394,9 @@ export function PageMenu({
         <footer>
           {t("editedAt")} {since(book.editedAt(page), lang, t)}
         </footer>
+        {current && page.kind !== "database" && (
+          <WordCount book={book} page={page} lang={lang} t={t} />
+        )}
       </div>
     </Popover>
   );

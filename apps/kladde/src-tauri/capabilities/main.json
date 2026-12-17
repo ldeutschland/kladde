@@ -15,6 +15,7 @@
     "allow-drive-import-shared",
     "allow-finish-shared-drive-item",
     "allow-haptic",
+    "allow-print-page",
     "allow-chrome",
     "allow-remember-screen",
     "allow-app-shortcut-requests",
