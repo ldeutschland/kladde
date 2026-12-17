@@ -142,6 +142,12 @@ export function visibleRows(
   return { first: Math.min(first, last), last: Math.max(last, 0) };
 }
 
+export function rowsInList(span: RowSpan, rows: number): RowSpan {
+  const first = Math.max(0, Math.min(span.first, rows - OVERSCAN_ROWS));
+
+  return { first, last: Math.min(rows, Math.max(span.last, first + 1)) };
+}
+
 export function jumpTarget(names: string[], typed: string, lang: string) {
   const wanted = typed.normalize("NFC").toLocaleLowerCase(lang);
 

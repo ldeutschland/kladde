@@ -238,9 +238,9 @@ export function DrivePreview(props: PreviewProps) {
       <div className="drivepreviewbody" onKeyDown={stepKeys(props.step)}>
         <PreviewConflict {...props} />
         {shown.kind === "media" ? (
-          <MediaPreview {...props} />
+          <MediaPreview key={shown.revision.id} {...props} />
         ) : (
-          <TextPreview {...props} />
+          <TextPreview key={shown.revision.id} {...props} />
         )}
         <PreviewSteps {...props} />
       </div>

@@ -241,10 +241,14 @@ function keyName(e: KeyboardEvent) {
   return (e.shiftKey ? "shift+" : "") + e.key.toLowerCase();
 }
 
+function insideView(e: KeyboardEvent) {
+  return e.target instanceof Node && e.currentTarget.contains(e.target);
+}
+
 function viewKeys(e: KeyboardEvent, handlers: ViewKeys) {
   const command = e.metaKey || e.ctrlKey;
 
-  if (!command || typing(e.target)) return;
+  if (!command || typing(e.target) || !insideView(e)) return;
   const run = handlers[keyName(e)];
 
   if (!run) return;

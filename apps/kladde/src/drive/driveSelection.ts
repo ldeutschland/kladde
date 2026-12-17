@@ -22,7 +22,7 @@ function ranged(selection: Selection, order: string[], id: string): Selection {
   if (from < 0 || to < 0) return { ids: [id], anchor: id };
   const [start, end] = from < to ? [from, to] : [to, from];
 
-  return { ids: order.slice(start, end + 1), anchor: selection.anchor };
+  return { ids: order.slice(start, end + 1), anchor: selection.anchor ?? id };
 }
 
 export function clicked(

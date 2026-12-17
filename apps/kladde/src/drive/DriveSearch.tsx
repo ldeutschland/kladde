@@ -74,14 +74,31 @@ const EMPTY: DriveResults = { found: [], pending: 0, more: false };
 
 interface Shown {
   key: string;
-  results: DriveResults | null;
+  pages: DriveResults[];
   failed: boolean;
 }
 
-function joined(earlier: Shown | null, key: string, found: DriveResults) {
-  if (earlier?.key !== key || !earlier.results) return found;
+function withPage(
+  earlier: Shown | null,
+  key: string,
+  offset: number,
+  page: DriveResults,
+): Shown {
+  const kept = earlier?.key === key ? earlier.pages : [];
 
-  return { ...found, found: [...earlier.results.found, ...found.found] };
+  return {
+    key,
+    pages: [...kept.slice(0, offset / PAGE_SIZE), page],
+    failed: false,
+  };
+}
+
+function merged(pages: DriveResults[]): DriveResults | null {
+  const last = pages.at(-1);
+
+  if (!last) return null;
+
+  return { ...last, found: pages.flatMap((page) => page.found) };
 }
 
 function useResults(
@@ -98,19 +115,17 @@ function useResults(
   const [shown, setShown] = useState<Shown | null>(null);
   const offset = paging.key === key ? paging.offset : 0;
 
+  if (paging.key !== key) setPaging({ key, offset: 0 });
+
   useEffect(() => {
     if (!active) return;
     let current = true;
     const timer = setTimeout(() => {
       searchDrive(drive, wanted, filters, folder, offset, root).then(
-        (found) =>
+        (page) =>
           current &&
-          setShown((earlier) => ({
-            key,
-            results: offset ? joined(earlier, key, found) : found,
-            failed: false,
-          })),
-        () => current && setShown({ key, results: null, failed: true }),
+          setShown((earlier) => withPage(earlier, key, offset, page)),
+        () => current && setShown({ key, pages: [], failed: true }),
       );
     }, SEARCH_DELAY_MS);
 
@@ -121,12 +136,13 @@ function useResults(
   }, [drive, wanted, filters, folder, offset, root, active, key]);
 
   const mine = active && shown?.key === key ? shown : null;
+  const loaded = mine?.pages.length ?? 0;
 
   return {
     active,
-    results: mine?.results ?? null,
+    results: mine ? merged(mine.pages) : null,
     failed: mine?.failed ?? false,
-    loadMore: () => setPaging({ key, offset: offset + PAGE_SIZE }),
+    loadMore: () => setPaging({ key, offset: loaded * PAGE_SIZE }),
   };
 }
 

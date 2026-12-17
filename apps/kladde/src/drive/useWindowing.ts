@@ -1,5 +1,10 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { visibleRows, type Layout, type RowSpan } from "./driveLayout";
+import {
+  rowsInList,
+  visibleRows,
+  type Layout,
+  type RowSpan,
+} from "./driveLayout";
 
 const WINDOW_FROM = 200;
 const FIRST_ROWS = 40;
@@ -82,7 +87,10 @@ export function useWindowing(
     };
   }, [entriesRef, windowed, count, layout, large]);
 
-  return windowed ? { span, ...metrics } : null;
+  if (!windowed) return null;
+  const rows = Math.ceil(count / metrics.columns);
+
+  return { span: rowsInList(span, rows), ...metrics };
 }
 
 export type Windowing = ReturnType<typeof useWindowing>;

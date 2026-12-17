@@ -321,28 +321,38 @@ fn settled(
     Ok(())
 }
 
-fn first_try(job: &AttachmentJob) -> bool {
+fn was_tried(job: &AttachmentJob) -> bool {
+    TRIED_THUMBNAILS
+        .lock()
+        .map_or(true, |tried| tried.contains(&(job.doc, job.file)))
+}
+
+fn mark_tried(job: &AttachmentJob) {
     let Ok(mut tried) = TRIED_THUMBNAILS.lock() else {
-        return false;
+        return;
     };
 
     if tried.len() >= MAX_TRIED_THUMBNAILS {
         tried.clear();
     }
 
-    tried.insert((job.doc, job.file))
+    tried.insert((job.doc, job.file));
 }
 
 async fn local_thumbnail(app: &AppHandle, vault: &Vault, job: &AttachmentJob) -> Option<Vec<u8>> {
     let parts = parts_of(app, vault, job.space, job.doc, job.file).ok()?;
 
     if parts.len() > MAX_TEXT_PARTS {
+        mark_tried(job);
+
         return None;
     }
 
     let plain = local_revision_bytes(app, vault, job.space, job.doc, &parts).ok()??;
-    let handle = app.clone();
-    let made = tauri::async_runtime::spawn_blocking(move || thumbnail(&handle, &plain, ""));
+    let (handle, name) = (app.clone(), job.name.clone());
+
+    mark_tried(job);
+    let made = tauri::async_runtime::spawn_blocking(move || thumbnail(&handle, &plain, &name));
 
     made.await.ok().filter(|thumb| !thumb.is_empty())
 }
@@ -373,7 +383,7 @@ pub async fn complete_thumbnail(
 ) {
     let _one = COMPLETING.lock().await;
 
-    if !crate::platform::app_lifecycle::may_derive() || !first_try(&job) {
+    if !crate::platform::app_lifecycle::may_derive() || was_tried(&job) {
         return;
     }
 

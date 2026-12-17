@@ -11,7 +11,7 @@ use crate::{
     },
 };
 
-use kladde_store::{AttachmentJob, DRIVE, DerivedBlob, FILE, Store};
+use kladde_store::{AttachmentJob, DRIVE, DerivedBlob, FILE, Store, file_state};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use tauri::{
@@ -195,17 +195,31 @@ pub(super) fn small_enough_for_thumbnail(parts: usize) -> bool {
     parts <= MAX_THUMBNAIL_PARTS
 }
 
+fn revision_name(store: &Store, doc: Uuid, file: Uuid) -> Result<String, kladde_store::Error> {
+    let Some(note) = store.get(doc)? else {
+        return Ok(String::new());
+    };
+
+    let mut revisions = file_state(&note.data)?.revisions.into_iter();
+
+    Ok(revisions
+        .find(|revision| revision.id == file)
+        .map(|revision| revision.name)
+        .unwrap_or_default())
+}
+
 fn complete_later(app: &AppHandle, space: Uuid, doc: Uuid, file: Uuid, card: DerivedBlob) {
     let app = app.clone();
-    let job = AttachmentJob {
-        space,
-        doc,
-        file,
-        name: String::new(),
-    };
 
     tauri::async_runtime::spawn(async move {
         let vault = app.state::<Vault>();
+        let named = vault.read(&app, |store| revision_name(store, doc, file));
+        let job = AttachmentJob {
+            space,
+            doc,
+            file,
+            name: named.unwrap_or_default(),
+        };
 
         derive::complete_thumbnail(&app, &vault, job, card).await;
     });
