@@ -2130,8 +2130,8 @@ const copy = {
   menuBarTransferring: ["Dateien werden übertragen …", "Transferring files …"],
   menuBarPaused: ["Übertragungen pausiert", "Transfers paused"],
   menuBarClosed: [
-    "Kladde ist beendet. Öffne Kladde, um das Drive abzugleichen.",
-    "Kladde is not running. Open Kladde to sync the Drive.",
+    "Kladde läuft nicht. Starte Kladde, um dein Drive zu synchronisieren.",
+    "Kladde is not running. Start Kladde to sync your Drive.",
   ],
 } as const;
 
