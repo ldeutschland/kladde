@@ -22,7 +22,7 @@ function CopyLinkItem() {
   const context = pageLinkContextOf(editor);
   const block = useExtensionState(SideMenuExtension, {
     editor,
-    selector: (state) => state?.block.id,
+    selector: (state) => state?.blockId,
   });
   const page = context?.current && context.book.pages.get(context.current);
 

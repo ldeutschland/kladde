@@ -1,5 +1,4 @@
 import {
-  BasicTextStyleButton,
   FormattingToolbar,
   FormattingToolbarController,
   getFormattingToolbarItems,
@@ -35,12 +34,8 @@ function toolbarItems(t: T) {
         <ColorButton key="colorButton" t={t} />,
       ];
     if (HIDDEN_TOOLS.has(String(item.key))) return [];
-    if (item.key !== "strikeStyleButton") return [item];
 
-    return [
-      item,
-      <BasicTextStyleButton basicTextStyle="code" key="codeStyleButton" />,
-    ];
+    return [item];
   });
 }
 

@@ -18,6 +18,7 @@ export const CALLOUTS: Callout[] = [
   { kind: "CAUTION", color: "red", icon: "🚨" },
 ];
 const MARKER = /^\[!([a-z]+)\][ \t]*\n?[ \t]*/i;
+const ESCAPED_MARKER = /^([ \t]*(?:>[ \t]*)+)\\\[!([a-z]+)\\\]/gim;
 
 export const LEADING_EMOJI =
   /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|‍|️)*/u;
@@ -103,12 +104,15 @@ function summaryLine(block: Block) {
   return row.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;");
 }
 
-export function blockMarkdown(block: Block): string {
-  const editor = blockEditor();
+function calloutMarkdown(blocks: Block[]) {
+  return blockEditor()
+    .blocksToMarkdownLossy(blocks.map(markCallouts))
+    .replace(ESCAPED_MARKER, "$1[!$2]");
+}
 
-  if (block.type !== "toggleListItem")
-    return editor.blocksToMarkdownLossy([markCallouts(block)]);
-  const body = editor.blocksToMarkdownLossy(block.children.map(markCallouts));
+export function blockMarkdown(block: Block): string {
+  if (block.type !== "toggleListItem") return calloutMarkdown([block]);
+  const body = calloutMarkdown(block.children);
   const summary = "<details><summary>" + summaryLine(block) + "</summary>";
 
   return [summary, body.trim(), "</details>"].join("\n\n") + "\n";

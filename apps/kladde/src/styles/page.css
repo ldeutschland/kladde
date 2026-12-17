@@ -282,24 +282,28 @@
 }
 html .bn-root,
 html .bn-root[data-color-scheme] {
-  --bn-colors-editor-text: var(--text);
-  --bn-colors-editor-background: transparent;
-  --bn-colors-menu-text: var(--text);
-  --bn-colors-menu-background: var(--popover);
-  --bn-colors-tooltip-text: var(--text);
-  --bn-colors-tooltip-background: var(--popover);
-  --bn-colors-hovered-text: var(--text);
-  --bn-colors-hovered-background: var(--hover-strong);
-  --bn-colors-selected-text: var(--accent-text);
-  --bn-colors-selected-background: transparent;
-  --bn-colors-disabled-text: var(--light);
-  --bn-colors-disabled-background: transparent;
-  --bn-colors-shadow: rgba(15, 15, 15, 0.15);
-  --bn-colors-border: var(--border);
-  --bn-colors-side-menu: var(--light);
-  --bn-font-family: var(--font);
-  --bn-border-radius: 6px;
-  --bn-shadow-medium: var(--shadow);
+  --bn-text-color-primary: var(--text);
+  --bn-background-color-editor: transparent;
+  --bn-text-color-menu: var(--text);
+  --bn-background-color-menu: var(--popover);
+  --bn-text-color-tooltip: var(--text);
+  --bn-background-color-tooltip: var(--popover);
+  --bn-text-color-hovered: var(--text);
+  --bn-background-color-hovered: var(--hover-strong);
+  --bn-text-color-selected: var(--accent-text);
+  --bn-background-color-selected: transparent;
+  --bn-text-color-disabled: var(--light);
+  --bn-background-color-disabled: transparent;
+  --bn-text-color-muted: var(--light);
+  --bn-border-color: var(--border);
+  --bn-font-family-default: var(--font);
+  --bn-shadow-default: var(--shadow);
+  --bn-shadow-subtle: 0 2px 6px var(--border);
+  --bn-editor-indent-guide-color: var(--light);
+  --bn-toggle-add-button-color: var(--light);
+  --bn-emoji-picker-focus-ring-color: var(--light);
+  --bn-menu-item-radius: 6px;
+  --bn-menu-item-hover-background: var(--hover);
 }
 .writing .bn-editor {
   padding-inline: 0;
@@ -651,7 +655,7 @@ html .bn-mantine .bn-panel .mantine-Button-root {
     background: var(--hover-strong);
   }
 }
-html .bn-mantine .bn-select .mantine-Menu-item,
+html .bn-mantine .bn-toolbar-select .mantine-Menu-item,
 html .bn-mantine .bn-menu-dropdown .mantine-Menu-item,
 html .bn-mantine .bn-table-handle-menu .mantine-Menu-item {
   height: auto;
@@ -748,13 +752,13 @@ html .bn-mantine .bn-toolbar .mantine-ActionIcon-root {
 .paintbar[data-rainbow] {
   background: linear-gradient(
     90deg,
-    var(--bn-colors-highlights-red-text),
-    var(--bn-colors-highlights-orange-text),
-    var(--bn-colors-highlights-yellow-text),
-    var(--bn-colors-highlights-green-text),
-    var(--bn-colors-highlights-blue-text),
-    var(--bn-colors-highlights-purple-text),
-    var(--bn-colors-highlights-pink-text)
+    var(--bn-highlight-red-text),
+    var(--bn-highlight-orange-text),
+    var(--bn-highlight-yellow-text),
+    var(--bn-highlight-green-text),
+    var(--bn-highlight-blue-text),
+    var(--bn-highlight-purple-text),
+    var(--bn-highlight-pink-text)
   );
 }
 html .bn-mantine .paintpalette {

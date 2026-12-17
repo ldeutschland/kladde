@@ -23,7 +23,9 @@ test("writes a page, restarts and searches in a fresh editor", async ({
 
   await editor.click();
   await page.keyboard.type("Nordlicht im November");
-  await expect(page.getByRole("status")).toHaveText("Gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
   await page.reload();
   await page
     .locator(".recents")
@@ -145,7 +147,9 @@ test("keeps 5000 indexed rows usable while scrolling", async ({
     .locator(".quick")
     .getByRole("button", { name: "Neue Datenbank" })
     .click();
-  await expect(page.getByRole("status")).toHaveText("Gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}");
     const db = Object.values(data).find(
@@ -948,7 +952,9 @@ test("a page excluded from AI stays out of the panel, the tools and inline AI", 
   await editor.click();
   await page.keyboard.type("Streng privater Eintrag");
   await expect(title).toHaveValue("Tagebuch");
-  await expect(page.getByRole("status")).toHaveText("Gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
   await page
     .locator("header")
     .getByRole("button", { name: "Seitenaktionen" })

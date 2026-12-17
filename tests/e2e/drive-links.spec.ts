@@ -97,7 +97,9 @@ test("links a Drive file into a page through its tab and opens it", async ({
 
   await expect(chip).toContainText("Plan.txt");
   await expect(chip.locator(".pagelinksize")).toHaveText("6 Byte");
-  await expect(page.getByRole("status")).toHaveText("Gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
 
   await chip.click();
   await expect(page.locator(".drivetext")).toHaveText("Inhalt");
