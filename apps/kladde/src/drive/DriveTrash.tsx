@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react";
-import { HardDrive, RotateCcw, Trash2, X } from "lucide-react";
+import { RotateCcw, Trash2, X } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook, Page } from "../notebook/notebook";
 import { useAsk } from "../ui/dialog";
@@ -15,7 +15,9 @@ import type { MenuEntry } from "../workspace/nativeMenus";
 import { driveItem, type DriveItem } from "./drive";
 import { iconOf } from "./driveIcons";
 import { formatBytes, formatDate } from "./driveFormat";
-import { DRIVE_ROOT } from "./driveSteps";
+import { DRIVE_TRASH } from "./driveSteps";
+import { SectionBar } from "./DriveSections";
+import { useStickyBar } from "./useStickyBar";
 import { useGuard, type Guard } from "./guard";
 import { useFocusOnArrival } from "./useFocusOnArrival";
 
@@ -97,35 +99,6 @@ function TrashRow({
   );
 }
 
-function TrashBar({
-  open,
-  t,
-  empty,
-}: {
-  open: (step: string) => void;
-  t: T;
-  empty: (() => void) | null;
-}) {
-  return (
-    <div className="drivebar">
-      <nav className="drivecrumbs" aria-label={t("breadcrumb")}>
-        <button onClick={() => open(DRIVE_ROOT)}>
-          <HardDrive />
-          {t("drive")}
-        </button>
-        <span className="slash">/</span>
-        <button aria-current="page">{t("driveTrashTitle")}</button>
-      </nav>
-      {empty && (
-        <button className="danger" onClick={empty}>
-          <Trash2 />
-          {t("emptyTrash")}
-        </button>
-      )}
-    </div>
-  );
-}
-
 function emptyEntries(t: T, empty: (() => void) | null): MenuEntry[] {
   if (!empty) return [];
 
@@ -155,6 +128,7 @@ export function DriveTrash({
   const guard = useGuard(setProblem);
 
   useFocusOnArrival(step, viewRef);
+  useStickyBar(viewRef);
   const entries = trashed(drive);
   const empty = () => guard(() => emptyTrash(drive, ask, t));
   const menus = useViewMenus({
@@ -168,7 +142,23 @@ export function DriveTrash({
 
   return (
     <article className="driveview" ref={viewRef} data-view={step} tabIndex={-1}>
-      <TrashBar open={open} t={t} empty={entries.length ? empty : null} />
+      <SectionBar
+        drive={drive}
+        current={DRIVE_TRASH}
+        title={t("driveTrashTitle")}
+        open={open}
+        sections={!mobile}
+        guard={guard}
+        t={t}
+        lang={lang}
+      >
+        {entries.length > 0 && (
+          <button className="danger driveemptytrash" onClick={empty}>
+            <Trash2 />
+            {t("emptyTrash")}
+          </button>
+        )}
+      </SectionBar>
       {problem && (
         <p className="driveproblem" role="alert">
           {problem}

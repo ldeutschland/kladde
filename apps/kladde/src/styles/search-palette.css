@@ -7,6 +7,9 @@
 .shade:has(+ .peek) {
   background: rgba(15, 15, 15, 0.08);
 }
+.shade:has(+ .panel.ask) {
+  z-index: 42;
+}
 .panel {
   position: fixed;
   z-index: 31;

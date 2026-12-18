@@ -2,17 +2,19 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Clock,
   CloudOff,
+  CopyPlus,
+  Ellipsis,
+  FolderInput,
   FolderPlus,
   FolderUp,
   HardDrive,
   Info,
-  Pin,
   LayoutGrid,
   Rows3,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import type { T, Word } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
@@ -20,6 +22,8 @@ import { Select } from "../ui/Select";
 import { formatBytes } from "./driveFormat";
 import type { Notebook } from "../notebook/notebook";
 import { connectDrive, driveItem, folderTrail } from "./drive";
+import { bulkMenu, showMenuBelow } from "./driveMenus";
+import { DriveSections } from "./DriveSections";
 import type { DriveActions } from "./driveActions";
 import {
   SORT_KEYS,
@@ -29,13 +33,7 @@ import {
 } from "./driveLayout";
 import { useDropTarget, type Dropping } from "./DriveList";
 import { DriveSearchField, type DriveSearchState } from "./DriveSearch";
-import {
-  DRIVE_OFFLINE,
-  DRIVE_RECENT,
-  DRIVE_ROOT,
-  DRIVE_TRASH,
-  driveStep,
-} from "./driveSteps";
+import { DRIVE_ROOT, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
 import type { NativePick, PickSource } from "./nativePicking";
@@ -56,6 +54,9 @@ export interface ToolbarProps {
   inspecting: boolean;
   inspect: () => void;
   search: DriveSearchState;
+  chosen: string[];
+  clearSelection: () => void;
+  below: React.ReactNode;
   ask: Ask;
   guard: Guard;
   t: T;
@@ -288,7 +289,7 @@ function ViewControls(props: ToolbarProps) {
 }
 
 function DriveTools(props: ToolbarProps) {
-  const { drive, folder, t, guard, nativePick } = props;
+  const { folder, t, nativePick } = props;
   const pick = (files: File[]) => props.picked(files, folder);
   const nativeInto = (source: PickSource) => {
     const chosen = nativePick(source);
@@ -298,31 +299,8 @@ function DriveTools(props: ToolbarProps) {
 
   return (
     <div className="drivetools">
-      <SyncState {...props} />
       <ViewControls {...props} />
-      <TransfersButton drive={drive} guard={guard} t={t} lang={props.lang} />
-      <button
-        aria-label={t("driveRecent")}
-        title={t("driveRecent")}
-        onClick={() => props.open(DRIVE_RECENT)}
-      >
-        <Clock />
-      </button>
-      <button
-        aria-label={t("driveOffline")}
-        title={t("driveOffline")}
-        onClick={() => props.open(DRIVE_OFFLINE)}
-      >
-        <Pin />
-      </button>
-      <button
-        aria-label={t("driveTrashTitle")}
-        title={t("driveTrashTitle")}
-        onClick={() => props.open(DRIVE_TRASH)}
-      >
-        <Trash2 />
-      </button>
-      <button onClick={props.newFolder}>
+      <button className="drivenewfolder" onClick={props.newFolder}>
         <FolderPlus />
         {t("newFolder")}
       </button>
@@ -345,12 +323,74 @@ function DriveTools(props: ToolbarProps) {
   );
 }
 
+function SelectionTools({ actions, chosen, clearSelection, t }: ToolbarProps) {
+  const label = t("driveSelected").replace("{count}", String(chosen.length));
+
+  return (
+    <div className="driveselection" role="toolbar" aria-label={label}>
+      <span className="driveselectioncount">{label}</span>
+      <button onClick={() => actions.moveTo(chosen)}>
+        <FolderInput />
+        {t("driveMoveTo")}
+      </button>
+      <button onClick={() => actions.duplicate(chosen)}>
+        <CopyPlus />
+        {t("duplicate")}
+      </button>
+      <button className="danger" onClick={() => actions.trash(chosen)}>
+        <Trash2 />
+        {t("toTrash")}
+      </button>
+      <button
+        aria-label={t("driveMoreSelected")}
+        title={t("driveMoreSelected")}
+        onClick={(e) =>
+          showMenuBelow(e.currentTarget, bulkMenu(chosen, actions, t))
+        }
+      >
+        <Ellipsis />
+      </button>
+      <button
+        className="driveselectionclear"
+        aria-label={t("clearSelection")}
+        title={t("clearSelection")}
+        onClick={clearSelection}
+      >
+        <X />
+      </button>
+    </div>
+  );
+}
+
+function DriveStatus(props: ToolbarProps) {
+  const { drive, guard, t, lang } = props;
+
+  return (
+    <div className="drivestatus">
+      <SyncState {...props} />
+      <TransfersButton drive={drive} guard={guard} t={t} lang={lang} />
+    </div>
+  );
+}
+
 export function DriveToolbar(props: ToolbarProps) {
+  const selecting = props.chosen.length > 1;
+
   return (
     <div className="drivebar">
-      <DriveCrumbs {...props} />
-      <DriveSearchField search={props.search} t={props.t} />
-      <DriveTools {...props} />
+      <div className="drivebarline">
+        <DriveCrumbs {...props} />
+        <DriveSearchField search={props.search} t={props.t} />
+        <DriveStatus {...props} />
+      </div>
+      <div className="drivebarline drivetoolline">
+        <div className="drivetoolset" inert={selecting}>
+          <DriveSections current={DRIVE_ROOT} open={props.open} t={props.t} />
+          <DriveTools {...props} />
+        </div>
+        {selecting && <SelectionTools {...props} />}
+      </div>
+      {props.below}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react";
-import { FolderOpen, HardDrive, Pin } from "lucide-react";
+import { FolderOpen, Pin } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import { driveItem, drivePlace, type DriveItem } from "./drive";
@@ -7,7 +7,9 @@ import { useFileOpening } from "./driveActions";
 import { formatBytes } from "./driveFormat";
 import { iconOf } from "./driveIcons";
 import { DrivePreview } from "./DrivePreview";
-import { DRIVE_ROOT, driveStep } from "./driveSteps";
+import { DRIVE_OFFLINE, driveStep } from "./driveSteps";
+import { SectionBar } from "./DriveSections";
+import { useStickyBar } from "./useStickyBar";
 import { useFileStates, type FileSync } from "./fileStates";
 import { useGuard } from "./guard";
 import { PhoneDriveHead } from "./PhoneDriveHead";
@@ -79,29 +81,13 @@ function OfflineRow({
   );
 }
 
-function OfflineBar({ props }: { props: OfflineProps }) {
-  const { t, open } = props;
-
-  return (
-    <div className="drivebar">
-      <nav className="drivecrumbs" aria-label={t("breadcrumb")}>
-        <button onClick={() => open(DRIVE_ROOT)}>
-          <HardDrive />
-          {t("drive")}
-        </button>
-        <span className="slash">/</span>
-        <button aria-current="page">{t("driveOffline")}</button>
-      </nav>
-    </div>
-  );
-}
-
 export function DriveOffline(props: OfflineProps) {
   const { drive, step, t, lang, viewRef } = props;
   const [problem, setProblem] = useState("");
   const guard = useGuard(setProblem);
 
   useFocusOnArrival(step, viewRef);
+  useStickyBar(viewRef);
   const files = useFileOpening(drive, guard);
   const { pins, mode } = usePins(drive);
   const all = driveFiles(drive, lang);
@@ -131,16 +117,20 @@ export function DriveOffline(props: OfflineProps) {
           lang={lang}
         />
       ) : (
-        <OfflineBar props={props} />
+        <SectionBar
+          drive={drive}
+          current={DRIVE_OFFLINE}
+          title={t("driveOffline")}
+          open={props.open}
+          sections
+          guard={guard}
+          t={t}
+          lang={lang}
+        />
       )}
       {problem && (
         <p className="driveproblem" role="alert">
           {problem}
-        </p>
-      )}
-      {menus.busy && (
-        <p className="drivenote" role="status">
-          {menus.busy}
         </p>
       )}
       {mode === "all" && <p className="drivenote">{t("driveOfflineAll")}</p>}

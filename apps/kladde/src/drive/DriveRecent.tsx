@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react";
-import { Clock, FolderOpen, HardDrive } from "lucide-react";
+import { Clock, FolderOpen } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import { driveItem, drivePlace, type DriveItem } from "./drive";
@@ -7,7 +7,9 @@ import { useFileOpening } from "./driveActions";
 import { formatDate } from "./driveFormat";
 import { iconOf } from "./driveIcons";
 import { DrivePreview } from "./DrivePreview";
-import { DRIVE_ROOT, driveStep } from "./driveSteps";
+import { DRIVE_RECENT, driveStep } from "./driveSteps";
+import { SectionBar } from "./DriveSections";
+import { useStickyBar } from "./useStickyBar";
 import { useGuard } from "./guard";
 import { PhoneDriveHead } from "./PhoneDriveHead";
 import { useViewMenus } from "./useViewMenus";
@@ -78,29 +80,13 @@ function RecentRow({
   );
 }
 
-function RecentBar({ props }: { props: RecentProps }) {
-  const { t, open } = props;
-
-  return (
-    <div className="drivebar">
-      <nav className="drivecrumbs" aria-label={t("breadcrumb")}>
-        <button onClick={() => open(DRIVE_ROOT)}>
-          <HardDrive />
-          {t("drive")}
-        </button>
-        <span className="slash">/</span>
-        <button aria-current="page">{t("driveRecent")}</button>
-      </nav>
-    </div>
-  );
-}
-
 export function DriveRecent(props: RecentProps) {
   const { drive, step, t, viewRef } = props;
   const [problem, setProblem] = useState("");
   const guard = useGuard(setProblem);
 
   useFocusOnArrival(step, viewRef);
+  useStickyBar(viewRef);
   const files = useFileOpening(drive, guard);
   const entries = recentFiles(drive);
   const menus = useViewMenus({
@@ -125,16 +111,20 @@ export function DriveRecent(props: RecentProps) {
           lang={props.lang}
         />
       ) : (
-        <RecentBar props={props} />
+        <SectionBar
+          drive={drive}
+          current={DRIVE_RECENT}
+          title={t("driveRecent")}
+          open={props.open}
+          sections
+          guard={guard}
+          t={t}
+          lang={props.lang}
+        />
       )}
       {problem && (
         <p className="driveproblem" role="alert">
           {problem}
-        </p>
-      )}
-      {menus.busy && (
-        <p className="drivenote" role="status">
-          {menus.busy}
         </p>
       )}
       {entries.length ? (

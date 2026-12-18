@@ -2,11 +2,13 @@ import {
   useCallback,
   useEffect,
   useState,
+  type Dispatch,
   type DragEvent,
   type KeyboardEvent,
   type RefObject,
+  type SetStateAction,
 } from "react";
-import { HardDrive } from "lucide-react";
+import { HardDrive, X } from "lucide-react";
 import type { T } from "../locale/locale";
 import { treeParent, type Notebook } from "../notebook/notebook";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
@@ -28,6 +30,8 @@ import {
 import { recordedCreation, stepDrive, useDriveUndo } from "./useDriveUndo";
 import type { Direction } from "./driveUndo";
 import { ToastArea, useToast } from "../workspace/Toasts";
+import type { Toast } from "../workspace/types";
+import { useStickyBar } from "./useStickyBar";
 import { useVersionUpload } from "./useVersionUpload";
 import { PHOTO_TYPES, useUploadInto } from "./useUploadInto";
 import { useFocusOnArrival } from "./useFocusOnArrival";
@@ -331,36 +335,46 @@ function useViewDrop(receive: (transfer: DataTransfer) => void) {
   };
 }
 
-function Notes({
-  adopted,
-  busy,
+function Problem({
   problem,
+  dismiss,
   t,
 }: {
-  adopted: number;
-  busy: string;
   problem: string;
+  dismiss: () => void;
   t: T;
 }) {
+  if (!problem) return null;
+
   return (
-    <>
-      {adopted > 0 && (
-        <p className="drivenote">
-          {t("driveAdopted").replace("{count}", String(adopted))}
-        </p>
-      )}
-      {busy && (
-        <p className="drivenote" role="status">
-          {busy}
-        </p>
-      )}
-      {problem && (
-        <p className="driveproblem" role="alert">
-          {problem}
-        </p>
-      )}
-    </>
+    <div className="drivealert" role="alert">
+      <p className="driveproblem">{problem}</p>
+      <button aria-label={t("close")} title={t("close")} onClick={dismiss}>
+        <X />
+      </button>
+    </div>
   );
+}
+
+function Adopted({ adopted, t }: { adopted: number; t: T }) {
+  if (!adopted) return null;
+
+  return (
+    <p className="drivenote">
+      {t("driveAdopted").replace("{count}", String(adopted))}
+    </p>
+  );
+}
+
+function useBusyToast(busy: string, setToast: Dispatch<SetStateAction<Toast>>) {
+  useEffect(() => {
+    if (!busy) return;
+    const shown: Toast = { text: busy, busy: true };
+
+    setToast(shown);
+
+    return () => setToast((now) => (now === shown ? null : now));
+  }, [busy, setToast]);
 }
 
 function DriveView({
@@ -394,6 +408,9 @@ function DriveView({
   const version = useVersionUpload(drive, t, guard, sources.includes("files"));
   const toasts = useToast();
   const announce: Announce = (text, undo) => toasts.setToast({ text, undo });
+  const problemNote = (
+    <Problem problem={problem} dismiss={() => setProblem("")} t={t} />
+  );
   const { actions, ask, asking, shown, setShown, ...more } = useDriveActions({
     drive,
     folder,
@@ -425,6 +442,9 @@ function DriveView({
     });
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
   const search = useDriveSearch(drive, folder, t("drive"));
+  const filters = search.filtering && (
+    <DriveFilterBar search={search} folder={folder} t={t} />
+  );
   const up = parentStep(drive, folder);
   const goUp = () => up !== null && props.open(up);
   const keys = {
@@ -448,6 +468,8 @@ function DriveView({
 
   useFocusOnArrival(folder, viewRef);
   useReveals(drive, actions);
+  useStickyBar(viewRef);
+  useBusyToast(version.busy || more.busy, toasts.setToast);
   const newFolder = () =>
     guard(async () => {
       const name = await ask(t("newFolder"), "");
@@ -526,21 +548,23 @@ function DriveView({
           newFolder={newFolder}
           {...settings}
           search={search}
+          chosen={selection.ids}
+          clearSelection={() => select(NOTHING)}
+          below={
+            <>
+              {filters}
+              {problemNote}
+            </>
+          }
           ask={ask}
           guard={guard}
           t={t}
           lang={lang}
         />
       )}
-      {search.filtering && (
-        <DriveFilterBar search={search} folder={folder} t={t} />
-      )}
-      <Notes
-        adopted={adopted}
-        busy={importing.busy || version.busy || more.busy}
-        problem={problem}
-        t={t}
-      />
+      {props.mobile && filters}
+      {props.mobile && problemNote}
+      <Adopted adopted={adopted} t={t} />
       {search.active ? (
         <DriveSearchResults
           search={search}

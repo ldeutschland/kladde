@@ -1880,6 +1880,43 @@ const copy = {
   transfers: ["Übertragungen", "Transfers"],
   transfersPauseAll: ["Alle pausieren", "Pause all"],
   transfersResume: ["Fortsetzen", "Resume"],
+  transfersCancelAll: ["Alle abbrechen", "Cancel all"],
+  transfersCancelQuestion: [
+    "Alle Übertragungen abbrechen?",
+    "Cancel all transfers?",
+  ],
+  transfersCancelDetail: [
+    "Neue Dateien, die noch nicht fertig hochgeladen sind, werden aus der Drive entfernt, und Downloads werden gestoppt. Neue Versionen schon hochgeladener Dateien bleiben pausiert. Wer später weitermachen will, pausiert stattdessen.",
+    "New files that have not finished uploading are removed from the Drive, and downloads stop. New versions of files that were uploaded before stay paused. To carry on later, pause instead.",
+  ],
+  transfersCancelAction: ["Übertragungen abbrechen", "Cancel transfers"],
+  transfersCancelled: ["Übertragungen abgebrochen.", "Transfers cancelled."],
+  transfersCancelledErased: [
+    "Entfernte neue Dateien: {count}.",
+    "New files removed: {count}.",
+  ],
+  transfersCancelledPaused: [
+    "Pausierte Versionen: {count}.",
+    "Versions paused: {count}.",
+  ],
+  transfersCancelledDownloads: [
+    "Gestoppte Downloads: {count}.",
+    "Downloads stopped: {count}.",
+  ],
+  transfersFileOne: ["1 Datei", "1 file"],
+  transfersFiles: ["{count} Dateien", "{count} files"],
+  transfersAdding: ["Hinzufügen", "Adding"],
+  transfersAddingOf: [
+    "{done} von {total} Dateien hinzugefügt",
+    "{done} of {total} files added",
+  ],
+  transfersStopAdding: ["Hinzufügen stoppen", "Stop adding"],
+  driveAddingShort: ["Hinzufügen · {count}", "Adding · {count}"],
+  drivePreparingShort: ["Wird vorbereitet …", "Preparing …"],
+  driveAllFiles: ["Alle Dateien", "All files"],
+  driveSections: ["Bereiche der Drive", "Drive sections"],
+  driveItemActions: ["Aktionen für {name}", "Actions for {name}"],
+  driveMoreSelected: ["Weitere Aktionen", "More actions"],
   transfersPaused: ["Übertragungen sind pausiert.", "Transfers are paused."],
   transfersNone: [
     "Gerade wird nichts übertragen.",

@@ -33,6 +33,7 @@ const RESUME_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='queued',retry_at=
 const RETRY_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='queued',error=NULL,attempts=0,retry_at=0 WHERE doc=?1 AND direction='down' AND state='failed'";
 const CANCEL_DOWNLOAD: &str =
     "UPDATE transfer_jobs SET state='cancelled' WHERE doc=?1 AND direction='down'";
+const CANCEL_DOWNLOADS: &str = "UPDATE transfer_jobs SET state='cancelled' WHERE direction='down' AND state!='cancelled' RETURNING doc";
 const DEFER_DOWNLOAD: &str = "UPDATE transfer_jobs SET attempts=attempts+1,retry_at=?2 WHERE doc=?1 AND direction='down' AND state='queued'";
 const FAIL_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='failed',error=?2,attempts=attempts+1 WHERE doc=?1 AND direction='down' AND state='queued'";
 const FINISH_DOWNLOAD: &str =
@@ -278,6 +279,14 @@ impl Store {
 
     pub fn cancel_download(&self, doc: Uuid) -> Result<bool, Error> {
         Ok(self.0.execute(CANCEL_DOWNLOAD, [doc.to_string()])? == 1)
+    }
+
+    pub fn cancel_downloads(&self) -> Result<Vec<Uuid>, Error> {
+        Ok(self
+            .0
+            .prepare(CANCEL_DOWNLOADS)?
+            .query_map([], |r| uuid_col(r, 0))?
+            .collect::<Result<_, _>>()?)
     }
 
     pub fn defer_download(&self, doc: Uuid, retry_at: i64) -> Result<(), Error> {

@@ -1,6 +1,13 @@
 .phone .driveview {
   padding: calc(var(--top-space) + 8px) 12px calc(var(--bar-space) + 32px);
   font-size: 17px;
+  overscroll-behavior: auto;
+}
+.phone .driveview > .drivebar {
+  position: static;
+  padding: 0;
+  background: none;
+  box-shadow: none;
 }
 .drivephonehead {
   display: grid;

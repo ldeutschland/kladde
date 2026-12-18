@@ -284,6 +284,11 @@ function simulatedTransfers() {
   return { files: [], more: 0, done: 0, total: 0, paused: false, ...stored };
 }
 
+interface SimulatedTransfer {
+  doc: string;
+  direction: string;
+}
+
 function simulatedPins(): string[] {
   return JSON.parse(localStorage.getItem(PINS) ?? "[]");
 }
@@ -329,6 +334,27 @@ function keepJobs(jobs: { doc: string; state: string }[]) {
     TRANSFER_JOBS,
     JSON.stringify({ ...simulatedJobs(), jobs }),
   );
+}
+
+function dropSimulatedTransfers(gone: (file: SimulatedTransfer) => boolean) {
+  const overview = simulatedTransfers();
+  const jobs = simulatedJobs().jobs as (SimulatedTransfer & {
+    state: string;
+  })[];
+  const dropped = jobs.filter(gone).length;
+
+  keepJobs(jobs.filter((job) => !gone(job)));
+  localStorage.setItem(
+    TRANSFERS,
+    JSON.stringify({
+      ...overview,
+      files: (overview.files as SimulatedTransfer[]).filter(
+        (file) => !gone(file),
+      ),
+    }),
+  );
+
+  return dropped;
 }
 
 function changeSimulatedJob(name: string, doc: string) {
@@ -1118,6 +1144,9 @@ export async function mock<T>(
         ),
       );
       break;
+    case "cancel_downloads":
+      result = dropSimulatedTransfers((job) => job.direction === "down");
+      break;
     case "retry_transfers":
       localStorage.setItem(
         TRANSFERS,
@@ -1263,6 +1292,8 @@ export async function mock<T>(
         delete data[id];
         delete history[id];
       }
+
+      dropSimulatedTransfers((file) => gone.has(file.doc));
 
       localStorage.setItem("kladde-test-notes", JSON.stringify(data));
       localStorage.setItem(VERSIONS, JSON.stringify(history));

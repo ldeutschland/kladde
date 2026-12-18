@@ -39,14 +39,14 @@ function useRootSources(drive: Notebook, t: T, guard: Guard) {
   );
   const scan = nativePick("scan");
 
-  return { importing, upload, photos, scan };
+  return { upload, photos, scan };
 }
 
 export function useViewMenus(options: ViewMenus) {
   const { drive, mobile, title, more, t, guard } = options;
   const [sheet, setSheet] = useState<Sheet>(null);
   const [ask, asking] = useAsk(t);
-  const { importing, upload, photos, scan } = useRootSources(drive, t, guard);
+  const { upload, photos, scan } = useRootSources(drive, t, guard);
   const newFolder = () =>
     guard(async () => {
       const name = await ask(t("newFolder"), "");
@@ -83,7 +83,6 @@ export function useViewMenus(options: ViewMenus) {
   );
 
   return {
-    busy: importing.busy,
     nodes: (
       <>
         {upload.input}

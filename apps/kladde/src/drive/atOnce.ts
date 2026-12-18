@@ -8,11 +8,12 @@ export async function eachAtOnce<T>(
   items: readonly T[],
   limit: number,
   work: (item: T, index: number) => Promise<void>,
+  signal?: AbortSignal,
 ) {
   let next = 0;
   let failed = false;
   const worker = async () => {
-    while (!failed && next < items.length) {
+    while (!failed && !signal?.aborted && next < items.length) {
       const index = next++;
 
       try {

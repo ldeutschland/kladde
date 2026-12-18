@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type RefObject,
 } from "react";
-import { Trash2, X } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import type { T } from "../locale/locale";
 import { showContextMenu, type MenuEntry } from "../ui/ContextMenu";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
@@ -18,7 +18,7 @@ import { formatBytes, formatDate, relativeDay } from "./driveFormat";
 import { iconOf } from "./driveIcons";
 import type { Layout } from "./driveLayout";
 import { commandKey, plainKey, type Typed } from "./driveListKeys";
-import { NOTHING, clickMode, clicked, type Selection } from "./driveSelection";
+import { clickMode, clicked, type Selection } from "./driveSelection";
 import { DriveThumb } from "./DriveThumb";
 import type { FileSync } from "./fileStates";
 import { ConflictMark, PinMark, SyncMark, syncWord } from "./SyncMark";
@@ -26,7 +26,7 @@ import { useMarquee } from "./useMarquee";
 import { useRowGestures, type OpenRow } from "./useRowGestures";
 import { ACTION_WIDTH } from "./swiping";
 import { useWindowing, type Windowing } from "./useWindowing";
-import { bulkMenu, itemMenu } from "./driveMenus";
+import { bulkMenu, itemMenu, showMenuBelow } from "./driveMenus";
 
 const MENU_INSET = 16;
 const PINCH_GROW = 1.15;
@@ -369,106 +369,152 @@ function tileLabel(item: DriveItem, props: ListProps) {
   return words.filter(Boolean).join(", ");
 }
 
-function DriveEntry({
+function ItemMore({
   item,
-  order,
-  props,
-  swiping,
-  place,
+  open,
+  t,
 }: {
+  item: DriveItem;
+  open: (target: HTMLElement) => void;
+  t: T;
+}) {
+  const label = t("driveItemActions").replace("{name}", item.name);
+
+  return (
+    <button
+      className="driveitemmore"
+      tabIndex={-1}
+      aria-hidden="true"
+      title={label}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => open(e.currentTarget)}
+    >
+      <Ellipsis />
+    </button>
+  );
+}
+
+interface EntryMenu {
+  chosen: boolean;
+  group: string[];
+  entries: () => MenuEntry[];
+  chooseOnly: () => void;
+}
+
+function entryMenu(item: DriveItem, order: string[], props: ListProps) {
+  const { selection, select, actions, t } = props;
+  const chosen = selection.ids.includes(item.id);
+  const group = chosen && selection.ids.length > 1 ? selection.ids : [item.id];
+
+  return {
+    chosen,
+    group,
+    entries: () =>
+      group.length > 1
+        ? bulkMenu(group, actions, t)
+        : itemMenu(item, actions, t),
+    chooseOnly: () => {
+      if (!chosen) select(clicked(selection, order, item.id, "only"));
+    },
+  };
+}
+
+function entryEvents(
+  item: DriveItem,
+  order: string[],
+  props: ListProps,
+  gestures: ReturnType<typeof useRowGestures>,
+  menu: EntryMenu,
+) {
+  const { selection, select, actions } = props;
+
+  return {
+    onClick: (e: MouseEvent<HTMLElement>) => {
+      if (props.mobile && gestures.consumed()) return;
+      if (props.mobile) return phoneTap(item, props);
+      e.currentTarget.focus();
+      select(clicked(selection, order, item.id, clickMode(e)));
+    },
+    onDoubleClick: () => actions.open(item),
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (!menuKey(e)) return entryKeys(item, actions)(e);
+      menu.chooseOnly();
+      menuAtEntry(e, menu.entries());
+    },
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      if (props.mobile) return props.hold?.(item);
+      menu.chooseOnly();
+      showContextMenu(e, menu.entries());
+    },
+  };
+}
+
+interface EntryProps {
   item: DriveItem;
   order: string[];
   props: ListProps;
   swiping: Swiping;
   place: Place;
-}) {
-  const { selection, select, actions, t } = props;
-  const chosen = selection.ids.includes(item.id);
+}
+
+function EntryButton({
+  item,
+  order,
+  props,
+  swiping,
+  place,
+  menu,
+}: EntryProps & { menu: EntryMenu }) {
   const gestures = useRowGestures({
     id: item.id,
     reach: { leading: 0, trailing: 0 },
     ...swiping,
     hold: () => props.hold?.(item),
   });
-  const group = chosen && selection.ids.length > 1 ? selection.ids : [item.id];
-  const drop = useDropTarget(item.id, actions, props.receive);
-  const version = useVersionDrop(item, actions);
+  const drop = useDropTarget(item.id, props.actions, props.receive);
+  const version = useVersionDrop(item, props.actions);
   const target = item.kind === "folder" ? drop : version;
-  const menu = (e: MouseEvent<HTMLElement>) => {
-    if (!chosen) select(clicked(selection, order, item.id, "only"));
-    showContextMenu(
-      e,
-      group.length > 1
-        ? bulkMenu(group, actions, t)
-        : itemMenu(item, actions, t),
-    );
-  };
+  const grid = props.layout === "grid";
 
   return (
     <button
-      className={props.layout === "grid" ? "drivetile" : "driverow"}
+      className={grid ? "drivetile" : "driverow"}
       role="option"
-      aria-selected={chosen}
-      aria-label={props.layout === "grid" ? tileLabel(item, props) : undefined}
+      aria-selected={menu.chosen}
+      aria-label={grid ? tileLabel(item, props) : undefined}
       {...placeProps(place)}
       data-id={item.id}
       data-drop={target.over || undefined}
       draggable={!props.mobile}
-      onDragStart={(e) => startDriveDrag(e, group)}
+      onDragStart={(e) => startDriveDrag(e, menu.group)}
       {...(props.mobile ? gestures.handlers : {})}
-      onClick={(e) => {
-        if (props.mobile && gestures.consumed()) return;
-        if (props.mobile) return phoneTap(item, props);
-        e.currentTarget.focus();
-        select(clicked(selection, order, item.id, clickMode(e)));
-      }}
-      onDoubleClick={() => actions.open(item)}
-      onKeyDown={(e) => {
-        if (!menuKey(e)) return entryKeys(item, actions)(e);
-        if (!chosen) select(clicked(selection, order, item.id, "only"));
-        menuAtEntry(
-          e,
-          group.length > 1
-            ? bulkMenu(group, actions, t)
-            : itemMenu(item, actions, t),
-        );
-      }}
-      onContextMenu={(e) => {
-        if (!props.mobile) return menu(e);
-        e.preventDefault();
-        props.hold?.(item);
-      }}
+      {...entryEvents(item, order, props, gestures, menu)}
       {...(item.kind === "folder" || !props.mobile ? target.handlers : {})}
     >
-      {props.selecting && <SelectMark chosen={chosen} />}
+      {props.selecting && <SelectMark chosen={menu.chosen} />}
       <EntryCells item={item} props={props} />
     </button>
   );
 }
 
-function BulkBar({ props }: { props: ListProps }) {
-  const { selection, select, actions, t } = props;
+function DriveEntry(entry: EntryProps) {
+  const { item, order, props } = entry;
+  const menu = entryMenu(item, order, props);
 
-  if (selection.ids.length < 2) return null;
-  const label = t("driveSelected").replace(
-    "{count}",
-    String(selection.ids.length),
-  );
+  if (props.mobile) return <EntryButton {...entry} menu={menu} />;
 
   return (
-    <div className="drivebulk" role="toolbar" aria-label={label}>
-      <span>{label}</span>
-      <button className="danger" onClick={() => actions.trash(selection.ids)}>
-        <Trash2 />
-        {t("toTrash")}
-      </button>
-      <button
-        aria-label={t("clearSelection")}
-        title={t("clearSelection")}
-        onClick={() => select(NOTHING)}
-      >
-        <X />
-      </button>
+    <div className="driveentry" role="presentation">
+      <EntryButton {...entry} menu={menu} />
+      <ItemMore
+        item={item}
+        t={props.t}
+        open={(anchor) => {
+          menu.chooseOnly();
+          showMenuBelow(anchor, menu.entries());
+        }}
+      />
     </div>
   );
 }
@@ -625,7 +671,6 @@ export function DriveList(props: ListProps) {
 
   return (
     <>
-      {!props.mobile && <BulkBar props={props} />}
       <div
         ref={listRef}
         className={grid ? "drivegridbox" : "drivelist"}

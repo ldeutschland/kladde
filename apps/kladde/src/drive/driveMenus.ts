@@ -18,10 +18,25 @@ import {
   Link,
 } from "lucide-react";
 import type { T } from "../locale/locale";
-import type { MenuEntry } from "../ui/ContextMenu";
+import { showContextMenu, type MenuEntry } from "../ui/ContextMenu";
 import type { DriveItem } from "./drive";
 import type { DriveActions } from "./driveActions";
 import { previewKind, quickLookable } from "./previewKinds";
+
+const MENU_GAP = 4;
+
+export function showMenuBelow(target: HTMLElement, entries: MenuEntry[]) {
+  const box = target.getBoundingClientRect();
+
+  showContextMenu(
+    {
+      clientX: box.left,
+      clientY: box.bottom + MENU_GAP,
+      preventDefault: () => undefined,
+    },
+    entries,
+  );
+}
 
 function openEntries(
   item: DriveItem,

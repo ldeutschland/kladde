@@ -44,10 +44,11 @@ export const NO_TRANSFERS: Overview = {
   problem: null,
 };
 
+export const MAX_SECONDS_LEFT = 7 * 86_400;
+
 const MAX_FILES = 200;
 const SMOOTHING = 0.3;
 const STALL_MS = 5000;
-const MAX_SECONDS_LEFT = 7 * 86_400;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function count(value: unknown) {

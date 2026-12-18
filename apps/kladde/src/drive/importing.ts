@@ -118,17 +118,23 @@ export async function importInto(
   incoming: Incoming[],
   parent: string | null,
   left: (count: number) => void,
+  signal?: AbortSignal,
 ) {
   const made = new Map<string, string>();
 
-  await eachAtOnce(incoming, FILES_AT_ONCE, async (item, index) => {
-    left(incoming.length - index);
-    await addFile(
-      drive,
-      item.file,
-      folderFor(drive, made, item.folders, parent),
-    );
-  });
+  await eachAtOnce(
+    incoming,
+    FILES_AT_ONCE,
+    async (item, index) => {
+      left(incoming.length - index);
+      await addFile(
+        drive,
+        item.file,
+        folderFor(drive, made, item.folders, parent),
+      );
+    },
+    signal,
+  );
 }
 
 export async function importPicked(
@@ -136,20 +142,26 @@ export async function importPicked(
   picked: PickedFile[],
   parent: string | null,
   left: (count: number) => void,
+  signal?: AbortSignal,
 ) {
   const made = new Map<string, string>();
   const added = new Set<string>();
 
   try {
-    await eachAtOnce(picked, FILES_AT_ONCE, async (item, index) => {
-      left(picked.length - index);
-      await addPicked(
-        drive,
-        item,
-        folderFor(drive, made, item.folders, parent),
-      );
-      added.add(item.token);
-    });
+    await eachAtOnce(
+      picked,
+      FILES_AT_ONCE,
+      async (item, index) => {
+        left(picked.length - index);
+        await addPicked(
+          drive,
+          item,
+          folderFor(drive, made, item.folders, parent),
+        );
+        added.add(item.token);
+      },
+      signal,
+    );
   } finally {
     const unused = picked.filter((item) => !added.has(item.token));
 

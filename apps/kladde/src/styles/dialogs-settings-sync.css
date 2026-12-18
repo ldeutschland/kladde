@@ -26,6 +26,7 @@ button.dangerbutton {
   margin-bottom: 8px;
 }
 .panel.ask {
+  z-index: 43;
   top: 18vh;
 }
 .renameform {

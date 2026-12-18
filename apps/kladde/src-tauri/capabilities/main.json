@@ -104,6 +104,7 @@
     "allow-resume-file-transfer",
     "allow-retry-file-transfer",
     "allow-cancel-file-transfer",
+    "allow-cancel-downloads",
     "allow-drive-status",
     "allow-drive-add-part",
     "allow-adopt-drives",

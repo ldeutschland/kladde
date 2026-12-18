@@ -159,3 +159,7 @@ export async function cancelFileTransfer(doc: string) {
   await command("cancel_file_transfer", { doc });
   await Promise.all([refresh(), refreshJobs()]);
 }
+
+export async function refreshTransfers() {
+  await Promise.all([refresh(), refreshJobs()]);
+}

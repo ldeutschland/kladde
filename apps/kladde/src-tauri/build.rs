@@ -459,6 +459,7 @@ fn build_tauri() {
         "resume_file_transfer",
         "retry_file_transfer",
         "cancel_file_transfer",
+        "cancel_downloads",
         "drive_status",
         "drive_add_part",
         "adopt_drives",

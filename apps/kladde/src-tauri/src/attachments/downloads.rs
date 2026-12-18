@@ -662,5 +662,16 @@ pub fn cancel_file_transfer(app: AppHandle, vault: State<Vault>, doc: Uuid) -> R
     Ok(())
 }
 
+#[tauri::command(async)]
+pub fn cancel_downloads(app: AppHandle, vault: State<Vault>) -> Result<usize, String> {
+    let cancelled = vault.access(&app, |store| store.cancel_downloads())?;
+
+    cancelled.iter().copied().for_each(cancel_running);
+    announce(&app);
+    wake();
+
+    Ok(cancelled.len())
+}
+
 #[cfg(test)]
 mod tests;

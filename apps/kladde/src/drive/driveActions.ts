@@ -33,6 +33,7 @@ import {
 } from "./importing";
 import { pickNative, type PickSource } from "./nativePicking";
 import { bytesBelow, keepTransferring } from "./keepTransferring";
+import { beginImport, type ImportHandle } from "./importProgress";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
 import { removeItems } from "./removing";
 import { copyDriveLink } from "./driveLinkCopy";
@@ -370,48 +371,45 @@ function readable(error: unknown, t: T) {
     : error;
 }
 
-export function useImport(drive: Notebook, t: T, guard: Guard) {
-  const [busy, setBusy] = useState("");
-  const left = (count: number) =>
-    setBusy(t("driveAdding").replace("{count}", String(count)));
-  const run = (collect: () => Promise<Incoming[]>, target: string | null) =>
-    guard(async () => {
-      try {
-        const incoming = await collect();
+function bytesOf(sizes: number[]) {
+  return sizes.reduce((total, size) => total + size, 0);
+}
 
-        await importInto(drive, incoming, target, left);
-        keepTransferring(
-          incoming.reduce((total, { file }) => total + file.size, 0),
-          t("driveKeepTitle"),
-        );
+export function useImport(drive: Notebook, t: T, guard: Guard) {
+  const tracked = (work: (handle: ImportHandle) => Promise<number[]>) =>
+    guard(async () => {
+      const handle = beginImport();
+
+      try {
+        const sizes = await work(handle);
+
+        keepTransferring(bytesOf(sizes), t("driveKeepTitle"));
       } catch (error) {
         throw readable(error, t);
       } finally {
-        setBusy("");
+        handle.end();
       }
     });
+  const run = (collect: () => Promise<Incoming[]>, target: string | null) =>
+    tracked(async (handle) => {
+      const incoming = await collect();
 
+      handle.counted(incoming.length);
+      await importInto(drive, incoming, target, handle.left, handle.signal);
+
+      return incoming.map(({ file }) => file.size);
+    });
   const native = (source: PickSource, target: string | null) =>
-    guard(async () => {
-      setBusy(t("drivePreparing"));
+    tracked(async (handle) => {
+      const picked = await pickNative(source);
 
-      try {
-        const picked = await pickNative(source);
+      handle.counted(picked.length);
+      await importPicked(drive, picked, target, handle.left, handle.signal);
 
-        await importPicked(drive, picked, target, left);
-        keepTransferring(
-          picked.reduce((total, item) => total + item.size, 0),
-          t("driveKeepTitle"),
-        );
-      } catch (error) {
-        throw readable(error, t);
-      } finally {
-        setBusy("");
-      }
+      return picked.map((item) => item.size);
     });
 
   return {
-    busy,
     native,
     picked: (picked: File[], target: string | null) =>
       run(async () => pickedFiles(picked), target),

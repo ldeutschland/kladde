@@ -218,6 +218,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::downloads::resume_file_transfer,
         attachments::downloads::retry_file_transfer,
         attachments::downloads::cancel_file_transfer,
+        attachments::downloads::cancel_downloads,
         drive::drive_status,
         drive::drive_add_part,
         drive::adopt_drives,

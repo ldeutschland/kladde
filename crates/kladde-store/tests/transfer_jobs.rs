@@ -153,6 +153,41 @@ fn a_cancelled_download_stays_cancelled_for_its_revision() {
 }
 
 #[test]
+fn cancelling_all_downloads_names_each_one_once() {
+    let mut drive = Drive::open();
+    let (queued, paused, failed) = (drive.add(FILE), drive.add(FILE), drive.add(FILE));
+    let revision = Uuid::new_v4();
+
+    drive.plan(&[
+        (queued, revision, PINNED),
+        (paused, revision, PREFETCH),
+        (failed, revision, PINNED),
+    ]);
+    drive.store.pause_transfer(paused, Direction::Down).unwrap();
+    drive
+        .store
+        .fail_transfer(failed, Direction::Down, "refused")
+        .unwrap();
+
+    let mut cancelled = drive.store.cancel_downloads().unwrap();
+
+    cancelled.sort();
+
+    let mut expected = vec![queued, paused, failed];
+
+    expected.sort();
+
+    assert_eq!(cancelled, expected);
+    assert!(drive.next(NOW).is_empty());
+    assert!(drive.store.transfer_jobs().unwrap().is_empty());
+    assert!(drive.store.cancel_downloads().unwrap().is_empty());
+
+    drive.plan(&[(queued, revision, PINNED)]);
+
+    assert!(drive.next(NOW).is_empty());
+}
+
+#[test]
 fn paused_and_failed_downloads_wait_for_the_user() {
     let mut drive = Drive::open();
     let file = drive.add(FILE);

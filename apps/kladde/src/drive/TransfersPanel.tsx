@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDownUp,
+  CircleStop,
   HardDrive,
+  LoaderCircle,
   Pause,
   Play,
   RotateCcw,
@@ -22,17 +25,26 @@ import {
   cancelFileTransfer,
   changeFileTransfer,
   pauseTransfers,
+  refreshTransfers,
   retryTransfers,
   useTransfers,
   type FileAction,
   type Transfers,
 } from "../files/useTransfers";
-import { Popover } from "../ui/dialog";
+import { Popover, useAsk } from "../ui/dialog";
+import { cancelTransfers, type Cancelled } from "./cancelling";
 import { driveItem } from "./drive";
 import { formatBytes, formatDuration } from "./driveFormat";
 import type { Guard } from "./guard";
+import {
+  importShare,
+  stopImports,
+  useImportProgress,
+  type ImportProgress,
+} from "./importProgress";
+import { overallSecondsLeft, overallShare } from "./transferSummary";
 
-const PANEL_WIDTH = 340;
+const PANEL_WIDTH = 360;
 
 interface PanelProps {
   drive: Notebook;
@@ -91,6 +103,10 @@ export function pendingCount(transfers: Transfers) {
   return (
     rowsOf(transfers).length + transfers.overview.more + transfers.jobs.more
   );
+}
+
+function importing(progress: ImportProgress) {
+  return progress.preparing || progress.left > 0;
 }
 
 function nameOf(drive: Notebook, row: Row, t: T) {
@@ -297,35 +313,180 @@ function Problems({ transfers, guard, t }: PanelProps) {
   );
 }
 
+function filesWord(count: number, t: T) {
+  return count === 1
+    ? t("transfersFileOne")
+    : t("transfersFiles").replace("{count}", String(count));
+}
+
+function summaryText(transfers: Transfers, t: T, lang: string) {
+  const { overview, paces } = transfers;
+  const amount = t("transferOf")
+    .replace("{done}", formatBytes(overview.done, lang))
+    .replace("{total}", formatBytes(overview.total, lang));
+  const left = overallSecondsLeft(overview, paces);
+  const time =
+    left === null
+      ? []
+      : [t("transferLeft").replace("{time}", formatDuration(left, lang))];
+  const sizes = overview.total ? [amount] : [];
+
+  return [filesWord(pendingCount(transfers), t), ...sizes, ...time].join(" · ");
+}
+
+function Summary({ transfers, t, lang }: PanelProps) {
+  const text = summaryText(transfers, t, lang);
+  const share = overallShare(transfers.overview);
+
+  return (
+    <div className="drivetransfersummary">
+      <progress
+        max={1}
+        value={share}
+        aria-label={t("transfers")}
+        aria-valuetext={text}
+      />
+      <small>{text}</small>
+    </div>
+  );
+}
+
+function addingText(progress: ImportProgress, t: T) {
+  if (!progress.files) return t("drivePreparing");
+
+  return t("transfersAddingOf")
+    .replace("{done}", String(progress.files - progress.left))
+    .replace("{total}", String(progress.files));
+}
+
+function Adding({ progress, t }: { progress: ImportProgress; t: T }) {
+  const text = addingText(progress, t);
+
+  return (
+    <section className="driveadding" aria-label={t("transfersAdding")}>
+      <h3>{t("transfersAdding")}</h3>
+      <span className="drivetransferhead">
+        <span className="drivetransfername">{text}</span>
+        <button
+          aria-label={t("transfersStopAdding")}
+          title={t("transfersStopAdding")}
+          onClick={stopImports}
+        >
+          <CircleStop />
+        </button>
+      </span>
+      <progress
+        max={1}
+        value={progress.files ? importShare(progress) : undefined}
+        aria-label={t("transfersAdding")}
+        aria-valuetext={text}
+      />
+    </section>
+  );
+}
+
+function cancelledText(cancelled: Cancelled, t: T) {
+  const parts: [number, Word][] = [
+    [cancelled.erased, "transfersCancelledErased"],
+    [cancelled.paused, "transfersCancelledPaused"],
+    [cancelled.downloads, "transfersCancelledDownloads"],
+  ];
+  const named = parts.flatMap(([count, word]) =>
+    count ? [t(word).replace("{count}", String(count))] : [],
+  );
+
+  return [t("transfersCancelled"), ...named].join(" ");
+}
+
+function useCancelAll({ drive, guard, t }: PanelProps) {
+  const [ask, asking] = useAsk(t);
+  const [cancelling, setCancelling] = useState(false);
+  const [result, setResult] = useState("");
+  const cancel = () =>
+    guard(async () => {
+      const wanted = await ask(t("transfersCancelQuestion"), undefined, {
+        detail: t("transfersCancelDetail"),
+        action: t("transfersCancelAction"),
+        danger: true,
+      });
+
+      if (!wanted) return;
+      setCancelling(true);
+
+      try {
+        setResult(cancelledText(await cancelTransfers(drive), t));
+      } finally {
+        setCancelling(false);
+        await refreshTransfers();
+      }
+    });
+
+  return { cancel, cancelling, result, asking };
+}
+
+function Controls({
+  paused,
+  cancelAll,
+  props,
+}: {
+  paused: boolean;
+  cancelAll: ReturnType<typeof useCancelAll>;
+  props: PanelProps;
+}) {
+  const { guard, t } = props;
+
+  return (
+    <div className="drivetransfercontrols">
+      <button onClick={() => guard(() => pauseTransfers(!paused))}>
+        {paused ? <Play /> : <Pause />}
+        {paused ? t("transfersResume") : t("transfersPauseAll")}
+      </button>
+      <button
+        className="danger"
+        disabled={cancelAll.cancelling}
+        onClick={cancelAll.cancel}
+      >
+        {cancelAll.cancelling ? <LoaderCircle className="spin" /> : <X />}
+        {t("transfersCancelAll")}
+      </button>
+    </div>
+  );
+}
+
 function TransfersPanel(props: PanelProps) {
-  const { transfers, guard, t } = props;
+  const { transfers, t } = props;
   const { paused } = transfers.overview;
-  const { more } = transfers.overview;
+  const more = transfers.overview.more + transfers.jobs.more;
+  const progress = useImportProgress();
+  const cancelAll = useCancelAll(props);
   const busy = pendingCount(transfers) > 0;
+  const adding = importing(progress);
 
   return (
     <div className="drivetransfers">
       <header>
         <h2>{t("transfers")}</h2>
-        {(busy || paused) && (
-          <button onClick={() => guard(() => pauseTransfers(!paused))}>
-            {paused ? <Play /> : <Pause />}
-            {paused ? t("transfersResume") : t("transfersPauseAll")}
-          </button>
+        {(busy || paused || adding) && (
+          <Controls paused={paused} cancelAll={cancelAll} props={props} />
         )}
       </header>
+      {busy && <Summary {...props} />}
       <Problems {...props} />
       {paused && <p className="drivenote">{t("transfersPaused")}</p>}
-      {!busy && <p className="drivenote">{t("transfersNone")}</p>}
-      <TransferGroups {...props} />
-      {more + transfers.jobs.more > 0 && (
-        <p className="drivenote">
-          {t("transfersMore").replace(
-            "{count}",
-            String(more + transfers.jobs.more),
-          )}
+      {cancelAll.result && (
+        <p className="drivenote" role="status">
+          {cancelAll.result}
         </p>
       )}
+      {!busy && !adding && <p className="drivenote">{t("transfersNone")}</p>}
+      {adding && <Adding progress={progress} t={t} />}
+      <TransferGroups {...props} />
+      {more > 0 && (
+        <p className="drivenote">
+          {t("transfersMore").replace("{count}", String(more))}
+        </p>
+      )}
+      {cancelAll.asking}
     </div>
   );
 }
@@ -351,13 +512,55 @@ function buttonLabel(title: string, count: number, problem: boolean, t: T) {
   return problem ? counted + ", " + t("driveTransfersProblem") : counted;
 }
 
+function percentOf(transfers: Transfers) {
+  return Math.floor(overallShare(transfers.overview) * 100);
+}
+
+function capsuleText(transfers: Transfers, count: number, t: T) {
+  const { overview, jobs } = transfers;
+  const up =
+    overview.files.some((file) => file.direction === "up") ||
+    jobs.jobs.some((job) => job.direction === "up");
+
+  return t(count === 1 ? "driveCapsuleOne" : "driveCapsule")
+    .replace("{arrow}", up ? "↑" : "↓")
+    .replace("{count}", String(count))
+    .replace("{percent}", String(percentOf(transfers)));
+}
+
+function pillText(
+  transfers: Transfers,
+  count: number,
+  progress: ImportProgress,
+  t: T,
+) {
+  if (importing(progress))
+    return progress.left
+      ? t("driveAddingShort").replace("{count}", String(progress.left))
+      : t("drivePreparingShort");
+  if (!count) return "";
+  if (transfers.overview.paused) return t("transferPausedOne");
+
+  return capsuleText(transfers, count, t);
+}
+
+function PillIcon({ problem, active }: { problem: boolean; active: boolean }) {
+  if (problem) return <AlertTriangle aria-hidden="true" />;
+  if (active) return <LoaderCircle className="spin" aria-hidden="true" />;
+
+  return <ArrowDownUp aria-hidden="true" />;
+}
+
 export function TransfersButton(props: Omit<PanelProps, "transfers">) {
   const transfers = useTransfers();
+  const progress = useImportProgress();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const { problem } = transfers.overview;
+  const { problem, paused } = transfers.overview;
   const count = pendingCount(transfers);
   const title = props.t("transfers");
   const news = useTransferNews(count, problem ?? null, props.t);
+  const text = pillText(transfers, count, progress, props.t);
+  const active = !!text && !paused;
 
   return (
     <>
@@ -369,12 +572,15 @@ export function TransfersButton(props: Omit<PanelProps, "transfers">) {
         aria-label={buttonLabel(title, count, !!problem, props.t)}
         title={title}
         aria-haspopup="dialog"
+        data-active={active || undefined}
+        data-problem={problem ?? undefined}
         onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
       >
-        <ArrowDownUp />
-        {(count > 0 || problem) && (
-          <span className="drivebadge" data-problem={problem ?? undefined}>
-            {count || "!"}
+        <PillIcon problem={!!problem} active={active} />
+        {text && <span className="drivepilltext">{text}</span>}
+        {problem && (
+          <span className="drivebadge" data-problem={problem}>
+            !
           </span>
         )}
       </button>
@@ -392,50 +598,32 @@ export function TransfersButton(props: Omit<PanelProps, "transfers">) {
   );
 }
 
-function capsuleText(transfers: Transfers, count: number, t: T) {
-  const { overview, jobs } = transfers;
-  const up =
-    overview.files.some((file) => file.direction === "up") ||
-    jobs.jobs.some((job) => job.direction === "up");
-  const percent = overview.total
-    ? Math.floor((overview.done * 100) / overview.total)
-    : 0;
-
-  return t(count === 1 ? "driveCapsuleOne" : "driveCapsule")
-    .replace("{arrow}", up ? "↑" : "↓")
-    .replace("{count}", String(count))
-    .replace("{percent}", String(percent));
-}
-
 function capsuleLabel(transfers: Transfers, count: number, t: T) {
-  const { overview } = transfers;
-  const percent = overview.total
-    ? Math.floor((overview.done * 100) / overview.total)
-    : 0;
-
   return t("driveCapsuleLabel")
     .replace("{count}", String(count))
-    .replace("{percent}", String(percent));
+    .replace("{percent}", String(percentOf(transfers)));
 }
 
 export function TransfersCapsule(props: Omit<PanelProps, "transfers">) {
   const transfers = useTransfers();
+  const progress = useImportProgress();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const count = pendingCount(transfers);
   const title = props.t("transfers");
+  const text = pillText(transfers, count, progress, props.t);
 
-  if (!count && !anchor) return null;
+  if (!text && !anchor) return null;
 
   return (
     <>
       <button
         className="drivecapsule"
-        aria-label={capsuleLabel(transfers, count, props.t)}
+        aria-label={count ? capsuleLabel(transfers, count, props.t) : text}
         aria-haspopup="dialog"
         data-problem={transfers.overview.problem ?? undefined}
         onClick={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
       >
-        {capsuleText(transfers, count, props.t)}
+        {text}
       </button>
       {anchor && (
         <Popover

@@ -1,17 +1,50 @@
 .driveview {
+  --driveinset: 28px;
   flex: 1;
   overflow: auto;
-  padding: 40px max(24px, calc((100% - 960px) / 2)) 48px;
+  overscroll-behavior: none;
+  padding: var(--driveinset) max(24px, calc((100% - 960px) / 2)) 48px;
+  scroll-padding-top: calc(var(--drivetop, 0px) + 40px);
 }
 .driveview[data-drop="true"] {
   background: var(--drop);
 }
 .drivebar {
+  position: sticky;
+  top: calc(-1 * var(--driveinset));
+  z-index: 4;
+  display: grid;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 12px 0;
+  background: var(--bg);
+}
+.driveview[data-drop="true"] > .drivebar {
+  background: transparent;
+}
+.driveview[data-scrolled] > .drivebar {
+  box-shadow: 0 1px 0 var(--border);
+}
+.drivebarline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 6px;
-  margin-bottom: 20px;
+  gap: 8px;
+  min-width: 0;
+}
+.drivetoolline {
+  position: relative;
+}
+.drivetoolset {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drivetoolset[inert] {
+  visibility: hidden;
 }
 .drivetools {
   display: flex;
@@ -22,7 +55,7 @@
   min-width: 0;
   margin-left: auto;
 }
-.drivebar > button,
+.drivebarline > button,
 .drivetools > button {
   display: flex;
   align-items: center;
@@ -35,6 +68,11 @@
 .drivebar svg.lucide {
   width: 16px;
   height: 16px;
+  flex: none;
+}
+.drivetools > button.drivenewfolder,
+.drivebarline > button.driveemptytrash {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .driveupload {
   background: var(--ink);
@@ -44,6 +82,96 @@
   .driveupload:hover {
     background: var(--ink-hover);
   }
+}
+.drivesections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.drivesections button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.drivebar .drivesections svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.drivesections button[aria-current] {
+  background: var(--popover);
+  color: var(--text);
+  box-shadow: var(--card-shadow);
+}
+.drivestatus {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.driveselection {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 12px;
+  border-radius: 8px;
+  background: var(--grouped);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 13px;
+}
+.driveselectioncount {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.driveselection button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.driveselection button.danger {
+  color: var(--red);
+}
+.drivealert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 4px 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.drivealert .driveproblem {
+  flex: 1;
+  margin: 2px 0 0;
+}
+.drivealert button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+.drivebar .drivenote,
+.drivebar .drivefilters {
+  margin: 0;
 }
 .drivecrumbs {
   display: flex;
@@ -102,12 +230,65 @@
   gap: 12px;
   padding: 0 8px;
 }
+.drivelist > .drivehead:not(.drivetrashrow, .driverecentrow),
+.driveentry > .driverow {
+  grid-template-columns: minmax(0, 1fr) 180px 100px 28px;
+}
 .drivehead {
   height: 32px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
+}
+.drivelist > .drivehead {
+  position: sticky;
+  top: calc(var(--drivetop, 0px) - var(--driveinset));
+  z-index: 3;
+  background: var(--bg);
+}
+.driveentry {
+  position: relative;
+  min-width: 0;
+}
+.driveentry > .driverow,
+.driveentry > .drivetile {
+  width: 100%;
+}
+.driveitemmore {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  opacity: 0;
+}
+.driveentry > .driverow + .driveitemmore {
+  top: 4px;
+  right: 6px;
+}
+.driveentry > .drivetile + .driveitemmore {
+  top: 12px;
+  right: 12px;
+  border-radius: 999px;
+  background: var(--popover);
+  box-shadow: var(--card-shadow);
+}
+.driveitemmore svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.driveentry:hover > .driveitemmore,
+.driveentry:focus-within > .driveitemmore,
+.driveentry > [aria-selected="true"] + .driveitemmore {
+  opacity: 1;
+}
+@media (hover: none) {
+  .driveentry > .driverow + .driveitemmore {
+    opacity: 1;
+  }
 }
 .driverow {
   height: 36px;
@@ -217,30 +398,6 @@
   background: var(--drop);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.drivebulk {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 6px 8px 6px 12px;
-  border-radius: 8px;
-  background: var(--grouped);
-  font-size: 13px;
-}
-.drivebulk span {
-  flex: 1;
-  font-weight: 500;
-}
-.drivebulk button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-}
-.drivebulk svg.lucide {
-  width: 16px;
-  height: 16px;
-}
 .driveviewcontrols {
   display: flex;
   align-items: center;
@@ -330,6 +487,7 @@
 }
 .drivetilename {
   display: -webkit-box;
+  height: 2.6em;
   overflow: hidden;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -338,9 +496,11 @@
 }
 .driveinspector {
   position: sticky;
-  top: 0;
+  top: calc(var(--drivetop, 0px) - var(--driveinset) + 8px);
   flex: none;
   width: 260px;
+  max-height: calc(100vh - var(--drivetop, 0px) - 120px);
+  overflow: auto;
   padding: 12px 16px 16px;
   border-radius: 10px;
   background: var(--grouped);
@@ -405,13 +565,27 @@
 .drivegrid:focus {
   outline: none;
 }
-.drivetools .drivetransfersbutton {
+.drivetransfersbutton {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 30px;
   height: 30px;
-  padding: 0;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.drivetransfersbutton[data-active] {
+  border-radius: 15px;
+  background: var(--hover);
+  color: var(--text);
+  padding: 0 12px;
+}
+.drivetransfersbutton[data-problem] {
+  color: var(--red);
 }
 .drivebadge {
   position: absolute;
@@ -445,12 +619,41 @@
   margin: 0;
   font-size: 15px;
 }
-.drivetransfers header button {
+.drivetransfers header {
+  flex-wrap: wrap;
+}
+.drivetransfercontrols {
+  display: flex;
+  gap: 4px;
+}
+.drivetransfercontrols button {
   display: flex;
   align-items: center;
   gap: 6px;
   height: 28px;
   padding: 0 8px;
+  white-space: nowrap;
+}
+.drivetransfercontrols button.danger {
+  color: var(--red);
+}
+.drivetransfersummary {
+  display: grid;
+  gap: 4px;
+}
+.driveadding {
+  display: grid;
+  gap: 4px;
+}
+.driveadding h3 {
+  margin: 0 0 2px;
+}
+.drivetransferhead button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
 }
 .drivetransfers svg.lucide {
   width: 14px;
