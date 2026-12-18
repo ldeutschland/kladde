@@ -5,10 +5,12 @@ import { command } from "../platform/native";
 import {
   NO_TRANSFERS,
   checkedOverview,
+  nextPace,
   paced,
   samePaces,
   type Direction,
   type Overview,
+  type Pace,
   type Paces,
 } from "./transferPace";
 import { NO_JOBS, checkedJobs, type JobList } from "./transferJobs";
@@ -16,6 +18,7 @@ import { NO_JOBS, checkedJobs, type JobList } from "./transferJobs";
 export interface Transfers {
   overview: Overview;
   paces: Paces;
+  pace: Pace | undefined;
   jobs: JobList;
 }
 
@@ -27,6 +30,7 @@ const listeners = new Set<() => void>();
 let current: Transfers = {
   overview: NO_TRANSFERS,
   paces: new Map(),
+  pace: undefined,
   jobs: NO_JOBS,
 };
 let detach: (() => void) | null = null;
@@ -35,25 +39,33 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+function wholePace(last: Pace | undefined, overview: Overview, now: number) {
+  return overview.total ? nextPace(last, overview.done, now) : undefined;
+}
+
 function receive(value: unknown) {
   const overview = checkedOverview(value);
+  const now = Date.now();
 
   current = {
     ...current,
     overview,
-    paces: paced(current.paces, overview.files, Date.now()),
+    paces: paced(current.paces, overview.files, now),
+    pace: wholePace(current.pace, overview, now),
   };
   notify();
 }
 
 function checkStalls() {
-  const { overview, paces } = current;
+  const { overview, paces, pace } = current;
 
-  if (!overview.files.length) return;
-  const next = paced(paces, overview.files, Date.now());
+  if (!overview.files.length && !overview.total) return;
+  const now = Date.now();
+  const next = paced(paces, overview.files, now);
+  const whole = wholePace(pace, overview, now);
 
-  if (samePaces(paces, next)) return;
-  current = { ...current, paces: next };
+  if (samePaces(paces, next) && whole === pace) return;
+  current = { ...current, paces: next, pace: whole };
   notify();
 }
 

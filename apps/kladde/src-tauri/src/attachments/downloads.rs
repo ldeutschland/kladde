@@ -606,6 +606,14 @@ fn restart(app: &AppHandle, vault: &Vault, doc: Uuid, direction: Direction) -> R
     Ok(())
 }
 
+fn leave_out_upload(app: &AppHandle, vault: &Vault, doc: Uuid) -> Result<(), String> {
+    if let Some((space, _, _)) = vault.access(app, |store| store.revision(doc))? {
+        uploads::leave_out(app, space, doc);
+    }
+
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn pause_file_transfer(
     app: AppHandle,
@@ -615,8 +623,9 @@ pub fn pause_file_transfer(
 ) -> Result<bool, String> {
     let paused = vault.access(&app, |store| store.pause_transfer(doc, direction))?;
 
-    if direction == Direction::Down {
-        cancel_running(doc);
+    match direction {
+        Direction::Down => cancel_running(doc),
+        Direction::Up => leave_out_upload(&app, &vault, doc)?,
     }
 
     announce(&app);

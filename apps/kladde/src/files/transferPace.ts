@@ -108,7 +108,11 @@ function idlePace(last: Pace, now: number): Pace {
   return { ...last, speed: 0, stalled: true };
 }
 
-function nextPace(last: Pace | undefined, done: number, now: number): Pace {
+export function nextPace(
+  last: Pace | undefined,
+  done: number,
+  now: number,
+): Pace {
   if (!last || done < last.done) return startedPace(done, now);
   if (done === last.done) return idlePace(last, now);
   if (last.stalled || now - last.at > STALL_MS) return startedPace(done, now);
@@ -144,9 +148,12 @@ export function samePaces(before: Paces, after: Paces) {
   );
 }
 
-export function secondsLeft(file: FileTransfer, pace: Pace | undefined) {
-  if (!pace?.speed || file.done >= file.total) return null;
-  const left = Math.ceil((file.total - file.done) / pace.speed);
+export function secondsLeft(
+  amount: Pick<FileTransfer, "done" | "total">,
+  pace: Pace | undefined,
+) {
+  if (!pace?.speed || amount.done >= amount.total) return null;
+  const left = Math.ceil((amount.total - amount.done) / pace.speed);
 
   return left > MAX_SECONDS_LEFT ? null : left;
 }

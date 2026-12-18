@@ -42,7 +42,11 @@ import {
   useImportProgress,
   type ImportProgress,
 } from "./importProgress";
-import { overallSecondsLeft, overallShare } from "./transferSummary";
+import {
+  overallSecondsLeft,
+  overallShare,
+  overallSpeed,
+} from "./transferSummary";
 
 const PANEL_WIDTH = 360;
 
@@ -116,6 +120,26 @@ function nameOf(drive: Notebook, row: Row, t: T) {
   return (page && driveItem(page)?.name) || t("file");
 }
 
+function amountText(
+  amount: Pick<FileTransfer, "done" | "total">,
+  t: T,
+  lang: string,
+) {
+  return t("transferOf")
+    .replace("{done}", formatBytes(amount.done, lang))
+    .replace("{total}", formatBytes(amount.total, lang));
+}
+
+function paceTexts(speed: number, left: number | null, t: T, lang: string) {
+  if (!speed) return [];
+  const time =
+    left === null
+      ? []
+      : [t("transferLeft").replace("{time}", formatDuration(left, lang))];
+
+  return [formatBytes(speed, lang) + "/s", ...time];
+}
+
 function progressText(
   file: FileTransfer,
   pace: Pace | undefined,
@@ -123,21 +147,15 @@ function progressText(
   t: T,
   lang: string,
 ) {
-  const amount = t("transferOf")
-    .replace("{done}", formatBytes(file.done, lang))
-    .replace("{total}", formatBytes(file.total, lang));
-  const left = secondsLeft(file, pace);
+  if (!file.done)
+    return [formatBytes(file.total, lang), t("transferQueued")].join(" · ");
+  const amount = amountText(file, t, lang);
 
   if (paused) return amount;
   if (pace?.stalled) return [amount, t("transferQueued")].join(" · ");
-  if (!pace?.speed) return amount;
-  const speed = formatBytes(pace.speed, lang) + "/s";
-  const time =
-    left === null
-      ? []
-      : [t("transferLeft").replace("{time}", formatDuration(left, lang))];
+  const left = secondsLeft(file, pace);
 
-  return [amount, speed, ...time].join(" · ");
+  return [amount, ...paceTexts(pace?.speed ?? 0, left, t, lang)].join(" · ");
 }
 
 function stateText(job: TransferJob, t: T) {
@@ -320,18 +338,16 @@ function filesWord(count: number, t: T) {
 }
 
 function summaryText(transfers: Transfers, t: T, lang: string) {
-  const { overview, paces } = transfers;
-  const amount = t("transferOf")
-    .replace("{done}", formatBytes(overview.done, lang))
-    .replace("{total}", formatBytes(overview.total, lang));
-  const left = overallSecondsLeft(overview, paces);
-  const time =
-    left === null
-      ? []
-      : [t("transferLeft").replace("{time}", formatDuration(left, lang))];
-  const sizes = overview.total ? [amount] : [];
+  const { overview, pace } = transfers;
+  const sizes = overview.total ? [amountText(overview, t, lang)] : [];
+  const speed = overallSpeed(overview, pace);
+  const left = overallSecondsLeft(overview, pace);
 
-  return [filesWord(pendingCount(transfers), t), ...sizes, ...time].join(" · ");
+  return [
+    filesWord(pendingCount(transfers), t),
+    ...sizes,
+    ...paceTexts(speed, left, t, lang),
+  ].join(" · ");
 }
 
 function Summary({ transfers, t, lang }: PanelProps) {

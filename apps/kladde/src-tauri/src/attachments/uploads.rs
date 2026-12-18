@@ -7,7 +7,7 @@ use super::{
     part_files,
     relay_blobs::{endpoint, fetch_blob, transfer_time},
     shared_texts, transfer_gate,
-    transfers::{self, Direction, Watched},
+    transfers::{self, Direction, Planned, Watched},
 };
 
 use crate::{
@@ -25,6 +25,7 @@ use kladde_sync::account::Access;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    path::Path,
     sync::{
         Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -72,6 +73,18 @@ pub struct Uploads {
 }
 
 type Waiting = Vec<(Uuid, Option<Uuid>)>;
+
+struct Queue {
+    sendable: Waiting,
+    processing: Waiting,
+}
+
+#[derive(Default)]
+struct Sorted {
+    kept: Waiting,
+    processing: Waiting,
+    held: BTreeMap<Uuid, Hold>,
+}
 
 enum Round {
     Done,
@@ -182,11 +195,18 @@ pub fn change_access<T>(
     app: &AppHandle,
     change: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let outcome = app.state::<Uploads>().change_access(change);
+    let uploads = app.state::<Uploads>();
+    let outcome = uploads.change_access(change);
 
+    uploads.forget_planned(app);
     background_uploads::cancel();
 
     outcome
+}
+
+pub fn leave_out(app: &AppHandle, space: Uuid, doc: Uuid) {
+    app.state::<Uploads>().release(doc);
+    transfers::drop_file(Direction::Up, space, doc);
 }
 
 async fn upload_pending(app: &AppHandle, space: Uuid) {
@@ -231,7 +251,9 @@ async fn upload_asked(app: &AppHandle, uploads: &Uploads) -> bool {
         () = upload_spaces(&job) => {}
     }
 
-    transfers::abandon_all(Direction::Up);
+    if lease.is_cancelled() && !transfers::paused() {
+        uploads.forget_planned(app);
+    }
 
     !lease.is_cancelled()
 }
@@ -412,6 +434,15 @@ impl Uploads {
             .is_ok_and(|mut held| held.remove(&doc).is_some())
     }
 
+    fn forget_planned(&self, app: &AppHandle) {
+        if let Ok(mut held) = self.held.lock() {
+            held.clear();
+        }
+
+        transfers::abandon_all(Direction::Up);
+        downloads::announce(app);
+    }
+
     fn announce(&self, app: &AppHandle, space: Uuid, problem: Option<&'static str>) {
         let Ok(mut shown) = self.shown.lock() else {
             return;
@@ -504,6 +535,22 @@ fn holding(job: &Job<'_>, vault: &Vault, space: Uuid) -> Result<Holding, String>
     })
 }
 
+impl Sorted {
+    fn place(&mut self, part: Uuid, doc: Uuid, placement: Placement) {
+        match placement {
+            Placement::Upload => self.kept.push((part, Some(doc))),
+            Placement::Skip => {}
+            Placement::Hold(hold) => {
+                self.held.insert(doc, hold);
+
+                if hold == Hold::Processing {
+                    self.processing.push((part, Some(doc)));
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn upload_order(
     mut waiting: Waiting,
     sizes: &BTreeMap<Uuid, u64>,
@@ -523,33 +570,29 @@ fn drive_uploads(
     vault: &Vault,
     space: Uuid,
     waiting: Waiting,
-) -> Result<Waiting, String> {
+) -> Result<Queue, String> {
     let holding = holding(job, vault, space)?;
     let derived = vault.access(job.app, |store| store.derived_parts(space))?;
     let sizes = drive_sizes(job, vault, &waiting)?;
-    let mut held = BTreeMap::new();
-    let mut kept = Vec::new();
+    let mut sorted = Sorted::default();
 
     for (part, doc) in waiting {
-        let Some(doc) = doc else {
-            kept.push((part, None));
-            continue;
-        };
+        match doc {
+            None => sorted.kept.push((part, None)),
+            Some(doc) => {
+                let size = sizes.get(&doc).copied().unwrap_or(0);
 
-        let size = sizes.get(&doc).copied().unwrap_or(0);
-
-        match holding.placement(doc, size) {
-            Placement::Upload => kept.push((part, Some(doc))),
-            Placement::Skip => {}
-            Placement::Hold(hold) => {
-                held.insert(doc, hold);
+                sorted.place(part, doc, holding.placement(doc, size));
             }
         }
     }
 
-    job.uploads.hold_back(space, held);
+    job.uploads.hold_back(space, sorted.held);
 
-    Ok(upload_order(kept, &sizes, &derived))
+    Ok(Queue {
+        sendable: upload_order(sorted.kept, &sizes, &derived),
+        processing: sorted.processing,
+    })
 }
 
 fn fail_file(job: &Job<'_>, vault: &Vault, doc: Uuid, problem: &str) {
@@ -576,18 +619,21 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
         .as_deref()
         == Some(DRIVE);
     let waiting = waiting_uploads(app, &vault, &access, checked)?;
-    let waiting = if drive {
+    let queue = if drive {
         drive_uploads(job, &vault, space, waiting)?
     } else {
-        waiting
+        Queue {
+            sendable: waiting,
+            processing: Vec::new(),
+        }
     };
 
     if due {
         job.uploads.note_verified(space);
     }
 
-    plan_uploads(app, &access, &waiting)?;
-    let outcome = upload_parts(job, &vault, &access, waiting, drive).await;
+    plan_uploads(app, &access, &queue)?;
+    let outcome = upload_parts(job, &vault, &access, queue.sendable, drive).await;
 
     if outcome.as_ref().is_err_and(|problem| ends_job(problem)) {
         return outcome.map(|_| Round::Done);
@@ -663,6 +709,7 @@ async fn upload_parts(
             (Err(found), _) if ends_job(&found) => return Err(found),
             (Err(found), Some(doc)) if drive && fails_one_file(&found) => {
                 fail_file(job, vault, doc, &found);
+                transfers::drop_file(Direction::Up, access.space, doc);
             }
             (Err(found), _) => {
                 sending.stop();
@@ -676,23 +723,30 @@ async fn upload_parts(
     problem.map_or(Ok(RoundSent { marked, unfinished }), Err)
 }
 
-fn plan_uploads(
-    app: &AppHandle,
-    access: &Access,
-    waiting: &[(Uuid, Option<Uuid>)],
-) -> Result<(), String> {
+fn plan_uploads(app: &AppHandle, access: &Access, queue: &Queue) -> Result<(), String> {
     let dir = part_files::folder(app)?;
-    let docs = waiting.iter().filter_map(|(_, doc)| *doc).collect();
+    let planned: Vec<Planned> = planned_parts(&dir, &queue.sendable, false)
+        .chain(planned_parts(&dir, &queue.processing, true))
+        .collect();
 
-    transfers::keep_files(Direction::Up, access.space, &docs);
-
-    for (part, doc) in waiting {
-        if let (Some(doc), Some(size)) = (doc, part_files::size(&dir, *part)) {
-            transfers::expect(Direction::Up, access.space, *doc, *part, size);
-        }
-    }
+    transfers::plan(Direction::Up, access.space, &planned);
 
     Ok(())
+}
+
+fn planned_parts<'a>(
+    dir: &'a Path,
+    waiting: &'a Waiting,
+    held: bool,
+) -> impl Iterator<Item = Planned> + 'a {
+    waiting.iter().filter_map(move |(part, doc)| {
+        Some(Planned {
+            part: *part,
+            doc: (*doc)?,
+            size: part_files::size(dir, *part)?,
+            held,
+        })
+    })
 }
 
 async fn share_texts(job: &Job<'_>, vault: &Vault, access: &Access) -> Result<(), String> {

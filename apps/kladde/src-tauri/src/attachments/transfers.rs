@@ -28,12 +28,21 @@ struct Part {
     doc: Uuid,
     size: u64,
     sent: u64,
+    held: bool,
 }
 
 impl Part {
     fn finished(&self) -> bool {
         self.sent >= self.size
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Planned {
+    pub part: Uuid,
+    pub doc: Uuid,
+    pub size: u64,
+    pub held: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -67,6 +76,7 @@ type File = (Direction, Uuid, Uuid);
 #[derive(Default)]
 pub(super) struct Ledger {
     parts: BTreeMap<Key, Part>,
+    finished: BTreeMap<Direction, u64>,
 }
 
 impl Ledger {
@@ -76,9 +86,33 @@ impl Ledger {
             doc,
             size,
             sent: 0,
+            held: false,
         };
 
         self.parts.insert(key, part);
+    }
+
+    pub(super) fn plan(&mut self, direction: Direction, space: Uuid, planned: &[Planned]) {
+        let docs = planned.iter().map(|wanted| wanted.doc).collect();
+
+        self.keep_files(direction, space, &docs);
+        self.parts.retain(|(moving, _), part| {
+            *moving != direction || part.space != space || part.finished()
+        });
+
+        for wanted in planned {
+            let part = Part {
+                space,
+                doc: wanted.doc,
+                size: wanted.size,
+                sent: 0,
+                held: wanted.held,
+            };
+
+            self.parts.insert((direction, wanted.part), part);
+        }
+
+        self.close_idle();
     }
 
     pub(super) fn advance(&mut self, key: Key, bytes: u64) {
@@ -102,16 +136,26 @@ impl Ledger {
         let file = (key.0, part.space, part.doc);
 
         if self.files_parts(file).all(|part| part.finished()) {
-            self.parts.retain(|key, part| file_of(key, part) != file);
+            self.complete(file);
         }
+    }
+
+    fn complete(&mut self, file: File) {
+        let bytes: u64 = self.files_parts(file).map(|part| part.size).sum();
+
+        *self.finished.entry(file.0).or_default() += bytes;
+        self.parts.retain(|key, part| file_of(key, part) != file);
+        self.close_idle();
     }
 
     pub(super) fn abandon(&mut self, key: Key) {
         self.parts.remove(&key);
+        self.close_idle();
     }
 
     pub(super) fn abandon_all(&mut self, direction: Direction) {
         self.parts.retain(|(moving, _), _| *moving != direction);
+        self.close_idle();
     }
 
     pub(super) fn keep_files(&mut self, direction: Direction, space: Uuid, docs: &BTreeSet<Uuid>) {
@@ -123,6 +167,14 @@ impl Ledger {
     pub(super) fn drop_file(&mut self, direction: Direction, space: Uuid, doc: Uuid) {
         self.parts
             .retain(|key, part| file_of(key, part) != (direction, space, doc));
+        self.close_idle();
+    }
+
+    fn close_idle(&mut self) {
+        let parts = &self.parts;
+
+        self.finished
+            .retain(|direction, _| has_parts(parts, *direction));
     }
 
     fn files_parts(&self, file: File) -> impl Iterator<Item = &Part> {
@@ -133,9 +185,22 @@ impl Ledger {
     }
 
     pub(super) fn overview(&self, paused: bool) -> Overview {
+        let finished: u64 = self.finished.values().sum();
+        let sent: u64 = self.parts.values().map(|part| part.sent).sum();
+        let size: u64 = self.parts.values().map(|part| part.size).sum();
+
+        listed(
+            self.moving_files(),
+            finished + sent,
+            finished + size,
+            paused,
+        )
+    }
+
+    fn moving_files(&self) -> Vec<FileTransfer> {
         let mut files: BTreeMap<File, FileTransfer> = BTreeMap::new();
 
-        for (key, part) in &self.parts {
+        for (key, part) in self.parts.iter().filter(|(_, part)| !part.held) {
             let entry = files.entry(file_of(key, part)).or_insert(FileTransfer {
                 space: part.space,
                 doc: part.doc,
@@ -148,7 +213,7 @@ impl Ledger {
             entry.total += part.size;
         }
 
-        listed(files.into_values().collect(), paused)
+        files.into_values().collect()
     }
 }
 
@@ -156,10 +221,14 @@ fn file_of(key: &Key, part: &Part) -> File {
     (key.0, part.space, part.doc)
 }
 
-fn listed(mut files: Vec<FileTransfer>, paused: bool) -> Overview {
-    let done = files.iter().map(|file| file.done).sum();
-    let total = files.iter().map(|file| file.total).sum();
+fn has_parts(parts: &BTreeMap<Key, Part>, direction: Direction) -> bool {
+    parts
+        .range((direction, Uuid::nil())..=(direction, Uuid::max()))
+        .next()
+        .is_some()
+}
 
+fn listed(mut files: Vec<FileTransfer>, done: u64, total: u64, paused: bool) -> Overview {
     files.sort_by_key(|file| !file.moving());
     let more = files.len().saturating_sub(MAX_LISTED);
 
@@ -177,6 +246,7 @@ fn listed(mut files: Vec<FileTransfer>, paused: bool) -> Overview {
 
 static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
     parts: BTreeMap::new(),
+    finished: BTreeMap::new(),
 });
 static EMITTED: Mutex<Option<Instant>> = Mutex::new(None);
 static PAUSED: AtomicBool = AtomicBool::new(false);
@@ -296,8 +366,8 @@ pub fn abandon_all(direction: Direction) {
     record(true, |ledger| ledger.abandon_all(direction));
 }
 
-pub fn keep_files(direction: Direction, space: Uuid, docs: &BTreeSet<Uuid>) {
-    record(true, |ledger| ledger.keep_files(direction, space, docs));
+pub fn plan(direction: Direction, space: Uuid, planned: &[Planned]) {
+    record(true, |ledger| ledger.plan(direction, space, planned));
 }
 
 pub fn drop_file(direction: Direction, space: Uuid, doc: Uuid) {
@@ -334,19 +404,25 @@ impl Drop for Expected {
 pub struct Watched {
     key: Key,
     finished: bool,
+    owned: bool,
 }
 
 impl Watched {
     pub fn new(direction: Direction, space: Uuid, doc: Uuid, part: Uuid, size: u64) -> Self {
         expect(direction, space, doc, part, size);
 
-        Self::existing(direction, part)
+        Self {
+            key: (direction, part),
+            finished: false,
+            owned: true,
+        }
     }
 
     pub fn existing(direction: Direction, part: Uuid) -> Self {
         Self {
             key: (direction, part),
             finished: false,
+            owned: false,
         }
     }
 
@@ -370,8 +446,13 @@ impl Watched {
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        if !self.finished {
-            record(true, |ledger| ledger.abandon(self.key));
+        if self.finished {
+            return;
+        }
+
+        match self.owned {
+            true => record(true, |ledger| ledger.abandon(self.key)),
+            false => record(true, |ledger| ledger.restart(self.key)),
         }
     }
 }

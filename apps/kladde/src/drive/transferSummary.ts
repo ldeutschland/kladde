@@ -1,9 +1,4 @@
-import {
-  MAX_SECONDS_LEFT,
-  transferKey,
-  type Overview,
-  type Paces,
-} from "../files/transferPace";
+import { secondsLeft, type Overview, type Pace } from "../files/transferPace";
 
 export function overallShare(overview: Overview) {
   if (!overview.total) return 0;
@@ -11,19 +6,14 @@ export function overallShare(overview: Overview) {
   return Math.min(1, overview.done / overview.total);
 }
 
-export function overallSpeed(overview: Overview, paces: Paces) {
-  return overview.files.reduce((sum, file) => {
-    const pace = paces.get(transferKey(file));
+export function overallSpeed(overview: Overview, pace: Pace | undefined) {
+  if (overview.paused || !pace || pace.stalled) return 0;
 
-    return pace && !pace.stalled ? sum + pace.speed : sum;
-  }, 0);
+  return pace.speed;
 }
 
-export function overallSecondsLeft(overview: Overview, paces: Paces) {
-  const speed = overallSpeed(overview, paces);
+export function overallSecondsLeft(overview: Overview, pace: Pace | undefined) {
+  if (!overallSpeed(overview, pace)) return null;
 
-  if (!speed || overview.paused || overview.done >= overview.total) return null;
-  const left = Math.ceil((overview.total - overview.done) / speed);
-
-  return left > MAX_SECONDS_LEFT ? null : left;
+  return secondsLeft(overview, pace);
 }
