@@ -5,7 +5,9 @@ import {
   type Notebook,
   type Page,
 } from "../notebook/notebook";
+import { clippedText } from "../notebook/clippedText";
 import { keepVersion, loadVersion } from "../versions/versions";
+import { undoDriveChange } from "./driveTools";
 
 export interface Placement {
   title: string;
@@ -20,6 +22,7 @@ export interface AiChange {
   rev: number | null;
   after: number;
   before: Placement | null;
+  drive?: boolean;
 }
 
 const PAGE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -49,8 +52,8 @@ function savedPlacement(value: unknown): Placement | null {
   const parent = typeof raw.parent === "string" ? raw.parent : "";
 
   return {
-    title: raw.title.slice(0, TITLE_LENGTH),
-    icon: raw.icon.slice(0, ICON_LENGTH),
+    title: clippedText(raw.title, TITLE_LENGTH),
+    icon: clippedText(raw.icon, ICON_LENGTH),
     parent: PAGE_ID.test(parent) ? parent : null,
     archived: positiveInteger(raw.archived),
   };
@@ -66,11 +69,14 @@ function savedChange(value: unknown): AiChange[] {
     {
       id: raw.id,
       title:
-        typeof raw.title === "string" ? raw.title.slice(0, TITLE_LENGTH) : "",
+        typeof raw.title === "string"
+          ? clippedText(raw.title, TITLE_LENGTH)
+          : "",
       created: raw.created === true,
       rev: positiveInteger(raw.rev),
       after: positiveInteger(raw.after) ?? 0,
       before: savedPlacement(raw.before),
+      ...(raw.drive === true ? { drive: true } : {}),
     },
   ];
 }
@@ -94,7 +100,7 @@ export async function editedSince(book: Notebook, changes: AiChange[]) {
   for (const change of changes) {
     const page = undoablePage(book, change);
 
-    if (!page || change.created) continue;
+    if (!page || change.created || change.drive) continue;
     const entry = await book.load(change.id);
 
     if (entry.rev !== change.after) titles.push(page.title || change.title);
@@ -125,6 +131,12 @@ async function restorePage(book: Notebook, change: AiChange, page: Page) {
 }
 
 async function undoChange(book: Notebook, change: AiChange) {
+  if (change.drive) {
+    if (!change.before) throw Error("No saved place");
+
+    return undoDriveChange(change.id, change.before);
+  }
+
   const page = undoablePage(book, change);
 
   if (change.created) {

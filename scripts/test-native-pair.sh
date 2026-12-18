@@ -13,5 +13,7 @@ trap 'kill "$proxy" 2>/dev/null || true; wait "$proxy" 2>/dev/null || true' EXIT
 python3 tests/native/pair.py
 pg_dump --data-only "$TEST_DATABASE_URL" > "$q/server.dump"
 test -s "$q/server.dump"
-if grep -aqE 'KLADDE_PRIVATE_NATIVE_CANARY|Native Pair|KLADDE_NATIVE_FILE_MARKER' "$q/server.dump"; then exit 1; fi
+if grep -aqE 'KLADDE_PRIVATE_NATIVE_CANARY|Native Pair|KLADDE_NATIVE_FILE_MARKER|KLADDE_PRIVATE_DRIVE_CANARY|KLADDE_NATIVE_DRIVE_MARKER' "$q/server.dump"; then exit 1; fi
+if grep -raqE 'KLADDE_PRIVATE_DRIVE_CANARY|KLADDE_NATIVE_DRIVE_MARKER' "$BLOB_DIR"; then exit 1; fi
+test -n "$(find "$BLOB_DIR" -type f -size +8000k | head -n 1)"
 rm "$q/server.dump"

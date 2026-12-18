@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CloudAlert,
+  HardDrive,
   House,
   Menu,
   MoreHorizontal,
@@ -17,6 +18,7 @@ import { since } from "./since";
 import { wantsNewTab } from "./PageButton";
 import type { PageDrops } from "./usePageDrops";
 import type { PageLink } from "./types";
+import type { DriveMenus } from "../drive/phoneMenus";
 
 const MAX_CRUMBS = 12;
 
@@ -59,9 +61,38 @@ function FavoriteButton({
   );
 }
 
+function DriveTop({
+  drive,
+  t,
+  back,
+}: {
+  drive: DriveMenus;
+  t: T;
+  back: () => void;
+}) {
+  return (
+    <header className="top">
+      {drive.folder && (
+        <button className="glassbutton" aria-label={t("back")} onClick={back}>
+          <ChevronLeft />
+        </button>
+      )}
+      <span className="toptitle">{drive.folder ? drive.title : ""}</span>
+      {drive.more.length > 0 && (
+        <span className="glassgroup">
+          <button aria-label={t("driveFolderActions")} onClick={drive.showMore}>
+            <MoreHorizontal />
+          </button>
+        </span>
+      )}
+    </header>
+  );
+}
+
 export function PhoneHeader({
   book,
   page,
+  drive,
   t,
   back,
   more,
@@ -69,11 +100,14 @@ export function PhoneHeader({
 }: {
   book: Notebook;
   page: Page | null | undefined;
+  drive: DriveMenus | null;
   t: T;
   back: () => void;
   more: (page: Page) => void;
   settings: () => void;
 }) {
+  if (drive && !page) return <DriveTop drive={drive} t={t} back={back} />;
+
   return (
     <header className="top">
       {page && (
@@ -116,15 +150,28 @@ export function PhoneHeader({
   );
 }
 
+function AreaCrumb({ drive, t }: { drive: boolean; t: T }) {
+  const Icon = drive ? HardDrive : House;
+
+  return (
+    <span className="crumbhome">
+      <Icon />
+      {drive ? t("drive") : t("home")}
+    </span>
+  );
+}
+
 function Breadcrumbs({
   book,
   page,
+  drive,
   t,
   link,
   drops,
 }: {
   book: Notebook;
   page: Page | null | undefined;
+  drive: boolean;
   t: T;
   link: PageLink;
   drops: PageDrops;
@@ -149,10 +196,7 @@ function Breadcrumbs({
           </Fragment>
         ))
       ) : (
-        <span className="crumbhome">
-          <House />
-          {t("home")}
-        </span>
+        <AreaCrumb drive={drive} t={t} />
       )}
     </nav>
   );
@@ -161,6 +205,7 @@ function Breadcrumbs({
 export function DesktopHeader({
   book,
   page,
+  drive,
   t,
   lang,
   link,
@@ -172,6 +217,7 @@ export function DesktopHeader({
 }: {
   book: Notebook;
   page: Page | null | undefined;
+  drive: boolean;
   t: T;
   lang: string;
   link: PageLink;
@@ -198,7 +244,14 @@ export function DesktopHeader({
       <button aria-label={t("forward")} onClick={() => nav(1)}>
         <ChevronRight />
       </button>
-      <Breadcrumbs book={book} page={page} t={t} link={link} drops={drops} />
+      <Breadcrumbs
+        book={book}
+        page={page}
+        drive={drive}
+        t={t}
+        link={link}
+        drops={drops}
+      />
       <span className="status" role="status" title={edited}>
         {saveState(book, t)}
       </span>

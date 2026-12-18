@@ -42,9 +42,9 @@ fn store_flag(app: &AppHandle, vault: &Vault, key: &str, on: bool) -> Result<(),
 }
 
 fn known_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<(), String> {
-    let spaces = vault.access(app, |store| store.spaces())?;
+    let spaces = vault.access(app, |store| store.roots())?;
 
-    if spaces.iter().any(|(id, _)| *id == space) {
+    if spaces.iter().any(|(id, _, _)| *id == space) {
         Ok(())
     } else {
         Err(UNKNOWN_SPACE.into())
@@ -105,6 +105,27 @@ pub fn forget(app: &AppHandle) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
+pub struct IndexProgress {
+    done: u32,
+    total: u32,
+}
+
+pub fn index_progress(app: &AppHandle, vault: &Vault, space: Uuid) -> Option<IndexProgress> {
+    if paused() || !indexer::working_on(space) {
+        return None;
+    }
+
+    let progress = vault
+        .read(app, |store| store.passage_progress(space, INDEX_KEY))
+        .ok()?;
+
+    Some(IndexProgress {
+        done: progress.done,
+        total: progress.total,
+    })
+}
+
+#[derive(Serialize)]
 pub struct SemanticStatus {
     supported: bool,
     enabled: bool,
@@ -134,7 +155,7 @@ fn phase(status: &SemanticStatus, working: bool) -> &'static str {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn semantic_status(
     app: AppHandle,
     vault: State<Vault>,
@@ -182,7 +203,7 @@ pub fn semantic_set(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn semantic_pause(app: AppHandle, vault: State<Vault>, paused: bool) -> Result<(), String> {
     store_flag(&app, &vault, PAUSED_KEY, paused)?;
     PAUSED.store(paused, Ordering::Release);

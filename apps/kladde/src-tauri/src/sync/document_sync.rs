@@ -1,5 +1,5 @@
 use super::{
-    SyncState,
+    SyncState, drive_sync,
     error_messages::sync_error,
     session::renew_session,
     stored_account::{confirmed_access, excluded_spaces, for_space, syncs_here},
@@ -12,6 +12,7 @@ use kladde_sync::engine::{self, Report};
 use std::collections::BTreeSet;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 const MAX_HINTS: usize = 4096;
 const SYNC_PREFIX: &str = "sync:";
@@ -51,6 +52,13 @@ impl engine::Local for Device<'_> {
         };
 
         let _ = self.app.emit("sync-doc", synced);
+
+        crate::drive::finder::changed(self.space);
+        drive_sync::pulled(self.app, self.space);
+    }
+
+    fn pulling(&self, docs: usize) {
+        drive_sync::pulling(self.app, self.space, docs);
     }
 }
 
@@ -63,8 +71,12 @@ pub async fn sync_now(
 ) -> Result<Report, String> {
     let hints = hints.unwrap_or_default();
     let full = full.unwrap_or(true) || hints.len() > MAX_HINTS;
+    let report = run_sync(&app, space, full, &hints).await;
 
-    run_sync(&app, space, full, &hints).await
+    drive_sync::notice_drive();
+    drive_sync::retry_now(space);
+
+    report
 }
 
 #[tauri::command]
@@ -78,16 +90,17 @@ pub async fn sync_others(app: AppHandle, open: Option<Uuid>) -> Result<Vec<Uuid>
 
     drop(access);
 
-    for (space, _) in spaces
-        .iter()
-        .filter(|(space, _)| Some(*space) != open && !excluded.contains(space))
-    {
+    for (space, _) in spaces.iter().filter(|(space, _)| {
+        Some(*space) != open && !excluded.contains(space) && !drive_sync::follows(*space)
+    }) {
         if stops_round(&run_sync(&app, *space, true, &[]).await) {
             break;
         }
     }
 
     let after = local_spaces(&vault, &app)?;
+
+    drive_sync::notice_drive();
 
     Ok(after.difference(&before).copied().collect())
 }
@@ -112,21 +125,36 @@ pub async fn sync_on_leave(app: &AppHandle) {
     if let Some(space) = crate::sync::live_watch::target(app) {
         let _ = run_sync(app, space, false, &[]).await;
     }
+
+    if let Some(space) = drive_sync::followed() {
+        let _ = run_sync(app, space, false, &[]).await;
+    }
 }
 
-async fn run_sync(
+pub(super) async fn run_sync(
     app: &AppHandle,
     space: Uuid,
     full: bool,
     hints: &[(Uuid, i64)],
 ) -> Result<Report, String> {
     let _hold = crate::platform::app_lifecycle::Hold::new();
-    let report = sync_documents(app, space, full, hints).await?;
+
+    drive_sync::syncing(app, space);
+    let outcome = sync_documents(app, space, full, hints).await;
+
+    drive_sync::finished(app, space, &outcome);
+    let report = outcome?;
 
     crate::attachments::search_index::wake();
 
     if report.stopped.is_none() {
         crate::attachments::uploads::start_upload(app, space);
+
+        if full || !report.changed.is_empty() || !report.removed.is_empty() {
+            crate::drive::offline::after_sync(app, space);
+        }
+
+        crate::drive::versions::after_sync();
     }
 
     Ok(report)
@@ -139,7 +167,7 @@ async fn sync_documents(
     hints: &[(Uuid, i64)],
 ) -> Result<Report, String> {
     let sync = app.state::<SyncState>();
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold_space(space).await;
     let vault = app.state::<Vault>();
 
     if !syncs_here(&vault, app, space)? {
@@ -216,14 +244,14 @@ async fn sync_all_docs(
     client: &reqwest::Client,
     space: Uuid,
 ) -> Result<Report, String> {
-    for_space(vault, app, space)?;
+    let used = Zeroizing::new(for_space(vault, app, space)?.token.clone());
 
     match sync_latest_once(app, vault, client, space).await {
         Err(kladde_sync::Error::Auth) => {}
         outcome => return outcome.map_err(|e| sync_error(&e)),
     }
 
-    renew_session(vault, app, client)
+    renew_session(vault, app, client, &used)
         .await
         .map_err(|e| sync_error(&e))?;
 
@@ -261,7 +289,7 @@ fn unsynced() -> Report {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_rescued(
     app: AppHandle,
     vault: State<'_, Vault>,
@@ -281,7 +309,7 @@ pub fn discard_rescued(
 #[tauri::command]
 pub async fn repair_sync(space: Uuid, app: AppHandle) -> Result<(), String> {
     let sync = app.state::<SyncState>();
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold_space(space).await;
     let vault = app.state::<Vault>();
     let access = for_space(&vault, &app, space)?;
     let local = Device {

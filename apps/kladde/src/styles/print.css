@@ -1,0 +1,51 @@
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+  html,
+  body,
+  .shell {
+    background: #fff;
+  }
+  .shell {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+  .shell > :not(.work),
+  .work > :not(.document),
+  .cover,
+  .pagecontrols,
+  .outline,
+  .keyboardbar,
+  .dropline,
+  .backlinks,
+  .bn-side-menu,
+  .writing [data-floating-ui-portal] {
+    display: none;
+  }
+  .work {
+    display: block;
+  }
+  .document {
+    overflow: visible;
+  }
+  .document .paper {
+    max-width: none;
+    padding: 0;
+  }
+  .writing {
+    min-height: 0;
+  }
+  .writing .bn-block-content[data-content-type="heading"] {
+    break-after: avoid;
+  }
+  .writing
+    .bn-block-content:is(
+      [data-content-type="image"],
+      [data-content-type="quote"],
+      [data-content-type="codeBlock"]
+    ) {
+    break-inside: avoid;
+  }
+}

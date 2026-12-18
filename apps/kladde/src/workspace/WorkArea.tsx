@@ -1,4 +1,7 @@
 import type { Entry, Page } from "../notebook/notebook";
+import { DriveArea } from "../drive/DriveView";
+import { DRIVE_ROOT, folderOf } from "../drive/driveSteps";
+import { useDriveMenus } from "../drive/phoneMenus";
 import { FindBar } from "../search/FindBar";
 import { DesktopHeader, PhoneHeader } from "./Headers";
 import { HomeContent, RootView } from "./HomeView";
@@ -14,13 +17,43 @@ export function WorkArea({ workspace }: { workspace: WorkspaceScope }) {
     <section className="work">
       {!workspace.mobile && <WorkTabs workspace={workspace} />}
       <WorkHeader workspace={workspace} />
-      {page && entry ? (
-        <OpenPage workspace={workspace} page={page} entry={entry} />
-      ) : (
-        <RootContent workspace={workspace} />
-      )}
+      <WorkContent workspace={workspace} page={page} entry={entry} />
     </section>
   );
+}
+
+function WorkContent({
+  workspace,
+  page,
+  entry,
+}: {
+  workspace: WorkspaceScope;
+  page: Page | null | undefined;
+  entry: Entry | null;
+}) {
+  const { navigation } = workspace;
+  const step = navigation.driveStep;
+  const driveTab = workspace.mobile && navigation.tab === "drive";
+
+  if (step || (driveTab && !page))
+    return (
+      <DriveArea
+        notebook={workspace.book.id}
+        step={step ?? DRIVE_ROOT}
+        view={step ? undefined : "root:drive"}
+        folder={step ? folderOf(step) : null}
+        open={(target) => void navigation.open(target)}
+        mobile={workspace.mobile}
+        nativeChrome={workspace.nativeChrome}
+        t={workspace.t}
+        lang={workspace.lang}
+        viewRef={navigation.view}
+      />
+    );
+  if (page && entry)
+    return <OpenPage workspace={workspace} page={page} entry={entry} />;
+
+  return <RootContent workspace={workspace} />;
 }
 
 function WorkTabs({ workspace }: { workspace: WorkspaceScope }) {
@@ -45,12 +78,16 @@ function WorkTabs({ workspace }: { workspace: WorkspaceScope }) {
 
 function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
   const { book, t, overlays, navigation } = workspace;
+  const driveMenus = useDriveMenus();
+  const inDrive =
+    !!navigation.driveStep || (navigation.tab === "drive" && !navigation.page);
 
   if (workspace.mobile)
     return (
       <PhoneHeader
         book={book}
         page={navigation.page}
+        drive={inDrive ? driveMenus : null}
         t={t}
         back={workspace.goBack}
         more={(shown) => overlays.showSheet("page", shown.id)}
@@ -62,6 +99,7 @@ function WorkHeader({ workspace }: { workspace: WorkspaceScope }) {
     <DesktopHeader
       book={book}
       page={navigation.page}
+      drive={!!navigation.driveStep}
       t={t}
       lang={workspace.lang}
       link={workspace.link}
@@ -91,6 +129,9 @@ function OpenPage({
         <FindBar
           root={navigation.view}
           finding={finding}
+          editor={
+            page.kind === "database" ? undefined : workspace.editor.editor
+          }
           setQuery={(query) =>
             workspace.setFinding((current) => ({ ...current, query }))
           }

@@ -1,8 +1,13 @@
-import { linkedPage, webLink } from "../notebook/links";
+import { linkedBlock, linkedPage, webLink } from "../notebook/links";
 import { command } from "../platform/native";
+import { requestDriveItem } from "../drive/driveSteps";
+import { driveTarget } from "./driveLinks";
 import type { PageLinkContext } from "./pageLinkSpec";
 
-export type LinkOpener = Required<PageLinkContext>;
+export type LinkOpener = Required<
+  Pick<PageLinkContext, "book" | "t" | "open" | "notify">
+> &
+  Pick<PageLinkContext, "openBlock">;
 
 export function opensLinks(
   context: PageLinkContext | undefined,
@@ -10,13 +15,30 @@ export function opensLinks(
   return !!context?.open && !!context.notify;
 }
 
-function openPage(opener: LinkOpener, id: string, inNewTab: boolean) {
+function openDriveItem(opener: LinkOpener, id: string) {
+  const target = driveTarget(id);
+
+  if (!target) return false;
+  if (target.trashed) opener.notify(opener.t("pageTrashed"));
+  else requestDriveItem(id);
+
+  return true;
+}
+
+function openPage(
+  opener: LinkOpener,
+  id: string,
+  block: string,
+  inNewTab: boolean,
+) {
   const { book, t, notify } = opener;
   const page = book.pages.get(id);
 
+  if (!page && openDriveItem(opener, id)) return;
   if (!page || page.kind === "chat") return notify(t("pageUnavailable"));
   if (page.archived) return notify(t("pageTrashed"));
-  opener.open(id, inNewTab);
+  if (block && opener.openBlock) opener.openBlock(id, block, inNewTab);
+  else opener.open(id, inNewTab);
 }
 
 function openAddress(opener: LinkOpener, address: string) {
@@ -28,7 +50,11 @@ function openAddress(opener: LinkOpener, address: string) {
 export function openLink(opener: LinkOpener, href: string, inNewTab = false) {
   const page = linkedPage(href);
 
-  if (page) return openPage(opener, page, inNewTab);
+  if (page) return openPage(opener, page, "", inNewTab);
+  const anchored = linkedBlock(href);
+
+  if (anchored)
+    return openPage(opener, anchored.page, anchored.block, inNewTab);
   const address = webLink(href);
 
   if (address) openAddress(opener, address);

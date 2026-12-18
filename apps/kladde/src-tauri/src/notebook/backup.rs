@@ -1,5 +1,8 @@
 use crate::{
-    attachments::{downloads_folder, encrypted_files, ipc_file_data::FileInput, relay_blobs},
+    attachments::{
+        downloads_folder, encrypted_files, ipc_file_data::FileInput, part_files, part_migration,
+        relay_blobs, search_index,
+    },
     notebook::vault::Vault,
 };
 
@@ -9,7 +12,7 @@ use kladde_crypto::{
     backup_key, random, unwrap,
 };
 
-use kladde_store::{Archive, MAX_BACKUP_BYTES, Record};
+use kladde_store::{Archive, DRIVE, MAX_BACKUP_BYTES, Record};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Write, sync::Mutex};
 use tauri::{AppHandle, State};
@@ -94,12 +97,58 @@ async fn write_backup(
     out: File,
 ) -> Result<(), String> {
     let mut writer = Writer::begin(out, header, key)?;
+    let source = Source {
+        app,
+        vault,
+        space: header.space,
+        drive: is_drive(app, vault, header.space)?,
+    };
 
     for id in vault.access(app, |store| store.backup_order(header.space))? {
-        writer.add(complete_bundle(app, vault, header.space, id).await?)?;
+        write_document(&source, &mut writer, id).await?;
     }
 
     writer.finish()?.sync_all().map_err(saved)
+}
+
+struct Source<'a> {
+    app: &'a AppHandle,
+    vault: &'a Vault,
+    space: Uuid,
+    drive: bool,
+}
+
+fn is_drive(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<bool, String> {
+    let kind = vault.access(app, |store| store.root_kind(space))?;
+
+    Ok(kind.as_deref() == Some(DRIVE))
+}
+
+async fn write_document(
+    source: &Source<'_>,
+    writer: &mut Writer<File>,
+    id: Uuid,
+) -> Result<(), String> {
+    let Source {
+        app, vault, space, ..
+    } = *source;
+    let bundle = vault.access(app, |store| store.backup_bundle(space, id))?;
+
+    for record in bundle.records {
+        writer.keep(intact(source, record).await?)?;
+    }
+
+    for (doc, file) in bundle.missing {
+        writer.keep(missing_file(source, doc, file).await?)?;
+    }
+
+    for (doc, file) in bundle.spare {
+        if let Some(record) = local_file(source, doc, file)? {
+            writer.keep(record)?;
+        }
+    }
+
+    writer.settle()
 }
 
 struct Writer<W: Write> {
@@ -127,11 +176,16 @@ impl<W: Write> Writer<W> {
         })
     }
 
+    #[cfg(test)]
     fn add(&mut self, records: Vec<Record>) -> Result<(), String> {
         for record in records {
             self.keep(record)?;
         }
 
+        self.settle()
+    }
+
+    fn settle(&mut self) -> Result<(), String> {
         if self.size < PART_BYTES {
             return Ok(());
         }
@@ -190,35 +244,48 @@ fn write_part(out: &mut impl Write, bytes: &[u8]) -> Result<(), String> {
     out.write_all(bytes).map_err(saved)
 }
 
-async fn complete_bundle(
-    app: &AppHandle,
-    vault: &Vault,
-    space: Uuid,
-    id: Uuid,
-) -> Result<Vec<Record>, String> {
-    let bundle = vault.access(app, |store| store.backup_bundle(space, id))?;
-    let mut records = Vec::with_capacity(bundle.records.len() + bundle.missing.len());
+fn local_file(source: &Source<'_>, doc: Uuid, id: Uuid) -> Result<Option<Record>, String> {
+    let Source {
+        app, vault, space, ..
+    } = *source;
+    let stored = encrypted_files::read_local(app, vault, space, id)?;
 
-    for record in bundle.records {
-        records.push(intact(app, vault, space, record).await?);
-    }
+    let Some(local) = stored.filter(|local| local.belongs_to(doc, id)) else {
+        return Ok(None);
+    };
 
-    for (doc, file) in bundle.missing {
-        records.push(relay_blobs::fetch_for_backup(app, vault, space, doc, file).await?);
-    }
+    let bytes = kladde_protocol::encode(&local).map_err(|_| "Invalid attachment")?;
 
-    Ok(records)
+    Ok(Some(Record::File { id, doc, bytes }))
 }
 
-async fn intact(
-    app: &AppHandle,
-    vault: &Vault,
-    space: Uuid,
-    record: Record,
-) -> Result<Record, String> {
+async fn fetched(source: &Source<'_>, doc: Uuid, id: Uuid) -> Result<Record, String> {
+    let Source {
+        app,
+        vault,
+        space,
+        drive,
+    } = *source;
+
+    relay_blobs::fetch_for_backup(app, vault, space, (doc, id), !drive).await
+}
+
+async fn missing_file(source: &Source<'_>, doc: Uuid, id: Uuid) -> Result<Record, String> {
+    match local_file(source, doc, id)? {
+        Some(record) => intact(source, record).await,
+        None => fetched(source, doc, id).await,
+    }
+}
+
+fn restored() {
+    search_index::wake();
+    part_migration::wake();
+}
+
+async fn intact(source: &Source<'_>, record: Record) -> Result<Record, String> {
     match record {
         Record::File { id, doc, bytes } if !encrypted_files::is_intact(&bytes, doc, id) => {
-            relay_blobs::fetch_for_backup(app, vault, space, doc, id).await
+            fetched(source, doc, id).await
         }
         other => Ok(other),
     }
@@ -238,7 +305,7 @@ fn opener_for(context: Vec<u8>, password: &str) -> Result<(Uuid, Opener), String
     Ok((space, opener))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_backup_start(
     app: AppHandle,
     vault: State<Vault>,
@@ -260,7 +327,7 @@ pub fn import_backup_start(
     Ok(space)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_backup_part(
     app: AppHandle,
     vault: State<Vault>,
@@ -304,7 +371,7 @@ fn apply_part(
 
     store_part(app, vault, space, &opener.last(sealed).map_err(text)?)?;
     vault.access(app, |store| store.finish_restore(space))?;
-    crate::attachments::search_index::wake();
+    restored();
 
     Ok(None)
 }
@@ -319,13 +386,44 @@ fn records_in(plain: &[u8]) -> Result<Vec<Record>, String> {
     Ok(records)
 }
 
+fn keep_drive_part(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    (id, doc): (Uuid, Uuid),
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    part_files::ensure_room(app, bytes.len() as u64)?;
+    let local = encrypted_files::decoded_local(bytes, doc, id).ok_or("Invalid backup")?;
+
+    encrypted_files::store_locally(app, vault, space, &local)
+}
+
+fn store_drive_record(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    record: Record,
+) -> Result<(), String> {
+    match record {
+        Record::File { id, doc, bytes } => keep_drive_part(app, vault, space, (id, doc), bytes),
+        other => vault.access(app, |store| store.restore_records(space, vec![other])),
+    }
+}
+
 fn store_part(app: &AppHandle, vault: &Vault, space: Uuid, plain: &[u8]) -> Result<(), String> {
     let records = records_in(plain)?;
 
-    vault.access(app, |store| store.restore_records(space, records))
+    if !is_drive(app, vault, space)? {
+        return vault.access(app, |store| store.restore_records(space, records));
+    }
+
+    records
+        .into_iter()
+        .try_for_each(|record| store_drive_record(app, vault, space, record))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_backup_abort(
     app: AppHandle,
     vault: State<Vault>,
@@ -363,7 +461,7 @@ pub fn import_backup(
     }
 
     vault.access(&app, |store| store.restore_archive(b.space, archive))?;
-    crate::attachments::search_index::wake();
+    restored();
 
     Ok(b.space)
 }

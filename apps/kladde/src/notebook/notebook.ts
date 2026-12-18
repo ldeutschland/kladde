@@ -3,8 +3,11 @@ import { applyAutomations } from "../database/rules";
 import { pagesLinkedIn } from "./links";
 import { command } from "../platform/native";
 import { Pages } from "./pageIndex";
+import { clippedText } from "./clippedText";
 
-export type Kind = "workspace" | "page" | "database" | "row" | "chat" | "index";
+export type RootKind = "workspace" | "drive";
+export type Kind =
+  RootKind | "page" | "database" | "row" | "chat" | "index" | "folder" | "file";
 export interface Page {
   id: string;
   title: string;
@@ -17,10 +20,15 @@ export interface Page {
   archived: number | null;
   updated: number;
   cover: string;
+  coverPosition?: number;
   wide: boolean;
   ai?: string;
   aiExcluded?: boolean;
   rescued?: string;
+  size?: number;
+  type?: string;
+  modified?: number;
+  revision?: string;
 }
 export interface Stored {
   id: string;
@@ -145,6 +153,26 @@ function startsCycle(pages: PageLookup, page: Page) {
   return false;
 }
 
+function ancestorCount(pages: PageLookup, id: string) {
+  const seen = new Set([id]);
+  let parent = pages.get(id)?.parent;
+
+  while (parent && !seen.has(parent) && pages.get(parent)) {
+    seen.add(parent);
+    parent = pages.get(parent)?.parent;
+  }
+
+  return seen.size - 1;
+}
+
+function childrenFirst(ids: string[], pages: PageLookup) {
+  return [...ids]
+    .reverse()
+    .map((id) => ({ id, depth: ancestorCount(pages, id) }))
+    .sort((a, b) => b.depth - a.depth)
+    .map(({ id }) => id);
+}
+
 export function treeParent(pages: PageLookup, page: Page) {
   const parent = page.parent ? pages.get(page.parent) : undefined;
 
@@ -154,7 +182,45 @@ export function treeParent(pages: PageLookup, page: Page) {
 }
 
 export const MAX_TITLE = 200;
-const TEXT_EDIT_INTERVAL_MS = 5000;
+const FORGET_BATCH = 256;
+const NOT_ERASED = "Not every page could be erased";
+
+type Gone = (id: string) => void;
+type Remover = (order: string[], gone: Gone) => Promise<void>;
+
+export type ManyRemoved = (ids: string[]) => Promise<string[]>;
+
+function oneByOne(remove: (id: string) => Promise<unknown>): Remover {
+  return async (order, gone) => {
+    for (const id of order) {
+      await remove(id);
+      gone(id);
+    }
+  };
+}
+
+function inBatches(removeMany: ManyRemoved): Remover {
+  return async (order, gone) => {
+    for (let start = 0; start < order.length; start += FORGET_BATCH) {
+      const batch = order.slice(start, start + FORGET_BATCH);
+      const asked = new Set(batch);
+      const done = (await removeMany(batch)).filter((id) => asked.has(id));
+
+      done.forEach(gone);
+      if (done.length < batch.length) throw Error(NOT_ERASED);
+    }
+  };
+}
+
+export async function forgetNotes(ids: string[]) {
+  const forgotten = await command<unknown>("forget_notes", { ids });
+
+  return Array.isArray(forgotten)
+    ? forgotten.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+const THROTTLED_EDIT_INTERVAL_MS = 5000;
 const MODIFIED = "Notebook was modified";
 const REFUSED = "Invalid notebook data";
 
@@ -179,8 +245,8 @@ export class Notebook {
     this.watch(manifest);
     this.pages = new Pages(this, (shard) => loadState(shard, id, "index", 0));
   }
-  static async openManifest(id: string) {
-    const buffer = await command<ArrayBuffer>("load_manifest", { id });
+  static async openManifest(id: string, kind: RootKind = "workspace") {
+    const buffer = await command<ArrayBuffer>("load_manifest", { id, kind });
     const state = readState(buffer);
 
     if (!state?.data) throw Error("Invalid notebook");
@@ -188,10 +254,10 @@ export class Notebook {
 
     Y.applyUpdate(doc, state.data);
 
-    return new Notebook(id, { id, kind: "workspace", doc, rev: state.rev });
+    return new Notebook(id, { id, kind, doc, rev: state.rev });
   }
-  static async open(id: string) {
-    const book = await Notebook.openManifest(id);
+  static async open(id: string, kind: RootKind = "workspace") {
+    const book = await Notebook.openManifest(id, kind);
 
     await book.pages.open();
     const account = await command("account_info", { space: id }).catch(() => 1);
@@ -200,10 +266,10 @@ export class Notebook {
 
     return book;
   }
-  static async create(title: string) {
+  static async create(title: string, kind: RootKind = "workspace") {
     const id = crypto.randomUUID();
     const doc = new Y.Doc();
-    const book = new Notebook(id, { id, doc, kind: "workspace", rev: 0 });
+    const book = new Notebook(id, { id, doc, kind, rev: 0 });
 
     book.pages.settled = true;
     book.rename(title);
@@ -215,7 +281,9 @@ export class Notebook {
     return String(this.manifest.doc.getMap("meta").get("title") ?? "");
   }
   rename(title: string) {
-    this.manifest.doc.getMap("meta").set("title", title.slice(0, MAX_TITLE));
+    this.manifest.doc
+      .getMap("meta")
+      .set("title", clippedText(title, MAX_TITLE));
   }
   get settings() {
     return this.manifest.doc.getMap<unknown>("settings");
@@ -247,7 +315,7 @@ export class Notebook {
 
       if (!change || transaction.origin === "remote") return;
       if ((change.oldValue ?? "") !== e.doc.getMap("meta").get("text"))
-        this.markEdited(e.id, TEXT_EDIT_INTERVAL_MS, transaction.origin);
+        this.markEdited(e.id, THROTTLED_EDIT_INTERVAL_MS, transaction.origin);
     });
 
     if (e.kind === "row") {
@@ -270,6 +338,8 @@ export class Notebook {
         return;
       }
 
+      if (e.kind === "database")
+        this.markEdited(e.id, THROTTLED_EDIT_INTERVAL_MS, origin);
       this.dirty.add(e.id);
       clearTimeout(this.timer);
       this.timer = setTimeout(() => {
@@ -280,10 +350,23 @@ export class Notebook {
   }
   private markEdited(id: string, interval: number, origin: unknown) {
     const page = this.pages.get(id);
+
+    if (!page) return;
+    this.stampEdit(page, interval, origin);
+    this.markDatabaseEdited(page, origin);
+  }
+  private markDatabaseEdited(row: Page, origin?: unknown) {
+    const database =
+      row.kind === "row" && row.parent ? this.pages.get(row.parent) : undefined;
+
+    if (database?.kind === "database")
+      this.stampEdit(database, THROTTLED_EDIT_INTERVAL_MS, origin);
+  }
+  private stampEdit(page: Page, interval: number, origin: unknown) {
     const now = Date.now();
 
-    if (!page || now - this.editedAt(page) < interval) return;
-    this.pages.touch(id, now, origin);
+    if (now - this.editedAt(page) < interval) return;
+    this.pages.touch(page.id, now, origin);
   }
   async load(id: string) {
     const current = this.entries.get(id);
@@ -311,7 +394,7 @@ export class Notebook {
   ) {
     if (!mayMove(this.pages, id, parent) || this.pages.has(id))
       throw Error("Invalid parent or ID");
-    const page = freshPage(id, title.slice(0, MAX_TITLE), kind, parent);
+    const page = freshPage(id, clippedText(title, MAX_TITLE), kind, parent);
     const e = { id, doc: new Y.Doc(), rev: 0, kind };
 
     this.watch(e);
@@ -334,6 +417,7 @@ export class Notebook {
         | "archived"
         | "wide"
         | "cover"
+        | "coverPosition"
         | "ai"
         | "aiExcluded"
       >
@@ -348,6 +432,7 @@ export class Notebook {
     const next = { ...page, ...patch, updated: Date.now() };
 
     this.pages.set(id, next);
+    this.markDatabaseEdited(page);
     e.doc.getMap("meta").set("title", next.title);
     this.dirty.add(id);
   }
@@ -399,22 +484,16 @@ export class Notebook {
   async trashBranch(id: string, archived: number | null) {
     await this.pages.whole();
     const branch = this.branch(id).flatMap((t) => this.pages.get(t) ?? []);
-    const rows = this.ownedRows(branch);
     const updated = Date.now();
 
-    this.pages.setAll(
-      branch
-        .filter((p) => rows.has(p.id))
-        .map((p) => ({ ...p, archived, updated })),
-    );
-    for (const page of branch)
-      if (!rows.has(page.id)) await this.change(page.id, { archived });
+    this.pages.setAll(branch.map((p) => ({ ...p, archived, updated })));
     await this.flush();
   }
   record(e: Entry): Stored {
     const meta = e.doc.getMap("meta"),
       p = this.pages.get(e.id),
-      listed = e.kind === "workspace" || e.kind === "index",
+      listed =
+        e.kind === "workspace" || e.kind === "drive" || e.kind === "index",
       body = String(meta.get("text") ?? "");
     const links = pagesLinkedIn(body);
 
@@ -450,18 +529,17 @@ export class Notebook {
   private async removeAll(
     ids: string[],
     kept: Map<string, Page>,
-    remove: (id: string) => Promise<unknown>,
+    removeInOrder: Remover,
   ) {
     const rows = this.ownedRows([...kept.values()]);
     const erased = new Set<string>();
+    const order = childrenFirst(ids, kept).filter((id) => !rows.has(id));
 
     try {
-      for (const id of [...ids].reverse()) {
-        if (rows.has(id)) continue;
-        await remove(id);
+      await removeInOrder(order, (id) => {
         erased.add(id);
         if (kept.get(id)?.kind === "database") this.pages.forgetOwner(id);
-      }
+      });
     } catch (error) {
       const gone = (p: Page) =>
         erased.has(p.id) || (rows.has(p.id) && erased.has(p.parent ?? ""));
@@ -472,6 +550,12 @@ export class Notebook {
     }
   }
   async erase(ids: string[], remove: (id: string) => Promise<unknown>) {
+    await this.eraseWith(ids, oneByOne(remove));
+  }
+  async eraseMany(ids: string[], removeMany: ManyRemoved = forgetNotes) {
+    await this.eraseWith(ids, inBatches(removeMany));
+  }
+  private async eraseWith(ids: string[], removeInOrder: Remover) {
     await this.pages.whole();
     const listed = ids.flatMap((id) => this.pages.get(id) ?? []);
     const kept = new Map(listed.map((page) => [page.id, page]));
@@ -480,7 +564,7 @@ export class Notebook {
     await this.flush();
     this.unlist(ids);
     await this.flush();
-    await this.removeAll(ids, kept, remove);
+    await this.removeAll(ids, kept, removeInOrder);
     await this.flush();
   }
   private take() {

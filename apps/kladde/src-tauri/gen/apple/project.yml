@@ -30,6 +30,7 @@ targets:
     sources:
       - path: Sources
       - path: Shared
+      - path: ../../src/native/app_shortcuts.swift
       - path: Assets.xcassets
       - path: Externals
         excludes: ["**/*.a"]
@@ -49,7 +50,7 @@ targets:
         CaptureKeychainGroup: "$(AppIdentifierPrefix)de.kladde.notebook.capture"
         NSMicrophoneUsageDescription: "Kladde nimmt Audionotizen auf, wenn du eine Aufnahme startest."
         NSSpeechRecognitionUsageDescription: "Kladde wandelt deine Aufnahmen auf diesem Gerät in Text um."
-        NSCameraUsageDescription: "Kladde verwendet die Kamera, wenn du ein Foto aufnimmst, um es in eine Notiz einzufügen."
+        NSCameraUsageDescription: "Kladde verwendet die Kamera, wenn du ein Foto aufnimmst, um es in eine Notiz einzufügen, oder ein Dokument in die Drive scannst."
         NSPhotoLibraryAddUsageDescription: "Kladde legt Bilder in deiner Fotomediathek ab, wenn du „Bild sichern“ wählst."
         ITSAppUsesNonExemptEncryption: false
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).continued.*"]
@@ -66,8 +67,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 1.3.2
-        CFBundleVersion: "1.3.2"
+        CFBundleShortVersionString: 2.0.0
+        CFBundleVersion: "2.0.0"
     entitlements:
       path: kladde_iOS/kladde_iOS.entitlements
       properties:
@@ -125,8 +126,8 @@ targets:
       path: Share/Info.plist
       properties:
         CFBundleDisplayName: Kladde
-        CFBundleShortVersionString: 1.3.2
-        CFBundleVersion: "1.3.2"
+        CFBundleShortVersionString: 2.0.0
+        CFBundleVersion: "2.0.0"
         CaptureKeychainGroup: "$(AppIdentifierPrefix)de.kladde.notebook.capture"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
@@ -137,8 +138,9 @@ targets:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebPageWithMaxCount: 1
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
-              NSExtensionActivationSupportsImageWithMaxCount: 1
-              NSExtensionActivationSupportsFileWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 20
     entitlements:
       path: Share/Share.entitlements
       properties:

@@ -2,21 +2,22 @@ import type { BlockNoteEditor } from "@blocknote/core";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { NotebookEditor } from "./schema";
+import { referenceTo } from "./pageLinkSpec";
 
 const MENTION_RESULTS = 30;
 
 type Place = "before" | "after";
-
-function pageLinkContent(id: string) {
-  return { type: "pageLink" as const, props: { page: id } };
-}
 
 function withPageLinks(editor: BlockNoteEditor) {
   return editor as unknown as NotebookEditor;
 }
 
 export function insertPageLink(editor: BlockNoteEditor, id: string) {
-  withPageLinks(editor).insertInlineContent([pageLinkContent(id), " "]);
+  withPageLinks(editor).insertInlineContent([referenceTo(id), " "]);
+}
+
+export function insertDay(editor: BlockNoteEditor, day: string) {
+  insertPageLink(editor, day);
 }
 
 export function insertPageParagraph(
@@ -26,7 +27,7 @@ export function insertPageParagraph(
   place: Place,
 ) {
   const [inserted] = withPageLinks(editor).insertBlocks(
-    [{ type: "paragraph", content: [pageLinkContent(id)] }],
+    [{ type: "paragraph", content: [referenceTo(id)] }],
     reference,
     place,
   );

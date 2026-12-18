@@ -37,7 +37,7 @@ test("a named version reaches another device and can be restored and removed the
 
   await editor.click();
   await page.keyboard.type("Treffen am Montag");
-  await expect(saved).toHaveText("Lokal gespeichert");
+  await expect(saved).toHaveText("Gespeichert");
   await openHistory(page);
   await history
     .getByRole("button", { name: "Aktuellen Stand sichern" })
@@ -52,7 +52,7 @@ test("a named version reaches another device and can be restored and removed the
   await editor.click();
   await page.keyboard.press("Meta+ArrowDown");
   await page.keyboard.type(" und Dienstag");
-  await expect(saved).toHaveText("Lokal gespeichert");
+  await expect(saved).toHaveText("Gespeichert");
 
   await onAnotherDevice(page);
   await openHistory(page);

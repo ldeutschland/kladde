@@ -8,7 +8,9 @@ export type Modal =
   | "history"
   | "sync"
   | "transfer"
+  | "snapshots"
   | "semantic"
+  | "drive"
   | "capture"
   | "voice"
   | "record"
@@ -16,6 +18,7 @@ export type Modal =
   | "privacy"
   | "licenses"
   | "support"
+  | "shortcuts"
   | "books"
   | null;
 

@@ -5,6 +5,7 @@ import {
   CloudAlert,
   CloudCheck,
   CloudOff,
+  HardDrive,
   House,
   LoaderCircle,
   Scissors,
@@ -20,6 +21,7 @@ import { syncDetails, syncLabel } from "../sync/sync";
 import { useAiOn } from "../ai/aiSwitch";
 import { firstLetter } from "./commands";
 import { RailResizer } from "./Rail";
+import { TransferRing } from "../files/TransferRing";
 import type { Sync } from "./useSyncStatus";
 import type { PageDrops } from "./usePageDrops";
 
@@ -123,6 +125,7 @@ export function Sidebar({
   setRail,
   shared,
   homeShown,
+  driveShown,
   aiOpen,
   actions,
 }: {
@@ -132,12 +135,14 @@ export function Sidebar({
   setRail: (width: number) => void;
   shared: number;
   homeShown: boolean;
+  driveShown: boolean;
   aiOpen: boolean;
   actions: {
     hide: () => void;
     create: () => void;
     search: () => void;
     home: () => void;
+    drive: () => void;
     toggleAi: () => void;
     capture: () => void;
     clipWeb: () => void;
@@ -166,6 +171,12 @@ export function Sidebar({
         <button data-current={homeShown || undefined} onClick={actions.home}>
           <House />
           {t("home")}
+        </button>
+        <button data-current={driveShown || undefined} onClick={actions.drive}>
+          <HardDrive />
+          {t("drive")}
+          <TransferRing t={t} />
+          <kbd>⌘⇧D</kbd>
         </button>
         {aiOn && (
           <button data-current={aiOpen || undefined} onClick={actions.toggleAi}>

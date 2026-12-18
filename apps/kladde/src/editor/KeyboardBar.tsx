@@ -8,8 +8,12 @@ import { useEditorState } from "@blocknote/react";
 import { SuggestionMenu } from "@blocknote/core/extensions";
 import type { BlockNoteEditor } from "@blocknote/core";
 import {
+  ArrowDown,
+  ArrowUp,
   Bold,
+  CopyPlus,
   Heading2,
+  Highlighter,
   ImagePlus,
   IndentDecrease,
   IndentIncrease,
@@ -20,10 +24,13 @@ import {
   Redo2,
   Slash,
   Sparkles,
+  Trash2,
   Undo2,
 } from "lucide-react";
 import type { T } from "../locale/locale";
 import { insertFileAtCursor } from "./fileBlocks";
+import { duplicateAtCursor, removeAtCursor } from "./blockActions";
+import { isHighlighted, toggleHighlight } from "./colors";
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 const HEADING_LEVEL = 2;
@@ -40,6 +47,7 @@ interface Cursor {
   type: string;
   level: number;
   bold: boolean;
+  highlighted: boolean;
 }
 
 function keepFocus(event: SyntheticEvent) {
@@ -54,16 +62,8 @@ function readCursor(editor: BlockNoteEditor): Cursor {
     type: block.type,
     level: props.level ?? 0,
     bold: !!editor.getActiveStyles().bold,
+    highlighted: isHighlighted(editor),
   };
-}
-
-function sameCursor(next: Cursor, previous: Cursor | null) {
-  return (
-    !!previous &&
-    next.type === previous.type &&
-    next.level === previous.level &&
-    next.bold === previous.bold
-  );
 }
 
 function isLine(cursor: Cursor, type: LineType) {
@@ -153,6 +153,45 @@ function FormatTools({ editor, cursor, t }: ToolProps) {
       >
         <Bold />
       </Tool>
+      <Tool
+        label={t("toolMarker")}
+        pressed={cursor.highlighted}
+        run={() => toggleHighlight(editor)}
+      >
+        <Highlighter />
+      </Tool>
+    </>
+  );
+}
+
+function MoveTools({ editor, t }: Omit<ToolProps, "cursor">) {
+  return (
+    <>
+      <Tool label={t("outdent")} run={() => editor.unnestBlock()}>
+        <IndentDecrease />
+      </Tool>
+      <Tool label={t("indent")} run={() => editor.nestBlock()}>
+        <IndentIncrease />
+      </Tool>
+      <Tool label={t("blockUp")} run={() => editor.moveBlocksUp()}>
+        <ArrowUp />
+      </Tool>
+      <Tool label={t("blockDown")} run={() => editor.moveBlocksDown()}>
+        <ArrowDown />
+      </Tool>
+    </>
+  );
+}
+
+function BlockTools({ editor, t }: Omit<ToolProps, "cursor">) {
+  return (
+    <>
+      <Tool label={t("blockDuplicate")} run={() => duplicateAtCursor(editor)}>
+        <CopyPlus />
+      </Tool>
+      <Tool label={t("blockDelete")} run={() => removeAtCursor(editor)}>
+        <Trash2 />
+      </Tool>
     </>
   );
 }
@@ -185,15 +224,11 @@ function KeyboardTools({
         </Tool>
       )}
       <FormatTools editor={editor} cursor={cursor} t={t} />
-      <Tool label={t("outdent")} run={() => editor.unnestBlock()}>
-        <IndentDecrease />
-      </Tool>
-      <Tool label={t("indent")} run={() => editor.nestBlock()}>
-        <IndentIncrease />
-      </Tool>
+      <MoveTools editor={editor} t={t} />
       <Tool label={t("image")} run={pickImage}>
         <ImagePlus />
       </Tool>
+      <BlockTools editor={editor} t={t} />
       <Tool label={t("redo")} run={() => editor.redo()}>
         <Redo2 />
       </Tool>
@@ -216,7 +251,6 @@ export function KeyboardBar({
   const cursor = useEditorState({
     editor,
     selector: ({ editor: current }) => readCursor(current),
-    equalityFn: sameCursor,
   });
 
   return (

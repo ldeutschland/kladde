@@ -18,18 +18,23 @@ const NEXT_PAGE: &str = "SELECT n.id,n.title,n.body,e.digest FROM notes n
      AND (e.doc IS NULL OR e.stale=1 OR e.model!=?2) AND COALESCE(s.time,0)<=?3
      LIMIT 1";
 
-const NEXT_FILE: &str = "SELECT f.doc,f.file,f.name,COALESCE((SELECT body FROM file_words WHERE rowid=f.rowid),''),e.digest
+const FILE_TITLE: &str =
+    "replace(COALESCE((SELECT name FROM file_words WHERE rowid=f.rowid),f.name),char(29),' · ')";
+const EMBEDDABLE: &str =
+    "(f.status IN ('ready','partial') OR (n.kind='file' AND f.status!='pending'))";
+
+const NEXT_FILE: &str = "SELECT f.doc,f.file,{FILE_TITLE},COALESCE((SELECT body FROM file_words WHERE rowid=f.rowid),''),e.digest
      FROM page_files f JOIN notes n ON n.id=f.doc
      LEFT JOIN embedded e ON e.doc=f.doc AND e.file=f.file
-     WHERE n.space=?1 AND n.archived=0 AND f.status IN ('ready','partial')
+     WHERE n.space=?1 AND n.archived=0 AND {EMBEDDABLE}
      AND (e.doc IS NULL OR e.stale=1 OR e.model!=?2)
      LIMIT 1";
 
 const VECTORS: &str = "SELECT p.rowid,p.doc||'/'||p.file,p.vector FROM passages p
      JOIN embedded e ON e.doc=p.doc AND e.file=p.file JOIN notes n ON n.id=p.doc
-     WHERE n.space=?1 AND n.archived=0 AND n.kind IN ('page','row','database') AND e.model=?2
+     WHERE n.space=?1 AND n.archived=0 AND n.kind IN ('page','row','database','file') AND e.model=?2
      AND (?3 IS NULL OR n.parent=?3)
-     AND (p.file='' OR EXISTS(SELECT 1 FROM page_files f WHERE f.doc=p.doc AND f.file=p.file AND f.status IN ('ready','partial')))";
+     AND (p.file='' OR EXISTS(SELECT 1 FROM page_files f WHERE f.doc=p.doc AND f.file=p.file AND {EMBEDDABLE}))";
 
 const FOUND: &str = "SELECT p.doc,NULLIF(p.file,''),COALESCE(f.name,''),CASE WHEN p.file='' THEN 0 ELSE p.start END,
      CASE WHEN e.stale=0 THEN p.text ELSE '' END,
@@ -41,18 +46,24 @@ const FOUND: &str = "SELECT p.doc,NULLIF(p.file,''),COALESCE(f.name,''),CASE WHE
 const PAGE_NOW: &str = "SELECT title,body FROM notes WHERE id=?1";
 
 const FILE_NOW: &str =
-    "SELECT f.name,COALESCE((SELECT body FROM file_words WHERE rowid=f.rowid),'')
+    "SELECT {FILE_TITLE},COALESCE((SELECT body FROM file_words WHERE rowid=f.rowid),'')
      FROM page_files f WHERE f.doc=?1 AND f.file=?2";
 
 const SOURCES: &str = "SELECT
      (SELECT count(*) FROM notes n WHERE n.space=?1 AND n.archived=0 AND n.kind IN ('page','row','database'))
      + (SELECT count(*) FROM page_files f JOIN notes n ON n.id=f.doc
-        WHERE n.space=?1 AND n.archived=0 AND f.status IN ('ready','partial'))";
+        WHERE n.space=?1 AND n.archived=0 AND {EMBEDDABLE})";
 
 const CURRENT: &str = "SELECT count(*) FROM embedded e JOIN notes n ON n.id=e.doc
      WHERE n.space=?1 AND n.archived=0 AND e.stale=0 AND e.model=?2
      AND ((e.file='' AND n.kind IN ('page','row','database'))
-       OR (e.file!='' AND EXISTS(SELECT 1 FROM page_files f WHERE f.doc=e.doc AND f.file=e.file AND f.status IN ('ready','partial'))))";
+       OR (e.file!='' AND EXISTS(SELECT 1 FROM page_files f WHERE f.doc=e.doc AND f.file=e.file AND {EMBEDDABLE})))";
+
+fn sql(template: &str) -> String {
+    template
+        .replace("{FILE_TITLE}", FILE_TITLE)
+        .replace("{EMBEDDABLE}", EMBEDDABLE)
+}
 
 const STORED: &str = "SELECT count(*) FROM passages p JOIN notes n ON n.id=p.doc
      WHERE n.space=?1 AND n.archived=0";
@@ -111,7 +122,7 @@ fn current_text(
         None => db.query_row(PAGE_NOW, [&doc], |r| {
             Ok((r.get(0)?, readable(&r.get::<_, String>(1)?)))
         }),
-        Some(file) => db.query_row(FILE_NOW, params![doc, file.to_string()], |r| {
+        Some(file) => db.query_row(&sql(FILE_NOW), params![doc, file.to_string()], |r| {
             Ok((r.get(0)?, r.get(1)?))
         }),
     };
@@ -166,7 +177,7 @@ impl Store {
 
         Ok(self
             .0
-            .query_row(NEXT_FILE, params![space.to_string(), model], |r| {
+            .query_row(&sql(NEXT_FILE), params![space.to_string(), model], |r| {
                 Ok(PassageSource {
                     doc: uuid_col(r, 0)?,
                     file: Some(uuid_col(r, 1)?),
@@ -251,10 +262,10 @@ impl Store {
 
     pub fn passage_progress(&self, space: Uuid, model: &str) -> Result<PassageProgress, Error> {
         let space = space.to_string();
-        let total: u32 = self.0.query_row(SOURCES, [&space], |r| r.get(0))?;
+        let total: u32 = self.0.query_row(&sql(SOURCES), [&space], |r| r.get(0))?;
         let done: u32 = self
             .0
-            .query_row(CURRENT, params![space, model], |r| r.get(0))?;
+            .query_row(&sql(CURRENT), params![space, model], |r| r.get(0))?;
         let passages: u32 = self.0.query_row(STORED, [&space], |r| r.get(0))?;
 
         Ok(PassageProgress {
@@ -272,7 +283,7 @@ impl Store {
     ) -> Result<Vec<PassageVector>, Error> {
         Ok(self
             .0
-            .prepare(VECTORS)?
+            .prepare(&sql(VECTORS))?
             .query_map(
                 params![space.to_string(), model, parent.map(|id| id.to_string())],
                 |r| {

@@ -37,8 +37,10 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 - **Quick notes**: global `⌘⌥⇧N` on the Mac, "Share → Kladde" on the iPhone
 - **Web clips** from the share sheet or the browser extension, saved as readable articles
 - **Audio notes**, recorded and transcribed on the device
+- **Shortcuts, Siri and Spotlight** on the Mac and the iPhone: create a quick note or a page, append to a page, find pages and read their text without opening the app, or open a page, the search, the quick capture or an audio recording
 - **Import** of Markdown, CSV, PDFs, images, Office files, whole folders and Notion exports
-- **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments
+- **Export** of a notebook as Markdown and CSV, or as an encrypted backup including attachments; the Drive has its own encrypted backup with every file and its versions, which also fetches files that are only on the server
+- **Drive in the Finder** (Mac, optional): the Drive appears as a location in the Finder like other cloud storage. Files are downloaded when you open them, and what you add, change, move or delete there is synced through Kladde. Deleted items go to the Drive's trash. What you mark as offline in the Drive stays downloaded in the Finder, other downloads are removed from the Mac after 7, 30 or 90 days without use (or never), and a cloud marks files that are not on the server yet. Kladde keeps syncing with its window closed and after ⌘Q, and shows an icon in the menu bar for it, from which you open or quit it; the Dock icon is gone while only the menu bar icon is left. While Kladde is quit, nothing is synced and the Finder says so; what you change there in the meantime is synced after the next start
 
 ### Search
 
@@ -49,12 +51,12 @@ Available for Mac and iPhone, or [build it yourself](#building-the-app).
 ### AI (optional, off by default)
 
 - **On-device AI** with Gemma 4 on the Mac and the iPhone. You download the model once (E2B or E4B); after that nothing leaves the device
-- **Cloud AI** through OpenRouter with your own key and any model it offers, optionally with web search
+- **Cloud AI** with your own key through OpenRouter (any model it offers), Anthropic, OpenAI or any OpenAI-compatible server such as Ollama, optionally with web search on OpenRouter, Anthropic and OpenAI
 - **Assistant** that searches, reads, writes and organizes pages and databases, with citations from your notebook. On the device it only creates drafts that you review before applying them
 - **Inline AI** on selected text in the editor
 - Pages can be **excluded from AI**, and changes made by the AI are saved as a version first, so you can undo them
 
-With OpenRouter, the content the AI works with is sent in plaintext to OpenRouter and the model's provider. With the on-device models it stays on the device.
+With a cloud provider, the content the AI works with is sent in plaintext to that provider, and with OpenRouter also to the model's provider. With the on-device models it stays on the device.
 
 ### Sync
 
@@ -117,9 +119,11 @@ Secrets are kept in zeroizing buffers and wiped from memory after use.
 
 ### On the device
 
-- **Notebook database:** everything (pages, databases, versions, search index, sync state, the account keys) lives in a SQLCipher database. Its 256-bit key is generated randomly on first launch and stored in the Keychain. On the iPhone and in signed Mac builds it is marked "accessible when unlocked, this device only", so it never ends up in iCloud or device backups.
-- **Attachments:** every file gets its own random 256-bit key and is encrypted in 64 KiB chunks (XChaCha20-Poly1305 STREAM). Truncating, reordering or swapping chunks makes decryption fail.
+- **Notebook database:** everything except the encrypted attachment contents (pages, databases, versions, search index, sync state, the account keys, the attachment keys) lives in a SQLCipher database. Its 256-bit key is generated randomly on first launch and stored in the Keychain. On the iPhone and in signed Mac builds it is marked "accessible when unlocked, this device only", so it never ends up in iCloud or device backups.
+- **Attachments:** every file is split into parts of up to 8 MiB. Each part gets its own random 256-bit key and is encrypted in 64 KiB chunks (XChaCha20-Poly1305 STREAM). Truncating, reordering or swapping chunks makes decryption fail. The encrypted parts are stored as separate files (`0600`, excluded from backups) next to the database, while their keys stay in the database. Deleting an attachment deletes its key right away, so the leftover file can no longer be decrypted; the file itself is removed once no kept snapshot refers to it.
 - **Quick capture inbox:** web clips and shared items that arrive while the app is closed are encrypted with a separate Keychain key and written with `0600` permissions until the app imports them.
+- **Shortcuts:** the actions run inside the app, so nothing is stored outside the notebook database. Every action needs the device to be unlocked, and a shortcut only receives what the action returns: the title and notebook of a page, or its text when the shortcut asks for it.
+- **Drive in the Finder:** the Finder extension holds no keys and never talks to the relay. It asks the running app over a local socket in the app group folder, and both sides check the other's code signature (same team, expected bundle ID) before answering. The extension never starts the app: on quitting, Kladde disconnects the Finder location with a note, and reconnects it on the next start. File contents pass through a private folder (`0700`, excluded from backups) in that group folder: a file from the Finder is removed once it is stored encrypted, a file for the Finder is handed to macOS, and leftovers are removed after an hour. Files you open in the Finder are stored by macOS in plaintext in its cloud storage folder, like with any other provider; the encrypted parts and their keys stay where they are.
 - **Encrypted backups:** exported backups are encrypted with a key derived from a backup password (at least 12 characters) via Argon2id and a random salt. The file header is authenticated, so a backup cannot be relabelled for a different notebook.
 
 ### Account keys
@@ -181,6 +185,8 @@ After a rotation, an entry certified under an earlier identity key is only accep
 The relay **cannot** see page content, titles, database entries, file names, attachments, search terms or the local search index.
 
 To work, it **does** see: your username and IP address, public keys, device, workspace, page and file IDs, approximate sizes, when and how often something changes, and how much storage an account uses. When you remove a notebook from the server, the relay deletes what it stored for it, but it sees which workspace ID was removed and when. A notebook that is uploaded again keeps its ID, so the relay can tell it is the same one.
+
+For the Drive, the relay can also tell the Drive apart from a notebook and sees how many 8 MiB parts each file has. The device that holds a file's parts derives its search data once (recognized text, image labels and a small thumbnail) and uploads it encrypted like the file itself, padded to a rounded size. The relay therefore sees one or two extra blobs per file, never the text, the labels or the picture.
 
 ## Self-hosting the relay server
 
@@ -281,6 +287,8 @@ Variables of the `relay` service (set in `docker-compose.yml`, defaults come fro
 | `OPAQUE_SETUP_FILE` | `/data/opaque.setup` | OPAQUE server key |
 | `TRUST_FORWARDED_FOR` | `0` (`1` in Compose) | Use the last `X-Forwarded-For` entry as client IP for rate limiting. Only set to `1` behind a proxy that overwrites this header, like the included Caddy config |
 | `ACCOUNT_QUOTA_BYTES` | unlimited | Storage limit per account, at least `1048576` |
+| `ACCOUNT_MAX_BLOBS` | `524288` | Most encrypted file parts one account may store, from `1024` to `16777216` |
+| `BLOB_CHECK_DAYS` | `30` | How often the relay reads every stored attachment again and compares it with the checksum taken at upload, from `1` to `3650`; `0` switches the check off |
 | `OPEN_REGISTRATION` | `0` (from `.env` in Compose) | `1` allows creating new accounts. Logins, recovery and sync work either way |
 
 To set a quota of 5 GiB, add it to the `environment` of the `relay` service:
@@ -310,18 +318,45 @@ A complete backup consists of three things that belong together:
 
 Without `opaque.setup`, nobody can log in after a restore. The data is end-to-end encrypted, but `opaque.setup` is the server's private key, so keep backups private.
 
-Stop the relay briefly so the database and attachments match:
+`deploy/backup.sh` writes the first two into a folder of your choice while the relay keeps running:
 
 ```sh
-docker compose stop relay
-docker compose exec -T postgres pg_dump -U kladde -Fc kladde > kladde.dump
-docker run --rm -v deploy_data:/data:ro -v "$PWD":/backup debian:bookworm-slim tar czf /backup/kladde-data.tar.gz -C /data .
-docker compose start relay
+cd deploy
+sh backup.sh /srv/kladde-backup
+cp .env /srv/kladde-backup/env
 ```
 
-Compose prefixes volumes with the project name, which defaults to the directory name (`deploy`). Check with `docker volume ls` if yours differ.
+It always works in the same order: it dumps the database to `database.dump`, copies `opaque.setup`, and then mirrors the attachments into `blobs/`. Because the dump comes first, every attachment it names is still on the server when the copy runs, unless a device deleted it in between. The mirror is incremental: stored parts never change, so a later run copies only new ones and removes those the server no longer has. `complete` holds the time the last run finished. Run it from cron as often as you like and let your own tool (restic, borg, a snapshotting file system) keep older states of the folder.
+
+`deploy/restore.sh` replaces everything on the server with the backup, so it wants that spelled out:
+
+```sh
+cd deploy
+sh restore.sh /srv/kladde-backup replace-server-data
+```
+
+It stops the relay, restores the database, `opaque.setup` and the attachments, runs `check-blobs repair` and starts the relay again. `check-blobs` compares the attachments on disk with the database. With `repair` it drops entries whose part is missing or has the wrong size and deletes parts the database does not know, so the storage each account is charged for matches what is there. You can run the check at any time:
+
+```sh
+docker compose run --rm relay check-blobs
+```
 
 Your devices keep a full copy of their data, so the relay is not your only copy. After restoring an older server state, run **Repair sync** in the app on every device. It uploads what the server is missing.
+
+Without Docker the same steps are `pg_dump --format=custom`, a copy of `opaque.setup` and `kladde-server mirror-blobs "$BLOB_DIR" <backup>/blobs`. To restore, stop the relay, then run `pg_restore --clean --if-exists --no-owner --single-transaction`, copy `opaque.setup` back, run `kladde-server mirror-blobs <backup>/blobs "$BLOB_DIR"` and `kladde-server check-blobs repair`. `scripts/test-relay.sh` runs exactly this round trip against a disposable database.
+
+### Logs and stopping
+
+The relay writes a few plain lines to its standard error, which `docker compose logs relay` shows. They never contain usernames, addresses, notebook or file identifiers:
+
+- `listening on …` at start, with whether registration is open and the limits in force
+- one `minute …` line per minute with traffic: requests, refused (4xx), throttled (429), full (507) and failed (5xx) answers, uploaded and downloaded bytes, damaged and unreadable parts the background check found, and how many sync connections and transfers are open
+- `failed <method> <route> status=…` for a request the relay could not serve, with the route pattern only and at most 20 such lines per minute
+- `stopping …` and `stopped` on shutdown
+
+The relay takes a SHA-256 checksum of every attachment part as it arrives and reads all parts again in the background, at most 16 MiB a second and each part once per `BLOB_CHECK_DAYS`. A part whose bytes no longer match, confirmed by a second read, is removed and logged as `damaged blob removed …`; the next device that still holds the file notices within an hour that the part is gone and uploads it again. A part that is missing or cannot be read is never removed by the check, so an unmounted volume loses nothing; it only shows up as `unreadable_blobs` in the minute line and in `check-blobs`. Parts stored before this check existed get their checksum on the first pass.
+
+On `docker compose stop`, `restart` or an update, the relay stops accepting connections, closes the sync connections and gives running requests such as uploads up to 30 seconds to finish. Compose waits 40 seconds before it ends the process.
 
 ### Updating
 
@@ -332,7 +367,7 @@ cd deploy
 docker compose up -d
 ```
 
-Database migrations run automatically at startup. If the app and the relay are too far apart in version, the app reports it and keeps your changes locally until both are updated, so update the relay together with the app.
+Database migrations run automatically at startup. The relay keeps attachments in subfolders named after the first two characters of their id. The first start after an update from an older relay moves them there once; an older relay no longer finds them, so take a backup before you update and do not go back to an older image afterwards. If the app and the relay are too far apart in version, the app reports it and keeps your changes locally until both are updated, so update the relay together with the app.
 
 ### Running without Docker
 
@@ -351,7 +386,7 @@ It listens on `127.0.0.1:7341` by default and needs PostgreSQL. The proxy must t
 
 ## Building the app
 
-**Requirements:** macOS with Xcode, Node 24+, pnpm 11.25.0 and Rust via rustup.
+**Requirements:** macOS with Xcode, Node 24+, pnpm 12.29.0 and Rust via rustup.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -363,9 +398,11 @@ App builds download the [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)
 **macOS app** (signed with your own identity):
 
 ```sh
-APPLE_SIGNING_IDENTITY="Apple Development: Name (TEAMID)" sh scripts/build-macos-local.sh
+APPLE_SIGNING_IDENTITY="Apple Development: Name (TEAMID)" APPLE_TEAM_ID=TEAMID sh scripts/build-macos-local.sh
 open target/release/bundle/macos/Kladde.app
 ```
+
+With `APPLE_TEAM_ID` the build includes the Finder extension for the Drive and the app group `TEAMID.de.kladde.notebook` it shares with the app; without it the app is built without the extension. The Finder integration is only offered when `Kladde.app` lies in `/Applications`: the sandboxed extension checks the app's signature and cannot read an app anywhere else. macOS also asks you to allow Kladde as a file provider in System Settings before it syncs. `KLADDE_MAC_IDENTIFIER` builds under another bundle ID, for example to try a build next to an installed Kladde.
 
 **iPhone:** set your own development team in Xcode first.
 
@@ -383,7 +420,7 @@ cargo test --locked --workspace
 python3 scripts/licenses.py --check
 ```
 
-The fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, envelopes and sync cursors, encrypted files and backups, web pages and addresses for clips, Yjs updates, notebook restores and searches, office documents and download names. They need a nightly toolchain and cargo-fuzz:
+The fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, envelopes and sync cursors, encrypted files and backups, web pages and addresses for clips, Yjs updates, notebook restores and searches, office documents, download names, and the texts, image labels and thumbnails that one device derives from a Drive file for the others. They need a nightly toolchain and cargo-fuzz:
 
 ```sh
 rustup toolchain install nightly

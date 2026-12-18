@@ -4,10 +4,11 @@ use super::{
 };
 
 use crate::{
-    App, BLOB_CHARGE_FLOOR, Fault, ROW_CHARGE, Result, Shared, bad,
+    App, Fault, Result, Shared, bad,
     blobs::storage::BlobStorage,
     closings::{close_spaces, rotation_state},
     denied,
+    usage::stored_in_spaces,
 };
 
 use axum::{
@@ -175,29 +176,40 @@ pub(super) async fn drop_spaces(
     let mut files = Vec::new();
 
     for space in spaces {
-        let freed: i64 = query("SELECT (COALESCE((SELECT SUM(COALESCE(octet_length(wire),0)+$2) FROM updates WHERE space=$1),0)+COALESCE((SELECT SUM(GREATEST(size,$3)) FROM blobs WHERE space=$1),0)+COALESCE((SELECT COUNT(*)*$2 FROM deletions WHERE space=$1),0))::bigint")
-            .bind(space)
-            .bind(ROW_CHARGE)
-            .bind(BLOB_CHARGE_FLOOR)
-            .fetch_one(&mut *tx)
-            .await?
-            .get(0);
-        let stored = query("SELECT id FROM blobs WHERE space=$1")
-            .bind(space)
-            .fetch_all(&mut *tx)
-            .await?;
-        files.extend(stored.iter().map(|r| r.get::<Uuid, _>(0)));
-        query("DELETE FROM workspaces WHERE id=$1 AND owner=$2")
-            .bind(space)
-            .bind(account)
-            .execute(&mut *tx)
-            .await?;
-        query("UPDATE accounts SET used=GREATEST(0,used-$1) WHERE id=$2")
-            .bind(freed)
-            .bind(account)
-            .execute(&mut *tx)
-            .await?;
+        files.extend(drop_space(tx, account, *space).await?);
     }
+
+    Ok(files)
+}
+
+async fn drop_space(
+    tx: &mut sqlx_postgres::PgConnection,
+    owner: Uuid,
+    space: Uuid,
+) -> Result<Vec<Uuid>> {
+    let Some((_, freed, blobs)) = stored_in_spaces(tx, owner, &[space]).await?.pop() else {
+        return Ok(Vec::new());
+    };
+
+    let files = query("SELECT id FROM blobs WHERE space=$1")
+        .bind(space)
+        .fetch_all(&mut *tx)
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+
+    query("DELETE FROM workspaces WHERE id=$1 AND owner=$2")
+        .bind(space)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+    query("UPDATE accounts SET used=GREATEST(0,used-$1),blobs=GREATEST(0,blobs-$2) WHERE id=$3")
+        .bind(freed)
+        .bind(blobs)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
 
     Ok(files)
 }
@@ -265,13 +277,62 @@ pub async fn recovery_finish(
 
 pub(super) async fn erase_unreferenced(relay: &App, account: Uuid, files: Vec<Uuid>) {
     for file in files {
-        let referenced = query("SELECT 1 FROM blobs b JOIN memberships m ON m.space=b.space WHERE b.id=$1 AND m.account=$2")
-            .bind(file)
-            .bind(account)
-            .fetch_optional(&relay.pool)
-            .await;
+        let referenced = query(
+            "SELECT 1 FROM blobs b JOIN workspaces w ON w.id=b.space WHERE b.id=$1 AND w.owner=$2",
+        )
+        .bind(file)
+        .bind(account)
+        .fetch_optional(&relay.pool)
+        .await;
+
         if matches!(referenced, Ok(None)) {
             let _ = relay.blobs.erase_file(account, file).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_relay::{TEST_BLOB_LIMIT, TEST_QUOTA, start};
+
+    const BLOB: &[u8] = &[5; 6000];
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn dropping_a_space_returns_its_blobs_to_the_counter() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let (kept, dropped) = (relay.own_space(&owner).await, relay.own_space(&owner).await);
+        let ids = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+
+        assert_eq!(relay.upload(&owner, kept, ids[0], BLOB).await, 201);
+        assert_eq!(relay.upload(&owner, dropped, ids[1], BLOB).await, 201);
+        assert_eq!(relay.upload(&owner, dropped, ids[2], BLOB).await, 201);
+        let stranger = relay.member().await;
+        let foreign = relay.own_space(&stranger).await;
+        let mut tx = relay.app.pool.begin().await.unwrap();
+        let mut files = drop_spaces(&mut tx, owner.account, &[dropped, foreign])
+            .await
+            .unwrap();
+
+        tx.commit().await.unwrap();
+        files.sort();
+        let mut expected = vec![ids[1], ids[2]];
+
+        expected.sort();
+        assert_eq!(files, expected);
+        assert_eq!(relay.counters(owner.account).await, (6000, 1));
+        erase_unreferenced(&relay.app, owner.account, files).await;
+        assert!(relay.stored_file(owner.account, ids[0]).exists());
+        assert!(!relay.stored_file(owner.account, ids[1]).exists());
+        let survivors = query("SELECT 1 FROM workspaces WHERE id=$1")
+            .bind(foreign)
+            .fetch_optional(&relay.app.pool)
+            .await
+            .unwrap();
+
+        assert!(survivors.is_some());
+        relay.finish().await;
     }
 }

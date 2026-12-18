@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from "react";
 import {
   ClipboardPaste,
@@ -36,7 +37,6 @@ interface PointerPosition {
 }
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
-const SCREEN_EDGE = 8;
 const TEXT_INPUT_TYPES = new Set([
   "text",
   "search",
@@ -205,13 +205,10 @@ export function editingEntries(target: EventTarget | null, t: T): MenuEntry[] {
   ];
 }
 
-function fitOnScreen(start: number, size: number, limit: number) {
-  if (start + size + SCREEN_EDGE <= limit) return start;
+function fitBetween(start: number, size: number, low: number, high: number) {
+  if (start + size <= high) return Math.max(low, start);
 
-  return Math.max(
-    SCREEN_EDGE,
-    Math.min(start - size, limit - size - SCREEN_EDGE),
-  );
+  return Math.max(low, Math.min(start - size, high - size));
 }
 
 function enabledIndexes(entries: MenuEntry[]) {
@@ -235,18 +232,42 @@ function choose(action: MenuAction) {
   action.run();
 }
 
+function itemId(menu: OpenMenu, index: number) {
+  return `contextmenu-${menu.serial}-${index}`;
+}
+
+function useMenuFocus(box: RefObject<HTMLDivElement | null>, serial: number) {
+  useEffect(() => {
+    const before = document.activeElement;
+
+    box.current?.focus({ preventScroll: true });
+
+    return () => {
+      const lost =
+        !document.activeElement || document.activeElement === document.body;
+
+      if (lost && before instanceof HTMLElement)
+        before.focus({ preventScroll: true });
+    };
+  }, [box, serial]);
+}
+
 function FloatingMenu({ menu }: { menu: OpenMenu }) {
   const box = useRef<HTMLDivElement>(null);
+  const bounds = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(-1);
   const [position, setPosition] = useState({ x: menu.x, y: menu.y });
 
+  useMenuFocus(box, menu.serial);
+
   useLayoutEffect(() => {
     const rect = box.current?.getBoundingClientRect();
+    const free = bounds.current?.getBoundingClientRect();
 
-    if (!rect) return;
+    if (!rect || !free) return;
     setPosition({
-      x: fitOnScreen(menu.x, rect.width, innerWidth),
-      y: fitOnScreen(menu.y, rect.height, innerHeight),
+      x: fitBetween(menu.x, rect.width, free.left, free.right),
+      y: fitBetween(menu.y, rect.height, free.top, free.bottom),
     });
   }, [menu]);
 
@@ -289,36 +310,43 @@ function FloatingMenu({ menu }: { menu: OpenMenu }) {
   }, [menu, active]);
 
   return (
-    <div
-      ref={box}
-      className="contextmenu menu"
-      role="menu"
-      style={{ left: position.x, top: position.y }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.preventDefault()}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {menu.entries.map((entry, index) =>
-        entry === "separator" ? (
-          <hr key={index} />
-        ) : (
-          <button
-            key={index}
-            type="button"
-            role="menuitem"
-            className={entry.danger ? "danger" : undefined}
-            disabled={entry.disabled}
-            data-active={index === active || undefined}
-            onMouseEnter={() => setActive(index)}
-            onClick={() => choose(entry)}
-          >
-            <entry.icon />
-            <span className="grow">{entry.label}</span>
-            {entry.hint && <kbd>{entry.hint}</kbd>}
-          </button>
-        ),
-      )}
-    </div>
+    <>
+      <div ref={bounds} className="menubounds" />
+      <div
+        ref={box}
+        className="contextmenu menu"
+        role="menu"
+        tabIndex={-1}
+        aria-activedescendant={active >= 0 ? itemId(menu, active) : undefined}
+        style={{ left: position.x, top: position.y }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.preventDefault()}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {menu.entries.map((entry, index) =>
+          entry === "separator" ? (
+            <hr key={index} />
+          ) : (
+            <button
+              key={index}
+              id={itemId(menu, index)}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={entry.danger ? "danger" : undefined}
+              disabled={entry.disabled}
+              data-active={index === active || undefined}
+              onMouseEnter={() => setActive(index)}
+              onClick={() => choose(entry)}
+            >
+              <entry.icon />
+              <span className="grow">{entry.label}</span>
+              {entry.hint && <kbd>{entry.hint}</kbd>}
+            </button>
+          ),
+        )}
+      </div>
+    </>
   );
 }
 

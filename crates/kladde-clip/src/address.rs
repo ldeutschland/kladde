@@ -235,6 +235,41 @@ mod tests {
     }
 
     #[test]
+    fn domains_whose_last_label_is_a_number_are_not_public() {
+        for domain in [
+            "example.123",
+            "example.123.",
+            "example.0x1f",
+            "EXAMPLE.0X1F",
+            "example.0x",
+            "a.b.c.4",
+        ] {
+            assert!(!public_domain(domain), "{domain}");
+        }
+    }
+
+    #[test]
+    fn numbers_elsewhere_in_a_domain_stay_public() {
+        for domain in [
+            "example.com1",
+            "123.example.com",
+            "1.2.3.example",
+            "example.0xg",
+            "example.1e5",
+            "example.com.",
+        ] {
+            assert!(public_domain(domain), "{domain}");
+        }
+    }
+
+    #[test]
+    fn domains_with_an_empty_label_are_not_public() {
+        for domain in ["a..example.com", ".example.com", "example..com"] {
+            assert!(!public_domain(domain), "{domain}");
+        }
+    }
+
+    #[test]
     fn rejects_unsafe_shapes() {
         for address in [
             "",

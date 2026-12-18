@@ -11,6 +11,7 @@ export const definitions: Record<string, Record<string, string>> = {
     parent: "string?",
     database: "string?",
     since: "number?",
+    scope: "string?",
   },
   read_page: { id: "string", offset: "number?" },
   list_attachments: { id: "string", offset: "number?" },
@@ -32,6 +33,7 @@ export const definitions: Record<string, Record<string, string>> = {
     parent: "string?",
     title: "string?",
     icon: "string?",
+    folder: "string?",
   },
   archive_page: { id: "string" },
   create_database: {
@@ -100,17 +102,17 @@ export const READ_TOOLS = new Set([
 ]);
 const descriptions: Record<string, string> = {
   get_context:
-    "Get the ID and title of the page open in the app and of the pages the user attached. Returns no page text; use read_page for content.",
+    "Get the ID and title of the page open in the app and of the pages the user attached, and the Drive's ID when the user lets the AI read it. Returns no page text; use read_page for content.",
   workspace_tree:
-    "List notebook pages by title only. Use it only when the user asks about the notebook's structure; for questions about content use search. Without parent it lists the top-level pages (depth adds levels below them); with parent it lists the direct children of that page. Returns up to 50 entries starting at offset.",
+    "List notebook pages by title only. Use it only when the user asks about the notebook's structure; for questions about content use search. Without parent it lists the top-level pages (depth adds levels below them); with parent it lists the direct children of that page. With the Drive's ID or a Drive folder ID as parent it lists that folder's files and folders. Returns up to 50 entries starting at offset.",
   search:
-    "Full-text search over page titles, page text, file names, PDFs, OCR and Office files. Use a few distinctive keywords, not a sentence. Returns excerpts with page IDs and file IDs. parent or database limits the search to direct children; since is a Unix time in milliseconds.",
+    "Full-text search over page titles, page text, file names, PDFs, OCR and Office files. Use a few distinctive keywords, not a sentence. Returns excerpts with page IDs and file IDs. parent or database limits the search to direct children; since is a Unix time in milliseconds. scope is notebook, drive or all; Drive matches carry their folder path in drive, and a Drive folder ID as parent searches inside it.",
   read_page:
     "Read a page or database row as Markdown blocks with block IDs, 40 blocks at a time. Continue with next_offset when present.",
   list_attachments:
-    "List the files attached to a page with their extraction status, 50 at a time from offset.",
+    "List the files attached to a page with their extraction status, 50 at a time from offset. For a Drive file it shows the file's text status and recognized image labels.",
   read_attachment:
-    "Read extracted text of one file on a page, 8000 characters at a time. Continue with next_offset. status tells whether the file is pending, partial, unsupported or unreadable.",
+    "Read extracted text of one file on a page, 8000 characters at a time. Continue with next_offset. status tells whether the file is pending, partial, unsupported or unreadable. For a Drive file pass its ID as id and as file.",
   cite: "Check that quote appears verbatim in a page (or in file on that page, with the offset used when reading it) and get a citation number. Write the citation in the answer as [Title](source:N).",
   backlinks: "List the pages that link to the page with this ID.",
   inspect_database:
@@ -124,8 +126,9 @@ const descriptions: Record<string, string> = {
   append_to_page:
     "Append Markdown to the end of a page or row without changing existing content.",
   move_page:
-    "Change a page's place or look: move it to a new parent, rename it with title, or set icon to one emoji. Only the given parts change.",
-  archive_page: "Move a page to the trash. The user is asked first.",
+    "Change a page's place or look: move it to a new parent, rename it with title, or set icon to one emoji. Only the given parts change. For a Drive file or folder, folder is a path like Rechnungen/2026 below the Drive; missing folders are created.",
+  archive_page:
+    "Move a page, or a Drive file or folder, to the trash. The user is asked first.",
   create_database:
     "Create a database for things the user tracks, sorts or filters. properties lists columns with name, type, options (select, status, multi), target (relation: database ID), formula and config. icon is one emoji; view names the first table view in the user's language. Before using formula, rollup, autoId, button or config, call database_guide.",
   update_database_schema:

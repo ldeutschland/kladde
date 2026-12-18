@@ -1,5 +1,5 @@
 use crate::readable::{excerpt, readable, tidy};
-use crate::{Error, Note, Store, listing, uuid_col};
+use crate::{Error, Note, Store, drive_index, listing, roots, uuid_col};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -24,6 +24,8 @@ pub struct Attachment {
     pub file: Uuid,
     pub name: String,
     pub status: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -49,24 +51,45 @@ pub struct ExtractedText {
     pub text: String,
 }
 
-const EXCERPT_LEAD: u32 = 60;
-const EXCERPT_WINDOW: u32 = 240;
+pub(crate) const EXCERPT_LEAD: u32 = 60;
+pub(crate) const EXCERPT_WINDOW: u32 = 240;
+const DROP_WORDS: &str = "DELETE FROM words WHERE rowid=?1 AND id=?2";
+const MAX_NEXT_ATTACHMENTS: usize = 64;
+const NEXT_ATTACHMENTS: &str = "SELECT n.space,f.doc,f.file,f.name FROM page_files f JOIN notes n ON n.id=f.doc
+     WHERE f.status='pending' AND f.retry_at<=unixepoch() AND n.archived=0 ORDER BY n.kind='file',f.retry_at,f.rowid LIMIT ?1";
+const PROCESSING_FILES: &str = "SELECT f.doc FROM page_files f JOIN notes n ON n.id=f.doc
+     WHERE n.space=?1 AND n.kind='file' AND n.archived=0 AND f.status='pending' AND f.retry_at<=unixepoch()";
+const ADD_WORDS: &str = "INSERT INTO words(rowid,id,space,title,body) VALUES(?1,?2,?3,?4,?5)";
 
-pub(super) fn index_words(db: &Connection, id: &str) -> Result<(), Error> {
-    db.execute("DELETE FROM words WHERE id=?1", [id])?;
-    db.execute("UPDATE embedded SET stale=1 WHERE doc=?1 AND file=''", [id])?;
+fn word_row(id: Uuid) -> i64 {
+    let (high, low) = id.as_u64_pair();
+
+    ((high ^ low) >> 1) as i64
+}
+
+pub(super) fn drop_words(db: &Connection, id: Uuid) -> Result<(), Error> {
+    db.execute(DROP_WORDS, params![word_row(id), id.to_string()])?;
+
+    Ok(())
+}
+
+pub(super) fn index_words(db: &Connection, id: Uuid) -> Result<(), Error> {
+    let (row, id) = (word_row(id), id.to_string());
+
+    db.execute(DROP_WORDS, params![row, id])?;
+    db.execute(
+        "UPDATE embedded SET stale=1 WHERE doc=?1 AND file=''",
+        [&id],
+    )?;
     let listed: Option<(String, String, String)> = db
         .query_row(
             "SELECT space,title,body FROM notes WHERE id=?1 AND archived=0 AND kind!='index'",
-            [id],
+            [&id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
     if let Some((space, title, body)) = listed {
-        db.execute(
-            "INSERT INTO words VALUES(?1,?2,?3,?4)",
-            params![id, space, title, readable(&body)],
-        )?;
+        db.execute(ADD_WORDS, params![row, id, space, title, readable(&body)])?;
     }
 
     Ok(())
@@ -78,8 +101,8 @@ pub(super) fn reindex(db: &Connection) -> Result<(), Error> {
         .prepare("SELECT id FROM notes WHERE archived=0 AND kind!='index'")?
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    for id in ids {
-        index_words(db, &id)?;
+    for id in ids.iter().filter_map(|id| Uuid::parse_str(id).ok()) {
+        index_words(db, id)?;
     }
 
     Ok(())
@@ -302,6 +325,10 @@ fn referenced_files(note: &Note, artwork: &[String]) -> Result<BTreeMap<Uuid, St
 }
 
 pub(super) fn refresh_files(db: &Connection, note: &Note) -> Result<(), Error> {
+    if note.kind == roots::FILE {
+        return drive_index::refresh(db, note);
+    }
+
     if listing::lists(&note.kind) {
         return refresh_artwork(db, note);
     }
@@ -342,7 +369,7 @@ pub(super) fn refresh_files(db: &Connection, note: &Note) -> Result<(), Error> {
     Ok(())
 }
 
-const MAX_QUERY_BYTES: usize = 1024;
+pub(crate) const MAX_QUERY_BYTES: usize = 1024;
 const MAX_QUERY_TERMS: usize = 16;
 const CONTENT_SEARCH: &str = "WITH hits AS MATERIALIZED (
                 SELECT n.id AS doc,NULL AS file,'' AS name,substr(snippet(words,3,'','',' … ',18),1,360) AS snippet,
@@ -366,7 +393,7 @@ const CONTENT_SEARCH: &str = "WITH hits AS MATERIALIZED (
                 substr(w.body,p.first,min(160,max(0,p.last-p.first-1))),p.score,length(w.body)
              FROM positions p JOIN file_words w ON w.rowid=p.file_row ORDER BY score";
 
-fn search_terms(query: &str) -> Vec<String> {
+pub(crate) fn search_terms(query: &str) -> Vec<String> {
     query
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|term| !term.is_empty())
@@ -448,10 +475,11 @@ impl Store {
         offset: u32,
     ) -> Result<Vec<Attachment>, Error> {
         Ok(self.0.prepare(
-            "SELECT f.file,f.name,f.status FROM page_files f JOIN notes n ON n.id=f.doc
+            "SELECT f.file,f.name,f.status,coalesce(m.labels,'') FROM page_files f JOIN notes n ON n.id=f.doc LEFT JOIN drive_meta m ON m.doc=f.doc
              WHERE n.space=?1 AND n.id=?2 AND n.archived=0 ORDER BY f.name,f.file LIMIT 50 OFFSET ?3"
         )?.query_map(params![space.to_string(),doc.to_string(),offset], |r| Ok(Attachment {
             file: uuid_col(r,0)?, name:r.get(1)?,status:r.get(2)?,
+            labels: r.get::<_, String>(3)?.split_whitespace().map(str::to_string).collect(),
         }))?.collect::<Result<_, _>>()?)
     }
 
@@ -509,15 +537,34 @@ impl Store {
     }
 
     pub fn pending_attachments(&self, space: Uuid) -> Result<u32, Error> {
-        Ok(self.0.query_row("SELECT count(*) FROM page_files f JOIN notes n ON n.id=f.doc WHERE n.space=?1 AND n.archived=0 AND f.status='pending'", [space.to_string()], |r|r.get(0))?)
+        Ok(self.0.query_row("SELECT count(*) FROM page_files f CROSS JOIN notes n ON n.id=f.doc WHERE f.status='pending' AND n.space=?1 AND n.archived=0", [space.to_string()], |r|r.get(0))?)
     }
 
     pub fn next_attachment(&self) -> Result<Option<AttachmentJob>, Error> {
-        Ok(self.0.query_row(
-            "SELECT n.space,f.doc,f.file,f.name FROM page_files f JOIN notes n ON n.id=f.doc
-             WHERE f.status='pending' AND f.retry_at<=unixepoch() AND n.archived=0 ORDER BY f.retry_at,f.rowid LIMIT 1",
-            [], |r| Ok(AttachmentJob { space:uuid_col(r,0)?, doc:uuid_col(r,1)?, file:uuid_col(r,2)?, name:r.get(3)? })
-        ).optional()?)
+        Ok(self.next_attachments(1)?.pop())
+    }
+
+    pub fn next_attachments(&self, limit: usize) -> Result<Vec<AttachmentJob>, Error> {
+        Ok(self
+            .0
+            .prepare(NEXT_ATTACHMENTS)?
+            .query_map([limit.min(MAX_NEXT_ATTACHMENTS) as i64], |r| {
+                Ok(AttachmentJob {
+                    space: uuid_col(r, 0)?,
+                    doc: uuid_col(r, 1)?,
+                    file: uuid_col(r, 2)?,
+                    name: r.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn processing_files(&self, space: Uuid) -> Result<BTreeSet<Uuid>, Error> {
+        Ok(self
+            .0
+            .prepare(PROCESSING_FILES)?
+            .query_map([space.to_string()], |r| uuid_col(r, 0))?
+            .collect::<Result<_, _>>()?)
     }
 
     pub fn next_unshared_text(
@@ -527,7 +574,7 @@ impl Store {
     ) -> Result<Option<ExtractedText>, Error> {
         Ok(self.0.query_row(
             "SELECT f.doc,f.file,f.status,w.body FROM page_files f JOIN file_words w ON w.rowid=f.rowid JOIN notes n ON n.id=f.doc
-             WHERE n.space=?1 AND n.archived=0 AND f.status IN ('ready','partial')
+             WHERE n.space=?1 AND n.archived=0 AND n.kind!='file' AND f.status IN ('ready','partial')
              AND NOT EXISTS(SELECT 1 FROM private_state s WHERE s.id=?2||f.file) ORDER BY f.rowid LIMIT 1",
             params![space.to_string(), marker],
             |r| Ok(ExtractedText { doc: uuid_col(r, 0)?, file: uuid_col(r, 1)?, status: r.get(2)?, text: r.get(3)? }),

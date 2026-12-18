@@ -108,6 +108,7 @@ async fn record_push(
     }
 
     advance_document(&mut tx, header, seq, mark).await?;
+    raise_format(&mut tx, account, header).await?;
     tx.commit().await?;
 
     Ok(Recorded::Stored(seq))
@@ -257,6 +258,17 @@ async fn advance_document(tx: &mut Connection, header: &Header, seq: i64, mark: 
     Ok(())
 }
 
+async fn raise_format(tx: &mut Connection, account: Uuid, header: &Header) -> Result<()> {
+    query("UPDATE workspaces SET format=$2 WHERE id=$1 AND owner=$3 AND format<$2")
+        .bind(header.space)
+        .bind(i16::from(header.version))
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+
+    Ok(())
+}
+
 async fn trim_history(tx: &mut Connection, space: Uuid, doc: Uuid, base: i64) -> Result<()> {
     query("WITH old AS (SELECT seq,device,octet_length(wire)::bigint AS size FROM updates WHERE space=$3 AND doc=$1 AND seq<$2 AND wire IS NOT NULL), cleared AS (UPDATE updates u SET wire=NULL FROM old WHERE u.space=$3 AND u.doc=$1 AND u.seq=old.seq RETURNING old.device,old.size), freed AS (SELECT d.account,SUM(c.size)::bigint AS size FROM cleared c JOIN devices d ON d.id=c.device GROUP BY d.account) UPDATE accounts a SET used=GREATEST(0,a.used-freed.size) FROM freed WHERE a.id=freed.account")
         .bind(doc)
@@ -265,4 +277,73 @@ async fn trim_history(tx: &mut Connection, space: Uuid, doc: Uuid, base: i64) ->
         .execute(tx)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_relay::{TEST_BLOB_LIMIT, TEST_QUOTA, start};
+
+    fn envelope(space: Uuid, device: Uuid, version: u8) -> Envelope {
+        Envelope {
+            header: Header {
+                version,
+                kind: Kind::Snapshot,
+                space,
+                doc: Uuid::new_v4(),
+                epoch: 1,
+                snapshot: Uuid::new_v4(),
+                device,
+                counter: 1,
+                previous: [0; 32],
+                nonce: [0; 24],
+            },
+            body: vec![0; 32],
+            signature: vec![0; 64],
+        }
+    }
+
+    async fn format_of(relay: &Shared, space: Uuid) -> i16 {
+        query("SELECT format FROM workspaces WHERE id=$1")
+            .bind(space)
+            .fetch_one(&relay.pool)
+            .await
+            .unwrap()
+            .get(0)
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn only_the_owners_stored_pushes_raise_the_space_format() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let space = relay.own_space(&owner).await;
+        let first = Some((None, 0));
+
+        assert_eq!(format_of(&relay.app, space).await, 1);
+        let newer = envelope(space, owner.device, 2);
+        let stored = record_push(&relay.app, owner.account, &newer, first).await;
+
+        assert!(matches!(stored, Ok(Recorded::Stored(1))));
+        assert_eq!(format_of(&relay.app, space).await, 2);
+        let older = envelope(space, owner.device, 1);
+        let stored = record_push(&relay.app, owner.account, &older, first).await;
+
+        assert!(matches!(stored, Ok(Recorded::Stored(1))));
+        assert_eq!(format_of(&relay.app, space).await, 2);
+        let refused = envelope(space, owner.device, 3);
+        let conflict = record_push(&relay.app, owner.account, &refused, Some((None, 5))).await;
+
+        assert!(matches!(conflict, Ok(Recorded::Conflict)));
+        assert_eq!(format_of(&relay.app, space).await, 2);
+        let guest = relay.member().await;
+
+        relay.join(space, &guest).await;
+        let foreign = envelope(space, guest.device, 9);
+        let stored = record_push(&relay.app, guest.account, &foreign, first).await;
+
+        assert!(matches!(stored, Ok(Recorded::Stored(1))));
+        assert_eq!(format_of(&relay.app, space).await, 2);
+        relay.finish().await;
+    }
 }

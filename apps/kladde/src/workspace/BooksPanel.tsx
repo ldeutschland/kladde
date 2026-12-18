@@ -185,7 +185,7 @@ export function BooksPanel(props: BooksPanelProps) {
       t={t}
       close={actions.close}
       back={props.back}
-      className="bookspanel"
+      className="bookspanel settingspage"
     >
       <ul className="booklist">
         {books.map(([id, name]) => (

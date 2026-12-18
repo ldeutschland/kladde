@@ -72,6 +72,7 @@ function editorSetupFor(model: WorkspaceModel, actions: WorkspaceActions) {
     reveal: model.search.reveal,
     revealed: model.search.revealed,
     record: actions.startRecording,
+    openBlock: actions.openBlock,
   };
 }
 

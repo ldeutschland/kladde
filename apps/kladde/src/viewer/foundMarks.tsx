@@ -108,16 +108,17 @@ export function FoundMarks({
   const first = useRef<SVGRectElement>(null);
   const { marks, centered } = found;
   const focused = marks.current.length ? "current" : "boxes";
+  const focus = centered && marks[focused].join(";");
 
   useEffect(() => {
-    if (!centered) return;
+    if (focus === false) return;
     const frame = requestAnimationFrame(() => {
       if (first.current && stage.current)
         centerOn(first.current, stage.current);
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [marks, centered, stage]);
+  }, [focus, stage]);
   if (!marks.boxes.length && !marks.current.length) return null;
 
   return (

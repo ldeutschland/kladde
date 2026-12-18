@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Page } from "../../src/notebook/notebook";
 import type { WorkspaceContext } from "../../src/workspace/pageActions";
 import type { Toast } from "../../src/workspace/types";
+import { fixedAiId } from "../../src/ai/fixedAiPages";
 
 vi.mock("../../src/platform/native", () => ({
   command: vi.fn(async () => undefined),
@@ -10,6 +11,8 @@ vi.mock("../../src/workspace/TitleField", () => ({ selectTitle: vi.fn() }));
 
 const { moveToTrash, openRow, setPageImage, switchBook } =
   await import("../../src/workspace/pageActions");
+
+const NOTEBOOK = "1234abcd-5678-4abc-9def-0123456789ab";
 
 function page(id: string, overrides: Partial<Page> = {}): Page {
   return {
@@ -82,6 +85,18 @@ describe("page actions", () => {
     await vi.waitFor(() =>
       expect(setup.book.trashBranch).toHaveBeenLastCalledWith("parent", null),
     );
+  });
+
+  it("never trashes a fixed AI page", async () => {
+    const fixed = page(fixedAiId(NOTEBOOK, "instructions")!);
+    const setup = context([fixed], fixed.id);
+
+    setup.book.id = NOTEBOOK;
+    await moveToTrash(setup.context, fixed);
+    expect(setup.overlays.setPopup).toHaveBeenCalledWith(null);
+    expect(setup.book.trashBranch).not.toHaveBeenCalled();
+    expect(setup.open).not.toHaveBeenCalled();
+    expect(setup.toast).not.toHaveBeenCalled();
   });
 
   it("stays on the current page when an unrelated page is trashed", async () => {

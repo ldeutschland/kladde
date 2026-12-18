@@ -3,7 +3,21 @@ use tauri::{
     plugin::{Builder, TauriPlugin},
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use uuid::Uuid;
+
+const CARRIED_BACKUP: &str = "KLADDE_QA_BACKUP";
+const MAX_CARRIED_BACKUP: u64 = 1024 * 1024;
+
+fn carried_backup() -> Option<String> {
+    let path = std::env::var(CARRIED_BACKUP).ok()?;
+
+    if std::fs::metadata(&path).ok()?.len() > MAX_CARRIED_BACKUP {
+        return None;
+    }
+
+    std::fs::read(path).ok().map(|bytes| STANDARD.encode(bytes))
+}
 
 pub fn run_id() -> Uuid {
     std::env::var("KLADDE_QA_RUN")
@@ -16,7 +30,7 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
     let run = run_id();
     let stage = std::env::var("KLADDE_QA_STAGE").expect("Test stage");
     let start = std::time::Instant::now();
-    let settings = serde_json::json!({"stage":stage,"run":run});
+    let settings = serde_json::json!({"stage":stage,"run":run,"backup":carried_backup()});
 
     Builder::new("native-acceptance")
         .js_init_script(format!("window.__KLADDE_TEST__={settings};"))

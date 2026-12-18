@@ -1,0 +1,143 @@
+import FileProvider
+import Foundation
+import UniformTypeIdentifiers
+
+private let millisecondsPerSecond = 1000.0
+private let privateFolder = 0o700
+
+final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
+    private let work = DispatchQueue(label: "de.kladde.drive.finder", qos: .utility, attributes: .concurrent)
+
+    required init(domain: NSFileProviderDomain) {
+        super.init()
+    }
+
+    func invalidate() {}
+
+    private func run(_ task: @escaping () throws -> Void, failed: @escaping (NSError) -> Void) -> Progress {
+        let progress = Progress(totalUnitCount: 1)
+        work.async {
+            do { try task() } catch { failed(shownError(error)) }
+            progress.completedUnitCount = 1
+        }
+        return progress
+    }
+
+    private func changed(_ body: [String: Any]) throws -> DriveItem {
+        let reply = try AppLink.request(body)
+        guard let item = DriveItem(reply["item"]) else { throw LinkError(code: "failed") }
+        return item
+    }
+
+    private func handed(_ contents: URL?) throws -> String {
+        let token = UUID().uuidString.lowercased()
+        let folder = try AppLink.exchangeFolder(FinderLink.incoming).appendingPathComponent(token, isDirectory: true)
+        let target = folder.appendingPathComponent(FinderLink.content)
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: privateFolder])
+        if let contents {
+            try manager.copyItem(at: contents, to: target)
+        } else if !manager.createFile(atPath: target.path, contents: Data()) {
+            throw LinkError(code: "failed")
+        }
+        return token
+    }
+
+    private func modifiedTime(_ item: NSFileProviderItem) -> Int64 {
+        guard let date = item.contentModificationDate ?? nil else { return 0 }
+        return max(0, Int64(date.timeIntervalSince1970 * millisecondsPerSecond))
+    }
+
+    private func isFolder(_ item: NSFileProviderItem) -> Bool {
+        item.contentType?.conforms(to: .directory) ?? false
+    }
+
+    private func isLink(_ item: NSFileProviderItem) -> Bool {
+        guard let type = item.contentType else { return false }
+        return type.conforms(to: .symbolicLink) || type.conforms(to: .aliasFile)
+    }
+
+    func item(for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest,
+              completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {
+        if identifier == .rootContainer {
+            completionHandler(RootItem(), nil)
+            return Progress()
+        }
+        return run({
+            let reply = try AppLink.request(["op": "item", "id": try place(identifier)])
+            guard let item = DriveItem(reply["item"]) else { throw LinkError(code: "notFound") }
+            completionHandler(item, nil)
+        }, failed: { completionHandler(nil, $0) })
+    }
+
+    func fetchContents(for itemIdentifier: NSFileProviderItemIdentifier, version requestedVersion: NSFileProviderItemVersion?,
+                       request: NSFileProviderRequest,
+                       completionHandler: @escaping (URL?, NSFileProviderItem?, Error?) -> Void) -> Progress {
+        run({
+            let reply = try AppLink.request(["op": "fetch", "id": try place(itemIdentifier)])
+            guard let item = DriveItem(reply["item"]), let token = DriveItem.identifier(reply["file"]) else {
+                throw LinkError(code: "failed")
+            }
+            let file = try AppLink.exchangeFolder(FinderLink.outgoing).appendingPathComponent(token)
+            completionHandler(file, item, nil)
+        }, failed: { completionHandler(nil, nil, $0) })
+    }
+
+    private func created(_ template: NSFileProviderItem, contents: URL?, merge: Bool) throws -> DriveItem {
+        if isLink(template) { throw LinkError(code: "excluded") }
+        let parent = try place(template.parentItemIdentifier)
+        if isFolder(template) {
+            return try changed(["op": "createFolder", "parent": parent, "name": template.filename])
+        }
+        return try changed([
+            "op": "createFile", "parent": parent, "name": template.filename,
+            "file": try handed(contents), "modified": modifiedTime(template), "merge": merge,
+        ])
+    }
+
+    func createItem(basedOn itemTemplate: NSFileProviderItem, fields: NSFileProviderItemFields, contents url: URL?,
+                    options: NSFileProviderCreateItemOptions, request: NSFileProviderRequest,
+                    completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
+        run({
+            let item = try self.created(itemTemplate, contents: url, merge: options.contains(.mayAlreadyExist))
+            completionHandler(item, [], false, nil)
+        }, failed: { completionHandler(nil, [], false, $0) })
+    }
+
+    private func edit(_ item: NSFileProviderItem, fields: NSFileProviderItemFields, contents: URL?) throws -> [String: Any] {
+        let moved = fields.contains(.parentItemIdentifier)
+        let trashed = moved && item.parentItemIdentifier == .trashContainer
+        var body: [String: Any] = [
+            "op": "update", "id": try place(item.itemIdentifier), "moved": moved && !trashed, "trashed": trashed,
+            "parent": NSNull(), "modified": modifiedTime(item), "used": fields.contains(.lastUsedDate),
+        ]
+        if fields.contains(.filename) { body["name"] = item.filename }
+        if moved && !trashed { body["parent"] = try place(item.parentItemIdentifier) }
+        if fields.contains(.contents), let contents { body["file"] = try handed(contents) }
+        return body
+    }
+
+    func modifyItem(_ item: NSFileProviderItem, baseVersion version: NSFileProviderItemVersion,
+                    changedFields: NSFileProviderItemFields, contents newContents: URL?,
+                    options: NSFileProviderModifyItemOptions, request: NSFileProviderRequest,
+                    completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
+        run({
+            let updated = try self.changed(self.edit(item, fields: changedFields, contents: newContents))
+            completionHandler(updated, [], false, nil)
+        }, failed: { completionHandler(nil, [], false, $0) })
+    }
+
+    func deleteItem(identifier: NSFileProviderItemIdentifier, baseVersion version: NSFileProviderItemVersion,
+                    options: NSFileProviderDeleteItemOptions, request: NSFileProviderRequest,
+                    completionHandler: @escaping (Error?) -> Void) -> Progress {
+        run({
+            _ = try AppLink.request(["op": "delete", "id": try place(identifier)])
+            completionHandler(nil)
+        }, failed: { completionHandler($0) })
+    }
+
+    func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier,
+                    request: NSFileProviderRequest) throws -> NSFileProviderEnumerator {
+        DriveEnumerator(container: containerItemIdentifier, work: work)
+    }
+}

@@ -36,4 +36,7 @@ PYPLIST
 cp target/release/kladde "$q/KladdeQA.app/Contents/MacOS/kladde"
 codesign --force -s - "$q/KladdeQA.app"
 xcodebuild -project apps/kladde/src-tauri/gen/apple/kladde.xcodeproj -scheme kladde_iOS -configuration release -destination "id=$SIMULATOR_ID" -derivedDataPath "$q/ios" KLADDE_PREBUILT_SIM=1 KLADDE_STATIC_LIBRARY="$sim_target/aarch64-apple-ios-sim/release/libkladde_app.a" PRODUCT_BUNDLE_IDENTIFIER=de.kladde.native-qa -parallelizeTargets build > "$q/xcode.log" 2>&1
-xcrun simctl install "$SIMULATOR_ID" "$q/ios/Build/Products/release-iphonesimulator/Kladde.app"
+ios_app="$q/ios/Build/Products/release-iphonesimulator/Kladde.app"
+rm -rf "$ios_app/PlugIns"
+codesign --force -s - "$ios_app"
+xcrun simctl install "$SIMULATOR_ID" "$ios_app"

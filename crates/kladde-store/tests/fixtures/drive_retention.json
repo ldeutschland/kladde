@@ -1,0 +1,18 @@
+{
+  "fallback": { "days": 30, "max": 20 },
+  "cases": [
+    { "case": "missing setting keeps the default", "expected": { "days": 30, "max": 20 } },
+    { "case": "off keeps only heads", "retention": { "days": 0, "max": 5 }, "expected": { "days": 0, "max": 5 } },
+    { "case": "a week", "retention": { "days": 7, "max": 10 }, "expected": { "days": 7, "max": 10 } },
+    { "case": "a year", "retention": { "days": 365, "max": 20 }, "expected": { "days": 365, "max": 20 } },
+    { "case": "unknown days", "retention": { "days": 14, "max": 20 }, "expected": null },
+    { "case": "more than twenty", "retention": { "days": 30, "max": 50 }, "expected": null },
+    { "case": "zero versions", "retention": { "days": 30, "max": 0 }, "expected": null },
+    { "case": "fractional days", "retention": { "days": 30.5, "max": 20 }, "expected": null },
+    { "case": "days as text", "retention": { "days": "30", "max": 20 }, "expected": null },
+    { "case": "missing max", "retention": { "days": 30 }, "expected": null },
+    { "case": "negative days", "retention": { "days": -7, "max": 20 }, "expected": null },
+    { "case": "not a map", "retention": 30, "expected": null },
+    { "case": "null", "retention": null, "expected": null }
+  ]
+}

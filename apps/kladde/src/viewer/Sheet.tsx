@@ -28,6 +28,8 @@ export interface SheetProps {
   view?: Box;
   scale: number;
   href?: string;
+  detail?: { href: string; box: Box };
+  overlay?: ReactNode;
   marks: Mark[];
   tool: Tool | null;
   pen?: Pen;
@@ -141,6 +143,17 @@ export function Sheet(props: SheetProps) {
               preserveAspectRatio="none"
             />
           )}
+          {props.detail && (
+            <image
+              key={props.detail.href}
+              href={props.detail.href}
+              x={props.detail.box.x}
+              y={props.detail.box.y}
+              width={props.detail.box.width}
+              height={props.detail.box.height}
+              preserveAspectRatio="none"
+            />
+          )}
           <Marks
             marks={
               typed && typed.index >= 0
@@ -157,6 +170,7 @@ export function Sheet(props: SheetProps) {
         </g>
         {props.children}
       </svg>
+      {props.overlay}
       <TypingField props={props} typing={typing} upright={upright} box={box} />
     </div>
   );

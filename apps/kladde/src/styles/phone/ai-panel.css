@@ -17,11 +17,57 @@
   height: 44px;
   border-radius: 22px;
 }
+.phone .aipanel > header button svg.lucide {
+  width: 20px;
+  height: 20px;
+}
 .phone .composer {
   border-radius: 22px;
 }
 .phone .composer textarea {
   font-size: 17px;
+}
+.phone .aipanel .composer {
+  padding: 12px 10px 10px 16px;
+}
+.phone .composericon {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+}
+.phone .composericon svg.lucide {
+  width: 20px;
+  height: 20px;
+}
+.phone .aipanel .composerbar .select {
+  min-height: 40px;
+  padding: 0 10px 0 12px;
+  border-radius: 20px;
+  font-size: 15px;
+}
+.phone .aicontext .chip {
+  height: 36px;
+  padding-left: 12px;
+  border-radius: 18px;
+  font-size: 15px;
+}
+.phone .aicontext .chip svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.phone .aicontext .suggestchip {
+  padding: 0 14px 0 10px;
+}
+.phone .aitools button {
+  width: 40px;
+  height: 40px;
+}
+.phone .aitools svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+.phone .aisuggest button {
+  min-height: 44px;
 }
 .phone .inlineai {
   left: 0;
@@ -29,6 +75,9 @@
 }
 .phone .inlineai {
   font-size: 16px;
+}
+.phone .inlineresult {
+  max-height: calc(var(--app-height, 100dvh) * 0.35);
 }
 .phone .inlinesetup,
 .phone .inlineinput {

@@ -20,8 +20,10 @@ import { useReveal } from "./useReveal";
 import { useBlockSelection } from "./useBlockSelection";
 import { useFileViewer } from "./useFileViewer";
 import { useEditorDrop } from "./useEditorDrop";
+import { driveChipMenu } from "./driveChipMenu";
 import { useInlineAiStart } from "./useInlineAiStart";
 import { useKeyboardReveal } from "./useKeyboardReveal";
+import { useMenuArea } from "./useMenuArea";
 import { handleEditorKey } from "./editorKeys";
 import { SuggestionMenus } from "./SuggestionMenus";
 import { FormattingBar } from "./FormattingBar";
@@ -29,6 +31,9 @@ import { LinkBar } from "./LinkBar";
 import { BlockedImages } from "./BlockedImages";
 import { SelectionMarks } from "./SelectionMarks";
 import { openLink } from "./openLink";
+import { calloutMenu } from "./callouts";
+import { Outline } from "./Outline";
+import { BlockSideMenu } from "./BlockMenu";
 import { setPageLinkContext } from "./pageLinkSpec";
 
 const EDITOR_LINK = ".bn-editor a[href]";
@@ -41,6 +46,7 @@ export interface EditorProps {
   lang: string;
   t: T;
   open: (id: string, inNewTab?: boolean) => void;
+  openBlock?: (id: string, block: string, inNewTab: boolean) => void;
   register: (editor: BlockNoteEditor | null) => void;
   mobile: boolean;
   dark: boolean;
@@ -48,6 +54,7 @@ export interface EditorProps {
   setupAi: () => void;
   notify: (text: string) => void;
   record?: () => void;
+  outline?: boolean;
   after?: ReactNode;
   reveal?: Reveal;
   revealed?: () => void;
@@ -90,7 +97,15 @@ export function Editor(props: EditorProps) {
   });
   const viewer = useFileViewer({ ...props, editor });
 
-  setPageLinkContext(editor, { book, t, open: props.open, notify });
+  setPageLinkContext(editor, {
+    book,
+    t,
+    lang: props.lang,
+    open: props.open,
+    openBlock: props.openBlock,
+    notify,
+    current: entry.id,
+  });
   useReveal({ ...props, editor, section, view: viewer.setViewing });
   const selection = useBlockSelection(editor, section, !mobile);
   const marking = useEditorState({
@@ -101,7 +116,8 @@ export function Editor(props: EditorProps) {
 
   useRegisteredEditor(editor, files, props.register);
   useKeyboardReveal(editor, mobile);
-  const drop = useEditorDrop({ editor, book, entry, section });
+  const menuArea = useMenuArea(section, mobile);
+  const drop = useEditorDrop({ editor, book, entry, section, t, notify });
   const inline = useInlineAiStart({ editor, section, excluded, t, notify });
   const askAi = ai.enabled ? () => inline.start() : undefined;
 
@@ -121,8 +137,12 @@ export function Editor(props: EditorProps) {
         })
       }
       onClick={(event) => focusEnd(editor, event)}
-      onClickCapture={(event) =>
-        followLink(props, event, event.metaKey || event.ctrlKey)
+      onClickCapture={(event) => {
+        if (calloutMenu(event, editor, t)) return;
+        followLink(props, event, event.metaKey || event.ctrlKey);
+      }}
+      onContextMenuCapture={(event) =>
+        driveChipMenu(event, { editor, book, entry, t, notify })
       }
       onAuxClickCapture={(event) => {
         if (event.button === MIDDLE_BUTTON) followLink(props, event, true);
@@ -133,17 +153,20 @@ export function Editor(props: EditorProps) {
       onDropCapture={drop.dropPage}
       onDrop={drop.dropFiles}
     >
+      {props.outline && <Outline editor={editor} section={section} t={t} />}
       <BlockNoteView
         editor={editor}
         theme={props.dark ? "dark" : "light"}
         slashMenu={false}
         formattingToolbar={false}
         linkToolbar={false}
-        sideMenu={!mobile}
+        sideMenu={false}
+        portalElements={menuArea}
         onChange={() => storePlainText(editor, entry)}
       >
         {(!mobile || marking) && <FormattingBar t={t} askAi={askAi} />}
         <LinkBar />
+        {!mobile && <BlockSideMenu />}
         <SuggestionMenus
           {...props}
           editor={editor}

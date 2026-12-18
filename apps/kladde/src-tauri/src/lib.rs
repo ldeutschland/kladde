@@ -7,12 +7,13 @@ compile_error!("Acceptance builds cannot be distributed");
 mod ai;
 mod attachments;
 mod capture;
+mod drive;
 mod local_ai;
 mod notebook;
 mod platform;
 mod sync;
 use notebook::vault::Vault;
-use std::sync::Mutex;
+use tauri::{AppHandle, Manager, RunEvent};
 
 pub fn start() {
     #[cfg(feature = "browser-extension")]
@@ -50,6 +51,18 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
     builder
 }
 
+#[cfg(target_os = "macos")]
+fn with_app_menu(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+        .menu(platform::app_menu::build)
+        .on_menu_event(platform::app_menu::chosen)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_app_menu(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+}
+
 fn with_shared_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
         .manage(sync::SyncState::default())
@@ -57,10 +70,11 @@ fn with_shared_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<taur
         .manage(attachments::uploads::Uploads::default())
         .manage(capture::audio_notes::Recorder::default())
         .manage(notebook::backup::Restores::default())
+        .manage(notebook::snapshots::Snapshots::default())
         .manage(ai::Runs::default())
         .manage(local_ai::LocalRuns::default())
         .manage(local_ai::Downloads::default())
-        .manage(Vault(Mutex::new(None)))
+        .manage(Vault::default())
 }
 
 fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -72,7 +86,22 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 
     #[cfg(all(target_os = "macos", feature = "browser-extension"))]
     capture::browser_extension_setup::refresh();
+    platform::app_shortcuts::start(app.handle().clone());
+    attachments::transfers::attach(app.handle());
+    drive::quick_look::sweep(app.handle());
+    drive::import::sweep();
+    let handle = app.handle().clone();
+
+    tauri::async_runtime::spawn(async move {
+        attachments::uploads::load_pause(&handle);
+        attachments::background_uploads::start(&handle);
+    });
+    tauri::async_runtime::spawn(attachments::part_migration::move_to_disk(
+        app.handle().clone(),
+    ));
     tauri::async_runtime::spawn(attachments::search_index::index_files(app.handle().clone()));
+    tauri::async_runtime::spawn(attachments::downloads::run(app.handle().clone()));
+    tauri::async_runtime::spawn(drive::versions::run(app.handle().clone()));
     tauri::async_runtime::spawn(local_ai::semantic::index(app.handle().clone()));
     platform::app_lifecycle::start(app.handle().clone());
     capture::audio_notes::start(app.handle().clone());
@@ -80,6 +109,10 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(target_os = "ios")]
     attachments::downloads_folder::discard_shared(app.handle());
     sync::live_watch::start(app.handle().clone());
+    sync::drive_sync::start(app.handle().clone());
+    platform::menu_bar::start(app.handle().clone());
+    drive::finder::start(app.handle().clone());
+    notebook::snapshots::start(app.handle().clone());
 
     Ok(())
 }
@@ -87,12 +120,19 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         platform::platform,
+        platform::print_page,
         capture::share_extension_inbox::shared_items,
         capture::share_extension_inbox::shared_item,
         capture::share_extension_inbox::finish_shared_item,
+        drive::shared_files::shared_drive_items,
+        drive::shared_files::drive_import_shared,
+        drive::shared_files::finish_shared_drive_item,
         platform::haptic::haptic,
         platform::ios_navigation_bars::chrome,
         platform::ios_navigation_bars::remember_screen,
+        platform::app_shortcuts::app_shortcut_requests,
+        platform::app_shortcuts::app_shortcut_reply,
+        platform::menu_bar::menu_bar_labels,
         notebook::pages::spaces,
         notebook::pages::opened_space,
         notebook::pages::remember_space,
@@ -102,6 +142,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::pages::save,
         notebook::pages::search,
         attachments::search_index::search_content,
+        attachments::search_index::drive_indexing,
         local_ai::semantic::search::semantic_search,
         local_ai::semantic::controls::semantic_status,
         local_ai::semantic::controls::semantic_set,
@@ -110,6 +151,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         attachments::attachment_text::list_attachments,
         attachments::attachment_text::read_attachment,
         attachments::previews::preview_attachment,
+        attachments::previews::page_picture,
+        attachments::previews::page_region,
+        attachments::previews::page_text,
         attachments::previews::find_in_attachment,
         attachments::previews::find_all_in_attachment,
         attachments::previews::attachment_thumbnail,
@@ -128,9 +172,13 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         sync::shared_versions::shared_version,
         sync::shared_versions::drop_shared_version,
         notebook::pages::forget,
+        notebook::pages::forget_notes,
+        notebook::pages::erased_notes,
         ai::ai_policy,
         ai::ai_settings,
         ai::ai_key,
+        ai::ai_server,
+        ai::ai_server_address,
         ai::ai_models,
         ai::ai_start,
         ai::ai_stop,
@@ -158,9 +206,59 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         sync::document_sync::discard_rescued,
         sync::document_sync::repair_sync,
         sync::live_watch::sync_watch,
+        sync::drive_sync::drive_sync_status,
         notebook::backup::export_backup,
         attachments::encrypted_files::add_file,
         attachments::file_reading::read_file,
+        attachments::transfers::transfers,
+        attachments::uploads::pause_transfers,
+        attachments::uploads::resume_transfers,
+        attachments::uploads::retry_transfers,
+        attachments::downloads::transfer_jobs,
+        attachments::downloads::pause_file_transfer,
+        attachments::downloads::resume_file_transfer,
+        attachments::downloads::retry_file_transfer,
+        attachments::downloads::cancel_file_transfer,
+        attachments::downloads::cancel_downloads,
+        drive::drive_status,
+        drive::drive_add_part,
+        drive::adopt_drives,
+        drive::drive_thumbnail,
+        drive::drive_copy_part,
+        drive::storage::drive_storage,
+        drive::import::drive_pick_files,
+        drive::import::drive_import,
+        drive::import::drive_discard_picked,
+        drive::import::drive_pick_photos,
+        drive::import::drive_scan_document,
+        drive::import::drive_can_scan,
+        attachments::keeping::drive_keep_transferring,
+        drive::offline::drive_pins,
+        drive::offline::drive_pin,
+        drive::offline::drive_evict,
+        drive::offline::drive_offline_settings,
+        drive::offline::drive_set_offline,
+        drive::offline::drive_clear_cache,
+        drive::offline::drive_offline_usage,
+        drive::folder_export::drive_export_folder,
+        drive::file_states::drive_file_states,
+        drive::finder::drive_finder_status,
+        drive::finder::drive_finder_set,
+        drive::finder::drive_finder_reveal,
+        drive::finder::drive_finder_open_settings,
+        drive::finder::drive_finder_set_eviction,
+        drive::finder::requests::drive_finder_requests,
+        drive::finder::requests::drive_finder_reply,
+        drive::reuse::drive_reuse_part,
+        drive::versions::drive_prune_file,
+        drive::versions::drive_delete_versions,
+        drive::versions::drive_fetch_revision,
+        drive::versions::drive_heads,
+        drive::links::drive_linked_in,
+        drive::quick_look::drive_quick_look,
+        drive::quick_look::drive_quick_look_thumbnail,
+        drive::search::drive_search,
+        drive::switch::drive_switch,
         attachments::downloads_folder::save_download,
         attachments::downloads_folder::export_file,
         capture::audio_notes::audio_start,
@@ -184,22 +282,60 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::backup::import_backup,
         notebook::backup::import_backup_start,
         notebook::backup::import_backup_part,
-        notebook::backup::import_backup_abort
+        notebook::backup::import_backup_abort,
+        notebook::snapshots::snapshots,
+        notebook::snapshots::take_snapshot,
+        notebook::snapshots::restore_snapshot,
+        notebook::snapshots::resume_storage
     ]
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     attachments::text_and_previews::restrict_image_types();
-    with_shared_state(with_plugins(tauri::Builder::default()))
+    with_app_menu(with_shared_state(with_plugins(tauri::Builder::default())))
         .register_asynchronous_uri_scheme_protocol(
             attachments::media_stream::SCHEME,
             attachments::media_stream::serve,
         )
         .setup(start_background_work)
+        .on_window_event(stay_for_finder)
         .invoke_handler(commands())
-        .run(tauri::generate_context!())
-        .expect("Kladde could not start");
+        .build(tauri::generate_context!())
+        .expect("Kladde could not start")
+        .run(follow_app_events);
+}
+
+fn stay_for_finder(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+
+    if window.label() != platform::MAIN_WINDOW || !drive::finder::keeps_running() {
+        return;
+    }
+
+    api.prevent_close();
+    let _ = window.hide();
+
+    platform::menu_bar::window_hidden(window.app_handle());
+}
+
+fn follow_app_events(app: &AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::Exit => {
+            drive::finder::closing();
+            let _ = app.state::<Vault>().closed();
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            platform::show_main_window(app);
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

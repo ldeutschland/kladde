@@ -1,4 +1,5 @@
-import type { BlockNoteEditor, PartialBlock } from "@blocknote/core";
+import type { BlockNoteEditor } from "@blocknote/core";
+import { withoutIds } from "./blockActions";
 import {
   blockElements,
   contentRect,
@@ -7,21 +8,11 @@ import {
   startsSelection,
 } from "./selectionDom";
 
-type AnyBlock = PartialBlock & { id?: string; children?: AnyBlock[] };
-
 export interface SelectionContext {
   editor: BlockNoteEditor;
   root: HTMLElement | null;
   picked: string[];
   setPicked: (ids: string[]) => void;
-}
-
-function withoutIds(block: AnyBlock): AnyBlock {
-  const { children, ...rest } = block;
-
-  delete rest.id;
-
-  return { ...rest, children: (children ?? []).map(withoutIds) };
 }
 
 function writeClipboard(html: string, text: string) {
@@ -63,7 +54,7 @@ function duplicate(context: SelectionContext) {
 
   if (!last) return;
   const copies = context.editor.insertBlocks(
-    chosen.map((block) => withoutIds(block as AnyBlock)),
+    chosen.map((block) => withoutIds(block)),
     last.id,
     "after",
   );

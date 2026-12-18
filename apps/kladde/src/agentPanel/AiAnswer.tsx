@@ -13,7 +13,12 @@ import type { WebSource } from "../ai/assistant";
 import { linkedPage } from "../notebook/links";
 import { command } from "../platform/native";
 import { Markdown } from "../ui/Markdown";
-import { AppliedChanges, MemoryNote, Review } from "./AnswerParts";
+import {
+  AppliedChanges,
+  DetailsSummary,
+  MemoryNote,
+  Review,
+} from "./AnswerParts";
 import type { Item } from "./types";
 
 const stepWords: Record<string, Word> = {
@@ -134,9 +139,9 @@ function SharedPages({
 }) {
   return (
     <details className="sharedpages">
-      <summary>
+      <DetailsSummary>
         {t("sent")} · {shared.length}
-      </summary>
+      </DetailsSummary>
       {shared.map((id) => {
         const p = book.pages.get(id);
 
@@ -165,7 +170,7 @@ function AnswerTools({
   actions: AnswerActions;
 }) {
   return (
-    <div className="aiactions">
+    <div className="aitools">
       <button
         aria-label={t("copy")}
         title={state.copied ? t("copied") : t("copy")}
@@ -174,14 +179,20 @@ function AnswerTools({
         {state.copied ? <Check /> : <Copy />}
       </button>
       {state.canInsert && (
-        <button onClick={() => actions.insert(item.text)}>
+        <button
+          aria-label={t("insertPage")}
+          title={t("insertPage")}
+          onClick={() => actions.insert(item.text)}
+        >
           <TextCursorInput />
-          {t("insertPage")}
         </button>
       )}
-      <button onClick={() => actions.saveAsPage(item.text, state.question)}>
+      <button
+        aria-label={t("asPage")}
+        title={t("asPage")}
+        onClick={() => actions.saveAsPage(item.text, state.question)}
+      >
         <FilePlus />
-        {t("asPage")}
       </button>
       {state.retriable && (
         <button
@@ -212,9 +223,9 @@ function AnswerSources({
     <>
       {!!item.citations?.length && (
         <details className="sharedpages">
-          <summary>
+          <DetailsSummary>
             {t("localSources")} · {item.citations.length}
-          </summary>
+          </DetailsSummary>
           {item.citations.map((hit, i) => (
             <button key={i} onClick={() => actions.openSource(hit)}>
               {i + 1}. {hit.name} · „{hit.snippet}“
@@ -253,7 +264,7 @@ export function AiAnswer({
   const { working, review } = state;
 
   return (
-    <div className="aianswer">
+    <div className="aianswer" data-last={state.last || undefined}>
       {item.steps && item.steps.length > 0 && (
         <ul className="aisteps">
           {item.steps.map((step, i) => (

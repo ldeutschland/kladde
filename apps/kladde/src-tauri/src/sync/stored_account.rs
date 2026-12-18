@@ -234,7 +234,7 @@ pub fn known_keys(
 
     let mut spaces = Vec::new();
 
-    for (space, _) in vault.access(app, |store| store.spaces())? {
+    for (space, _, _) in vault.access(app, |store| store.roots())? {
         let stored = vault.access(app, |store| {
             store.state(&space_state(access.account, space))
         })?;

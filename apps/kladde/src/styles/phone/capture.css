@@ -79,3 +79,22 @@ body:has(.phone) .transferstatus {
 body:has(.phone) .transfermove {
   padding: 0 4px;
 }
+body:has(.phone) .snapshotlist li {
+  min-height: 56px;
+  gap: 14px;
+  padding: 8px 12px;
+  font-size: 17px;
+}
+body:has(.phone) .snapshotlist small {
+  font-size: 14px;
+}
+body:has(.phone) .snapshotlist li > svg.lucide {
+  display: none;
+}
+body:has(.phone) .snapshotlist .grow {
+  white-space: normal;
+}
+body:has(.phone) .snapshotlist button {
+  padding: 6px 10px;
+  font-size: 15px;
+}

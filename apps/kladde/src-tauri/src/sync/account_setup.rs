@@ -190,7 +190,7 @@ pub async fn connect_account(
 
     let origin = Origin::parse(&input.origin).map_err(to_message)?;
     let client = kladde_sync::http().map_err(to_message)?;
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold().await;
 
     prepare_account(&vault, &app, &origin, &client, space, &mut input, &secrets).await?;
     let previous = stored_access(&vault, &app)?

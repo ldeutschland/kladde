@@ -69,6 +69,81 @@ describe("formulas", () => {
     expect(runFormula('week("2026-01-01")', values)).toBe(1);
   });
 
+  it("adds to dates across month ends, leap days and year ends", () => {
+    const values = scope({});
+    const added = (date: string, amount: number, unit: string) =>
+      runFormula(`dateAdd("${date}", ${amount}, "${unit}")`, values);
+
+    expect(added("2024-02-29", 1, "years")).toBe("2025-02-28");
+    expect(added("2024-02-29", 4, "years")).toBe("2028-02-29");
+    expect(added("2026-03-31", -1, "months")).toBe("2026-02-28");
+    expect(added("2026-01-31", 13, "months")).toBe("2027-02-28");
+    expect(added("2026-12-31", 1, "days")).toBe("2027-01-01");
+    expect(added("2026-12-28", 1, "weeks")).toBe("2027-01-04");
+    expect(added("2026-01-10", 1.9, "days")).toBe("2026-01-11");
+    expect(added("2026-01-10", -1.9, "days")).toBe("2026-01-09");
+  });
+
+  it("counts whole months, years and weeks between dates in both directions", () => {
+    const values = scope({});
+    const between = (first: string, second: string, unit: string) =>
+      runFormula(`dateBetween("${first}", "${second}", "${unit}")`, values);
+
+    expect(between("2026-03-30", "2026-01-31", "months")).toBe(1);
+    expect(between("2026-01-31", "2026-03-30", "months")).toBe(-1);
+    expect(between("2026-03-31", "2026-01-31", "months")).toBe(2);
+    expect(between("2027-01-15", "2026-01-16", "years")).toBe(0);
+    expect(between("2027-01-16", "2026-01-16", "years")).toBe(1);
+    expect(between("2026-01-14", "2026-01-01", "weeks")).toBe(1);
+    expect(between("2026-01-01", "2026-01-14", "weeks")).toBe(-1);
+    expect(between("2026-03-30", "2026-03-29", "days")).toBe(1);
+  });
+
+  it("numbers weeks by ISO 8601 across year boundaries", () => {
+    const values = scope({});
+    const weeks = {
+      "2020-12-31": 53,
+      "2021-01-03": 53,
+      "2021-01-04": 1,
+      "2024-12-30": 1,
+      "2025-12-29": 1,
+      "2026-12-31": 53,
+      "2027-01-03": 53,
+      "2027-01-04": 1,
+    };
+
+    for (const [date, week] of Object.entries(weeks))
+      expect(runFormula(`week("${date}")`, values), date).toBe(week);
+  });
+
+  it("refuses dates that do not exist, other formats and unknown units", () => {
+    const values = scope({});
+
+    for (const formula of [
+      'dateAdd("2026-02-29", 1, "days")',
+      'dateAdd("2026-02-30", 1, "days")',
+      'dateAdd("2026-13-01", 1, "days")',
+      'dateAdd("2026-2-3", 1, "days")',
+      'dateAdd("16.11.2026", 1, "days")',
+      'week("2026-11-16T10:00")',
+      'dateAdd("2026-11-16", 1, "fortnights")',
+      'dateBetween("2026-11-16", "2026-11-01", "hours")',
+      'dateAdd("2026-11-16", 100001, "days")',
+    ])
+      expect(() => runFormula(formula, values), formula).toThrow(FormulaError);
+  });
+
+  it("keeps bracketed text in date patterns and limits their length", () => {
+    const values = { ...scope({}), lang: "de" };
+
+    expect(
+      runFormula('formatDate("2026-11-16", "[YYYY MM] YYYY-MM-DD")', values),
+    ).toBe("YYYY MM 2026-11-16");
+    expect(() =>
+      runFormula(`formatDate("2026-11-16", "${"D".repeat(101)}")`, values),
+    ).toThrow(FormulaError);
+  });
+
   it("names values, recovers from errors and formats dates", () => {
     const values = {
       ...scope({ Preis: 100, Datum: "2026-11-16" }),

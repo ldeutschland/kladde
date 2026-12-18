@@ -7,6 +7,9 @@
 .shade:has(+ .peek) {
   background: rgba(15, 15, 15, 0.08);
 }
+.shade:has(+ .panel.ask) {
+  z-index: 42;
+}
 .panel {
   position: fixed;
   z-index: 31;
@@ -210,10 +213,16 @@
 .searchbox input:focus-visible {
   box-shadow: none;
 }
+.trashbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 .trash .searchbox {
+  flex: 1;
+  min-width: 0;
   height: 36px;
   padding: 0 10px;
-  margin-bottom: 8px;
   border-bottom: 0;
   border-radius: 6px;
   background: var(--field);
@@ -224,6 +233,18 @@
 }
 .trash .searchbox input {
   font-size: 14px;
+}
+.trashbar > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+}
+.trashbar > button svg.lucide {
+  width: 15px;
+  height: 15px;
 }
 .results {
   display: flex;
@@ -242,6 +263,23 @@
 .results h4:first-child {
   margin-top: 4px;
 }
+.results h4.resultgroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text);
+}
+.results h4.resultgroup:not(:first-child) {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.resultgroup svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
 .results button {
   display: flex;
   align-items: center;
@@ -256,9 +294,30 @@
 }
 .palettebody:has(.searchbox input:focus)
   .results
-  > .search-result:first-of-type
-  > button:first-child {
+  > :is(
+    .search-result:first-of-type > button:first-child,
+    h4:first-child + .drive-result
+  ) {
   background: var(--hover);
+}
+.searchscopes {
+  flex: none;
+  align-self: flex-start;
+  margin: 10px 12px 2px;
+}
+.searchscopes > button {
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.results .showmore {
+  color: var(--accent-text);
+  font-size: 13px;
+}
+.results .showmore > svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: inherit;
 }
 .results button > svg.lucide {
   color: var(--muted);
@@ -300,6 +359,7 @@
   top: 8px;
   right: 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   width: min(400px, calc(100% - 32px));
@@ -356,6 +416,30 @@
   width: 16px;
   height: 16px;
 }
+.findbar button[aria-pressed="true"] {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+.replacerow {
+  display: flex;
+  flex: 0 0 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  padding-top: 4px;
+}
+.replacerow > svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.replacerow button {
+  width: auto;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 .foundmarks rect {
   fill: var(--found);
   stroke: var(--found-edge);
@@ -378,9 +462,32 @@
   color: var(--muted);
 }
 .results .file-result {
+  position: relative;
   width: calc(100% - 24px);
   min-height: 56px;
   margin-left: 24px;
+  padding: 4px 8px;
+}
+.results .file-result::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  left: -8px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.results .search-result > .file-result:last-child::before {
+  bottom: 50%;
+}
+.results .driveplace svg.lucide {
+  width: 11px;
+  height: 11px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.results .drive-result {
+  min-height: 56px;
   padding: 4px 8px;
 }
 .filethumb {
@@ -466,16 +573,11 @@
   cursor: default;
 }
 .similartag {
-  margin-left: 8px;
-  color: var(--light);
-  font-size: 11px;
-  font-style: normal;
-  white-space: nowrap;
+  margin-left: 6px;
 }
 .similartag svg.lucide {
-  width: 11px;
-  height: 11px;
-  margin-right: 3px;
+  width: 12px;
+  height: 12px;
   vertical-align: -1px;
   color: var(--accent-text);
 }

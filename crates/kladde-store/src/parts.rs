@@ -1,6 +1,6 @@
 use crate::{Error, Store};
 use std::collections::BTreeSet;
-use uuid::Uuid;
+use uuid::{Uuid, Variant};
 use yrs::{Any, Doc, Map, Out, Transact, Update};
 
 pub const MAX_FILE_PARTS: usize = 65_536;
@@ -8,8 +8,9 @@ pub(crate) const FILES: &str = "files";
 
 pub(crate) fn file_id(key: &str) -> Result<Uuid, Error> {
     let id: Uuid = key.parse().map_err(|_| Error::Invalid)?;
+    let random = id.get_version_num() == 4 && id.get_variant() == Variant::RFC4122;
 
-    if id.get_version_num() != 4 {
+    if !random || id.to_string() != key {
         return Err(Error::Invalid);
     }
 

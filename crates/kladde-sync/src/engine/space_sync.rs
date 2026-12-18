@@ -1,5 +1,5 @@
 use super::Local;
-use super::batches::sync_docs;
+use super::batches::{announce_pulls, sync_docs};
 use super::closings::ensure_chains;
 use super::deletions::push_deletions;
 use super::doc_exchange::exchange_doc;
@@ -30,6 +30,12 @@ pub async fn sync_space(
     };
 
     finish_round(local, client, access, synced, report).await;
+
+    if report.stopped.is_none()
+        && let Err(error) = local.with(|store| store.settle_restored_space(access.space))
+    {
+        report.stopped = Some(error_code(&error));
+    }
 }
 
 pub async fn sync_latest(
@@ -45,7 +51,7 @@ pub async fn sync_latest(
     ensure_chains(local, client, access).await?;
     let after = known_mark(local, access)?;
 
-    if after > 0 && !has_untracked_docs(local, access)? {
+    if after > 0 && !has_untracked_docs(local, access)? && !has_restored(local, access)? {
         let state = remote_changes(client, access, after, &relay).await?;
 
         if state.mark.is_some_and(|mark| mark >= after) {
@@ -80,6 +86,10 @@ async fn sync_recent(
     };
 
     finish_round(local, client, access, synced, report).await;
+}
+
+fn has_restored(local: &impl Local, access: &Access) -> Result<bool, Error> {
+    local.with(|store| store.has_restored(access.space))
 }
 
 #[derive(Default)]
@@ -211,6 +221,7 @@ async fn sync_all(
     let orphans = orphans_of(local, access, tombstoned.iter().copied())?;
     let listings = wanted_listings(local, access, |id| !orphans.contains(id))?;
 
+    announce_pulls(local, access, &listings, &remote, &outbox)?;
     sync_listings(local, &mut link, &listings, &remote, &outbox, report).await?;
 
     if listings_current(local, access, &listings, &remote)? {
@@ -229,6 +240,7 @@ async fn sync_all(
             && !held.contains(id)
             && !orphans.contains(id)
     });
+    announce_pulls(local, access, &docs, &remote, &outbox)?;
 
     sync_docs(local, &mut link, &docs, &remote, &outbox, report).await
 }
@@ -252,6 +264,7 @@ async fn sync_some(
     let listings = wanted_listings(local, access, |id| docs.contains(id))?;
 
     docs.retain(|id| !listings.contains(id));
+    announce_pulls(local, access, listings.iter().chain(&docs), remote, &outbox)?;
     let revived = sync_listings(local, &mut link, &listings, remote, &outbox, report).await?;
 
     if listings_current(local, access, &listings, remote)? {

@@ -58,7 +58,7 @@ async function transcribeFile(options: FileViewerOptions, file: StoredFile) {
 function placeFile(
   editor: BlockNoteEditor,
   target: ViewTarget,
-  file: { url: string; name: string; copy: boolean },
+  file: { url: string; name: string; copy: boolean; page?: number },
 ) {
   const { url, name } = file;
   const block = editor.getBlock(target.block);
@@ -67,7 +67,7 @@ function placeFile(
     url,
     name,
     edit: false,
-    page: undefined,
+    page: file.page,
     found: undefined,
   };
 
@@ -126,8 +126,8 @@ export function useFileViewer(options: FileViewerOptions) {
     mobile: options.mobile,
     notify: options.notify,
     close: () => setViewing(null),
-    place: (url: string, name: string, copy: boolean) => {
-      const next = placeFile(editor, viewing, { url, name, copy });
+    place: (url: string, name: string, copy: boolean, page?: number) => {
+      const next = placeFile(editor, viewing, { url, name, copy, page });
 
       if (next) setViewing(next);
 

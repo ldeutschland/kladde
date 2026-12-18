@@ -5,7 +5,7 @@ export interface FileMatch {
   boxes: FoundBox[];
 }
 
-const MAX_MATCHES = 1000;
+export const MAX_MATCHES = 1000;
 const MAX_PAGE = 100_000;
 
 function isPage(value: unknown): value is number {
@@ -48,4 +48,87 @@ export function pageMarks(matches: FileMatch[], current: number) {
   });
 
   return marks;
+}
+
+export interface FoundPages {
+  matches: FileMatch[];
+  next: number;
+  pages: number;
+}
+
+export type AskPages = (first: number, end: number) => Promise<unknown>;
+
+export interface Gathered {
+  before: FileMatch[];
+  after: FileMatch[];
+  chosen: number | null;
+}
+
+export const ALL_PAGES = MAX_PAGE;
+export const NOTHING_GATHERED: Gathered = {
+  before: [],
+  after: [],
+  chosen: null,
+};
+const NOTHING_FOUND: FoundPages = { matches: [], next: 0, pages: 0 };
+
+function isCount(value: unknown): value is number {
+  return (
+    Number.isSafeInteger(value) &&
+    Number(value) >= 0 &&
+    Number(value) <= MAX_PAGE
+  );
+}
+
+export function foundPages(value: unknown): FoundPages {
+  if (!value || typeof value !== "object") return NOTHING_FOUND;
+  const { matches, next, pages } = value as Partial<
+    Record<keyof FoundPages, unknown>
+  >;
+
+  if (!isCount(next) || !isCount(pages)) return NOTHING_FOUND;
+
+  return { matches: fileMatches(matches), next, pages };
+}
+
+export async function searchRange(
+  ask: AskPages,
+  first: number,
+  end: number,
+  keep: (matches: FileMatch[]) => boolean,
+) {
+  let next = first;
+  let last = end;
+
+  while (next < last) {
+    const found = foundPages(await ask(next, last));
+
+    if (!keep(found.matches)) return false;
+    if (found.next <= next) return true;
+    next = found.next;
+    last = Math.min(last, found.pages);
+  }
+
+  return true;
+}
+
+export function gathered<G extends Gathered>(
+  found: G,
+  matches: FileMatch[],
+  earlier: boolean,
+): G {
+  const room = MAX_MATCHES - found.before.length - found.after.length;
+  const added = matches.slice(0, Math.max(0, room));
+
+  if (!added.length) return found;
+  if (!earlier) return { ...found, after: [...found.after, ...added] };
+  const chosen = found.chosen === null ? null : found.chosen + added.length;
+
+  return { ...found, before: [...found.before, ...added], chosen };
+}
+
+export function currentMatch({ before, after, chosen }: Gathered) {
+  if (chosen !== null) return chosen;
+
+  return after.length ? before.length : 0;
 }

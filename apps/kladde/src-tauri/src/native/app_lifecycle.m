@@ -6,14 +6,34 @@
 #endif
 
 typedef void (*kladde_signal)(void);
+typedef void (*kladde_network_signal)(uint32_t);
+
+static const uint32_t network_online = 1;
+static const uint32_t network_expensive = 2;
+static const uint32_t network_constrained = 4;
+static const uint32_t network_first = 8;
 
 static nw_path_monitor_t monitor;
+
+static uint32_t path_flags(nw_path_t path) {
+    if (nw_path_get_status(path) != nw_path_status_satisfied) {
+        return 0;
+    }
+    uint32_t flags = network_online;
+    if (nw_path_is_expensive(path)) {
+        flags |= network_expensive;
+    }
+    if (nw_path_is_constrained(path)) {
+        flags |= network_constrained;
+    }
+    return flags;
+}
 
 static NSString *path_signature(nw_path_t path) {
     if (nw_path_get_status(path) != nw_path_status_satisfied) {
         return @"offline";
     }
-    NSMutableString *signature = [NSMutableString stringWithString:@"online"];
+    NSMutableString *signature = [NSMutableString stringWithFormat:@"online:%u", path_flags(path)];
     nw_interface_type_t types[] = {
         nw_interface_type_wifi,
         nw_interface_type_cellular,
@@ -28,7 +48,7 @@ static NSString *path_signature(nw_path_t path) {
     return signature;
 }
 
-bool kladde_watch_network(kladde_signal changed) {
+bool kladde_watch_network(kladde_network_signal changed) {
     if (monitor) {
         return true;
     }
@@ -43,12 +63,17 @@ bool kladde_watch_network(kladde_signal changed) {
         BOOL first = last == nil;
         BOOL same = [current isEqualToString:last];
         last = current;
-        if (!first && !same && nw_path_get_status(path) == nw_path_status_satisfied) {
-            changed();
+        if (first || !same) {
+            changed(path_flags(path) | (first ? network_first : 0));
         }
     });
     nw_path_monitor_start(monitor);
     return true;
+}
+
+bool kladde_power_constrained(void) {
+    NSProcessInfo *info = NSProcessInfo.processInfo;
+    return info.isLowPowerModeEnabled || info.thermalState >= NSProcessInfoThermalStateSerious;
 }
 
 #if TARGET_OS_IOS
@@ -115,6 +140,16 @@ bool kladde_watch_lifecycle(kladde_signal leaving, kladde_signal returning) {
                     usingBlock:^(__unused NSNotification *note) {
                         returning();
                     }];
+    return true;
+}
+
+bool kladde_watch_memory(kladde_signal warned) {
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+                                                    object:nil
+                                                     queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(__unused NSNotification *note) {
+                                                    warned();
+                                                }];
     return true;
 }
 #endif

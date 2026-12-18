@@ -14,6 +14,7 @@ import type { T } from "../locale/locale";
 import type { RootTab } from "../platform/chrome";
 import type { Policy } from "../ai/assistant";
 import type { Reveal } from "../search/reveal";
+import { fixedAiId } from "../ai/fixedAiPages";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { PageImage } from "./PageImage";
 import { PageIcon } from "./tree";
@@ -22,7 +23,8 @@ import { comparePages, pageSort } from "../notebook/pageSort";
 import { appendFiles } from "../editor/fileBlocks";
 import { allowDrop, carriesFiles, droppedFiles } from "../ui/dragDrop";
 import { viewKey } from "./viewMemory";
-import { COVER_TONES, STARTER_ICONS, pick } from "./commands";
+import { STARTER_ICONS, pick } from "./commands";
+import { useCoverMove, type CoverMove } from "./useCoverMove";
 import { Database, Editor, Properties } from "./lazyParts";
 import { EmbedFrame } from "./EmbedFrame";
 import { PageButton } from "./PageButton";
@@ -49,6 +51,7 @@ export interface EditorSetup {
   reveal: Reveal | null;
   revealed: () => void;
   record: () => void;
+  openBlock: (id: string, block: string, inNewTab: boolean) => void;
 }
 
 function ChildPages({
@@ -76,6 +79,12 @@ function ChildPages({
   if (!children.length) return null;
 
   return <nav className="subpages">{children.map(render)}</nav>;
+}
+
+function AiHomeIntro({ book, page, t }: { book: Notebook; page: Page; t: T }) {
+  if (fixedAiId(book.id, "root") !== page.id) return null;
+
+  return <p className="aihomeintro">{t("aiHomeIntro")}</p>;
 }
 
 function ViewFailed({ t }: { t: T }) {
@@ -117,6 +126,42 @@ function InlineDb({
   );
 }
 
+function CoverTools({
+  book,
+  page,
+  t,
+  move,
+  showMenu,
+}: {
+  book: Notebook;
+  page: Page;
+  t: T;
+  move: CoverMove;
+  showMenu: ShowMenu;
+}) {
+  if (move.moving)
+    return (
+      <div className="covertools">
+        <button onClick={move.save}>{t("savePosition")}</button>
+        <button onClick={move.cancel}>{t("cancel")}</button>
+      </div>
+    );
+
+  return (
+    <div className="covertools">
+      <button onClick={(e) => showMenu("cover", page.id, e)}>
+        {t("changeCover")}
+      </button>
+      {page.cover.startsWith(FILE_PREFIX) && (
+        <button onClick={move.start}>{t("reposition")}</button>
+      )}
+      <button onClick={() => book.change(page.id, { cover: "" })}>
+        {t("remove")}
+      </button>
+    </div>
+  );
+}
+
 function PageCover({
   book,
   entry,
@@ -136,28 +181,39 @@ function PageCover({
   drops: PageDrops;
   showMenu: ShowMenu;
 }) {
+  const move = useCoverMove(book, page);
+
   return (
     <div
       className="cover"
       data-tone={page.cover}
       data-tools={toolsShown || undefined}
+      data-moving={move.moving || undefined}
       onClick={(e) => {
-        if ((e.target as Element).closest("button")) return;
+        if (move.moving || (e.target as Element).closest("button")) return;
         toggleTools();
       }}
-      {...drops.image("cover", page.id)}
+      {...(move.moving ? move.handlers : drops.image("cover", page.id))}
     >
       {page.cover.startsWith(FILE_PREFIX) && (
-        <PageImage book={book} entry={entry} reference={page.cover} cover />
+        <PageImage
+          book={book}
+          entry={entry}
+          reference={page.cover}
+          cover
+          position={move.position}
+        />
       )}
-      <div className="covertools">
-        <button onClick={(e) => showMenu("cover", page.id, e)}>
-          {t("changeCover")}
-        </button>
-        <button onClick={() => book.change(page.id, { cover: "" })}>
-          {t("remove")}
-        </button>
-      </div>
+      {move.moving && (
+        <span className="coverhint">{t("dragToReposition")}</span>
+      )}
+      <CoverTools
+        book={book}
+        page={page}
+        t={t}
+        move={move}
+        showMenu={showMenu}
+      />
     </div>
   );
 }
@@ -168,12 +224,14 @@ function PageControls({
   t,
   mobile,
   drops,
+  showMenu,
 }: {
   book: Notebook;
   page: Page;
   t: T;
   mobile: boolean;
   drops: PageDrops;
+  showMenu: ShowMenu;
 }) {
   return (
     <div className="pagecontrols">
@@ -191,7 +249,8 @@ function PageControls({
         <button
           {...drops.image("cover", page.id)}
           aria-label={t("addCover")}
-          onClick={() => book.change(page.id, { cover: pick(COVER_TONES) })}
+          aria-haspopup="dialog"
+          onClick={(e) => showMenu("cover", page.id, e)}
         >
           <ImagePlus />
           {mobile ? t("cover") : t("addCover")}
@@ -242,6 +301,7 @@ function PageHead({
         t={t}
         mobile={mobile}
         drops={drops}
+        showMenu={showMenu}
       />
       <TitleField
         value={page.title}
@@ -300,27 +360,32 @@ function PageContent({
           mobile={mobile}
           dark={setup.dark}
           open={link.go}
+          openBlock={setup.openBlock}
           register={editor.register}
           ai={setup.ai}
           setupAi={setup.setupAi}
           notify={setup.notify}
           record={setup.record}
+          outline={!mobile}
           reveal={setup.reveal?.page === entry.id ? setup.reveal : undefined}
           revealed={setup.revealed}
           after={
-            <ChildPages
-              book={book}
-              entry={entry}
-              render={(p) => (
-                <PageButton
-                  key={p.id}
-                  page={p}
-                  link={link}
-                  t={t}
-                  className="subpage"
-                />
-              )}
-            />
+            <>
+              <AiHomeIntro book={book} page={page} t={t} />
+              <ChildPages
+                book={book}
+                entry={entry}
+                render={(p) => (
+                  <PageButton
+                    key={p.id}
+                    page={p}
+                    link={link}
+                    t={t}
+                    className="subpage"
+                  />
+                )}
+              />
+            </>
           }
         />
       )}
@@ -440,6 +505,7 @@ export function PageView({
     >
       {page.cover && (
         <PageCover
+          key={page.id}
           book={book}
           entry={entry}
           page={page}

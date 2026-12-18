@@ -1,16 +1,12 @@
 import { useState } from "react";
 import { useAsk } from "../ui/dialog";
-import type { T } from "../locale/locale";
 import { useUndo } from "./useUndo";
+import type { ViewerProps } from "./viewing";
 
-export function useEditSession<S>(
-  initial: S,
-  startEditing: boolean,
-  close: () => void,
-  t: T,
-) {
+export function useEditSession<S>(initial: S, props: ViewerProps) {
+  const { t, close } = props;
   const history = useUndo(initial);
-  const [editing, setEditing] = useState(startEditing);
+  const [editing, setEditing] = useState(!!props.target.edit);
   const [ask, asking] = useAsk(t);
 
   async function mayDiscard() {

@@ -28,6 +28,7 @@ function revealedElement(
   root: HTMLElement,
   reveal: Reveal,
 ) {
+  if (reveal.block) return { element: blockElement(root, reveal.block) };
   if (!reveal.file) return { element: findTextBlock(root, reveal.terms) };
   const block = findFileBlock(editor.document, reveal.file);
 

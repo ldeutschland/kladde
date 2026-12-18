@@ -13,17 +13,6 @@ import { usePageLinkMigration } from "./usePageLinkMigration";
 
 const CURSOR_COLOR = "#9065b0";
 
-const GERMAN = {
-  ...de,
-  slash_menu: {
-    ...de.slash_menu,
-    toggle_list: {
-      ...de.slash_menu.toggle_list,
-      subtext: "Liste mit ausblendbaren Unterpunkten",
-    },
-  },
-};
-
 interface EditorOptions {
   book: Notebook;
   entry: Entry;
@@ -41,7 +30,7 @@ function clickedLink(event: MouseEvent) {
 }
 
 function editorDictionary(lang: string, t: T, aiReady: boolean) {
-  const words = lang === "en" ? en : GERMAN;
+  const words = lang === "en" ? en : de;
 
   if (!aiReady) return words;
 

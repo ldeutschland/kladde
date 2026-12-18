@@ -2,7 +2,7 @@ import { BoardView, CalendarView } from "./BoardView";
 import { DatabaseBar, SummaryLine } from "./DatabaseBar";
 import { DatabaseOverlays } from "./DatabaseOverlays";
 import { RowsView } from "./RowsView";
-import { storeValue } from "./rowEdits";
+import { moveCard } from "./boardMoves";
 import { openDatabase, type DatabaseScope } from "./databaseScope";
 import { useDatabaseState, type DatabaseProps } from "./useDatabaseState";
 
@@ -68,7 +68,15 @@ function CalendarLayout({ database }: { database: DatabaseScope }) {
 }
 
 function BoardLayout({ database }: { database: DatabaseScope }) {
-  const { arranged, store } = database;
+  const { arranged } = database;
+  const moves = {
+    store: database.store,
+    active: database.active,
+    result: database.result,
+    groupField: arranged.groupField,
+    ask: database.ask,
+    t: database.t,
+  };
 
   return (
     <BoardView
@@ -79,10 +87,8 @@ function BoardLayout({ database }: { database: DatabaseScope }) {
       cardLimit={database.cardLimit}
       setCardLimit={database.setCardLimit}
       create={(value) => void database.create(value)}
-      moveRow={(id, label) => {
-        if (arranged.groupField)
-          void storeValue(store, id, arranged.groupField, label);
-      }}
+      moveCard={(move) => moveCard(moves, move)}
+      arrangeColumns={(columns) => database.change({ columns })}
     />
   );
 }

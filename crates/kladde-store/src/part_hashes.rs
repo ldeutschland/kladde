@@ -1,4 +1,4 @@
-use crate::{Error, Store, history, parts, shared_versions::LISTED_MAP};
+use crate::{Error, Store, drive_derived::derived_in, history, parts, shared_versions::LISTED_MAP};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 use yrs::{Any, Map, Out, Transact};
@@ -58,13 +58,19 @@ fn listed_blobs(key: &str, meta: &Out) -> Option<Vec<(Uuid, Option<Hash>)>> {
 fn listing_in(data: &[u8], blob: Uuid) -> Result<Listing, Error> {
     let (doc, files) = parts::opened(data, parts::FILES)?;
     let versions = doc.get_or_insert_map(LISTED_MAP);
+    let derived = derived_in(&doc);
     let tx = doc.transact();
+    let derived_hashes = derived
+        .iter()
+        .filter(|entry| entry.blob.id == blob)
+        .map(|entry| Some(entry.blob.hash));
     let found: Vec<Option<Hash>> = files
         .iter(&tx)
         .chain(versions.iter(&tx))
         .filter_map(|(key, meta)| listed_blobs(key, &meta))
         .flatten()
         .filter_map(|(listed, hash)| (listed == blob).then_some(hash))
+        .chain(derived_hashes)
         .collect();
     let distinct: BTreeSet<Hash> = found.iter().flatten().copied().collect();
     let mut hashes = distinct.into_iter();

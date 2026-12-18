@@ -29,3 +29,19 @@ export async function command<T>(
 
   throw new Error("Native application required");
 }
+
+export async function rawCommand<T>(
+  name: string,
+  body: Uint8Array,
+  headers: Record<string, string>,
+): Promise<T> {
+  if (isTauri()) return invoke<T>(name, body, { headers });
+
+  if (import.meta.env.DEV) {
+    const { mock } = await import("./test-backend");
+
+    return mock<T>(name, { body, headers });
+  }
+
+  throw new Error("Native application required");
+}

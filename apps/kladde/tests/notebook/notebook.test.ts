@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({
   saved: [] as string[][],
+  sent: [] as string[],
   refused: new Set<string>(),
   stored: new Set<string>(),
 }));
@@ -12,6 +13,8 @@ vi.mock("../../src/platform/native", () => ({
     if (name !== "save") return undefined;
     const ids = (args.notes as { id: string }[]).map((note) => note.id);
 
+    native.sent.push(JSON.stringify(args.notes));
+
     if (ids.some((id) => native.refused.has(id)))
       throw Error("Invalid notebook data");
     for (const id of ids) native.stored.add(id);
@@ -21,10 +24,13 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
-const { Notebook } = await import("../../src/notebook/notebook");
+const { MAX_TITLE, Notebook } = await import("../../src/notebook/notebook");
+
+const LONE_HALF = /\\ud[89a-f][0-9a-f]{2}/i;
 
 beforeEach(() => {
   native.saved = [];
+  native.sent = [];
   native.refused = new Set();
   native.stored = new Set();
 });
@@ -69,6 +75,20 @@ describe("saving", () => {
   });
 });
 
+describe("titles", () => {
+  it("never cut an emoji in half when a long title is shortened", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const page = book.add("x".repeat(MAX_TITLE - 1) + "😀");
+
+    book.rename("a" + "📚".repeat(MAX_TITLE));
+    await book.flush();
+
+    expect(book.pages.get(page.id)?.title).toBe("x".repeat(MAX_TITLE - 1));
+    expect(book.title).toBe("a" + "📚".repeat(MAX_TITLE / 2 - 1));
+    expect(native.sent.join("")).not.toMatch(LONE_HALF);
+  });
+});
+
 describe("erasing", () => {
   it("unlists first, removes children first and keeps other subpages", async () => {
     const book = await Notebook.create("Notizbuch");
@@ -105,6 +125,63 @@ describe("erasing", () => {
     );
     expect(book.pages.has(parent.id)).toBe(true);
     expect(book.pages.has(child.id)).toBe(false);
+  });
+});
+
+describe("erasing many pages", () => {
+  it("erases in batches, children before their parents", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const folder = book.add("Ordner");
+    const pages = Array.from({ length: 300 }, (_, n) =>
+      book.add("Seite " + n, "page", folder.id),
+    );
+    const batches: string[][] = [];
+
+    await book.flush();
+    await book.eraseMany(
+      [folder.id, ...pages.map((page) => page.id)],
+      async (ids) => {
+        batches.push(ids);
+
+        return ids;
+      },
+    );
+
+    expect(batches.map((batch) => batch.length)).toEqual([256, 45]);
+    expect(batches.at(-1)?.at(-1)).toBe(folder.id);
+    expect(book.pages.size).toBe(0);
+  });
+
+  it("lists the pages again that a batch did not erase", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const pages = Array.from({ length: 4 }, (_, n) => book.add("Seite " + n));
+
+    await book.flush();
+
+    await expect(
+      book.eraseMany(
+        pages.map((page) => page.id),
+        async (ids) => ids.slice(0, 2),
+      ),
+    ).rejects.toThrow();
+
+    expect(pages.filter((page) => book.pages.has(page.id))).toHaveLength(2);
+  });
+
+  it("trashes a branch without rewriting each page", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const folder = book.add("Ordner");
+    const inside = book.add("Datei", "page", folder.id);
+
+    await book.flush();
+    book.release(inside.id);
+    native.saved = [];
+    await book.trashBranch(folder.id, 9);
+
+    expect(book.pages.get(inside.id)?.archived).toBe(9);
+    expect(native.saved.flat()).not.toContain(inside.id);
+    await book.trashBranch(folder.id, null);
+    expect(book.pages.get(inside.id)?.archived).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
@@ -8,12 +8,7 @@ pub fn register(app: AppHandle) {
     }
 
     extern "C" fn notify() {
-        if let Some(app) = APP.get()
-            && let Some(window) = app.get_webview_window("main")
-        {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+        if let Some(window) = APP.get().and_then(crate::platform::show_main_window) {
             let _ = window.emit("quick-capture", ());
         }
     }

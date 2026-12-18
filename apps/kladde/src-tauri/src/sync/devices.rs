@@ -16,7 +16,7 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_info(
     app: AppHandle,
     vault: State<Vault>,
@@ -58,7 +58,7 @@ pub async fn device_action(
     password: Option<String>,
 ) -> Result<Vec<Uuid>, String> {
     let password = password.map(Zeroizing::new);
-    let _guard = sync.lock.lock().await;
+    let _guard = sync.hold().await;
 
     if action == "disconnect" {
         return disconnect(&app, &vault, &sync);

@@ -1,5 +1,11 @@
 import * as Y from "yjs";
 import { contentHash } from "../files/attachments";
+import {
+  headsOf,
+  revisionOf,
+  stateOf,
+  type Revision,
+} from "../drive/revisions";
 import type { Stored } from "../notebook/notebook";
 
 interface SimulatedSync {
@@ -19,6 +25,363 @@ interface SimulatedBooks {
 }
 
 const SYNC_BOOKS = "kladde-test-sync-books";
+const TRANSFERS = "kladde-test-transfers";
+const DRIVE_SYNC = "kladde-test-drive-sync";
+const DRIVE_INDEXING = "kladde-test-drive-indexing";
+const TRANSFER_JOBS = "kladde-test-transfer-jobs";
+const PINS = "kladde-test-pins";
+const OFFLINE = "kladde-test-offline";
+const OFFLINE_USAGE = "kladde-test-offline-usage";
+const STORAGE = "kladde-test-storage";
+const DRIVE_OFF = "kladde-test-drive-off";
+const FINDER = "kladde-test-finder";
+const FINDER_ALLOWED = "kladde-test-finder-allowed";
+const FINDER_EVICT = "kladde-test-finder-evict";
+const DRIVE_TEXTS = "kladde-test-drive-texts";
+const DRIVE_PAGE = 50;
+const DRIVE_DEPTH = 64;
+const DRIVE_FAMILIES: [string, RegExp][] = [
+  ["image", /\.(jpe?g|png|gif|heic|webp)$/i],
+  ["pdf", /\.pdf$/i],
+  ["document", /\.(docx?|odt|rtf|pages)$/i],
+  ["spreadsheet", /\.(xlsx?|ods|numbers|csv)$/i],
+  ["presentation", /\.(pptx?|odp|key)$/i],
+  ["audio", /\.(m4a|mp3|wav)$/i],
+  ["video", /\.(mp4|mov|m4v)$/i],
+  ["text", /\.(txt|md)$/i],
+  ["archive", /\.zip$/i],
+];
+
+interface DriveText {
+  status: string;
+  text?: string;
+  labels?: string[];
+}
+
+interface DriveFilter {
+  folder?: string | null;
+  families?: string[];
+}
+
+function driveTexts(): Record<string, DriveText> {
+  return JSON.parse(localStorage.getItem(DRIVE_TEXTS) ?? "{}");
+}
+
+function driveFamily(note: Stored) {
+  if (note.kind === "folder") return "folder";
+
+  return (
+    DRIVE_FAMILIES.find(([, name]) => name.test(note.title))?.[0] ?? "other"
+  );
+}
+
+function inDriveScope(
+  data: Record<string, Stored>,
+  note: Stored,
+  folder: string | null,
+) {
+  let step: Stored | undefined = note;
+
+  for (let depth = 0; step && depth < DRIVE_DEPTH; depth++) {
+    if (step.archived) return false;
+    if (folder && step.parent === folder) return true;
+    step = step.parent ? data[step.parent] : undefined;
+  }
+
+  return !folder;
+}
+
+function driveHit(note: Stored, terms: string[], known: DriveText) {
+  const text = known.text ?? "";
+  const label = (known.labels ?? []).find((word) =>
+    terms.some((term) => word.toLowerCase().includes(term)),
+  );
+  const inText = terms.find((term) => text.toLowerCase().includes(term));
+  const at = inText ? text.toLowerCase().indexOf(inText) : -1;
+
+  return {
+    doc: note.id,
+    file: null,
+    name: note.title,
+    snippet: at >= 0 ? text.replace(/\s+/g, " ") : "",
+    offset: Math.max(0, at),
+    page: 0,
+    matched: at >= 0 ? text.slice(at, at + inText!.length) : (label ?? ""),
+    label: at < 0 && !!label,
+  };
+}
+
+function simulatedDriveSearch(
+  data: Record<string, Stored>,
+  args: Record<string, unknown>,
+) {
+  const filter = (args.filter ?? {}) as DriveFilter;
+  const families = filter.families ?? [];
+  const terms = String(args.query).toLowerCase().split(/\s+/).filter(Boolean);
+  const texts = driveTexts();
+  const hits = Object.values(data).flatMap((note) => {
+    const known = texts[note.id] ?? { status: "pending" };
+    const words = [note.title, known.text ?? "", ...(known.labels ?? [])]
+      .join(" ")
+      .toLowerCase();
+    const fits =
+      note.space === args.space &&
+      (note.kind === "file" || note.kind === "folder") &&
+      inDriveScope(data, note, filter.folder ?? null) &&
+      (!families.length || families.includes(driveFamily(note))) &&
+      terms.every((term) => words.includes(term));
+
+    return fits ? [driveHit(note, terms, known)] : [];
+  });
+  const offset = Number(args.offset) || 0;
+
+  return { hits: hits.slice(offset, offset + DRIVE_PAGE), pending: 0 };
+}
+
+function simulatedRecognition(id: string) {
+  const known = driveTexts()[id];
+
+  return known
+    ? [
+        {
+          file: crypto.randomUUID(),
+          name: "",
+          status: known.status,
+          labels: known.labels ?? [],
+        },
+      ]
+    : [];
+}
+
+function driveSpace(data: Record<string, Stored>) {
+  return Object.values(data).find((note) => note.kind === "drive")?.id;
+}
+
+function revisionsIn(note: Stored) {
+  const doc = new Y.Doc();
+
+  Y.applyUpdate(doc, Uint8Array.from(note.data));
+  const files = doc.getMap<unknown>("files");
+  const revisions = [...files.entries()].flatMap(
+    ([id, value]) => revisionOf(id, value) ?? [],
+  );
+
+  return { doc, files, revisions };
+}
+
+interface ShownFile {
+  doc: string;
+  revision: string;
+}
+
+function currentView(revision: Revision | null) {
+  if (!revision) return null;
+  const { id, type, size, modified, at } = revision;
+
+  return { id, type, size, modified, at };
+}
+
+function simulatedHeads(data: Record<string, Stored>, files: ShownFile[]) {
+  return files.flatMap(({ doc, revision }) => {
+    const note = data[doc];
+
+    if (note?.kind !== "file") return [];
+    const state = stateOf(revisionsIn(note).revisions);
+
+    if (state.heads.length < 2 && state.current?.id === revision) return [];
+
+    return [
+      {
+        doc,
+        current: currentView(state.current),
+        heads: state.heads.length,
+        known: state.revisions.some((listed) => listed.id === revision),
+      },
+    ];
+  });
+}
+
+function lineageOf(revisions: Revision[], start: string) {
+  const found: string[] = [];
+  let step = revisions.find((revision) => revision.id === start);
+
+  while (step && !found.includes(step.id)) {
+    found.push(step.id);
+    const base: string | null = step.base;
+
+    step = revisions.find((revision) => revision.id === base);
+  }
+
+  return found;
+}
+
+function simulatedVersionDelete(
+  data: Record<string, Stored>,
+  args: Record<string, unknown>,
+) {
+  const note = data[String(args.doc)];
+
+  if (note?.kind !== "file") throw Error("Not a Drive file");
+  const { doc, files, revisions } = revisionsIn(note);
+  const heads = headsOf(revisions);
+  const removed = lineageOf(revisions, String(args.revision));
+
+  if (!removed.length || removed.some((id) => heads.includes(id)))
+    throw Error("Invalid notebook data");
+  for (const id of removed) files.delete(id);
+  data[note.id] = {
+    ...note,
+    data: Array.from(Y.encodeStateAsUpdate(doc)),
+    rev: note.rev + 1,
+  };
+  localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+
+  return removed;
+}
+
+function simulatedLinks(data: Record<string, Stored>, doc: string) {
+  return Object.values(data)
+    .filter(
+      (note) =>
+        note.links?.includes(doc) &&
+        !note.archived &&
+        data[note.space]?.kind === "workspace",
+    )
+    .map((note) => ({ id: note.id, space: note.space, title: note.title }))
+    .slice(0, 50);
+}
+
+function simulatedStorage(data: Record<string, Stored>) {
+  const stored = JSON.parse(localStorage.getItem(STORAGE) ?? "null");
+
+  if (stored) return stored;
+  if (!Object.values(data).some((note) => note.kind === "drive")) return null;
+  const sizes = [...simulatedFiles.values()].map((bytes) => bytes.length);
+
+  return {
+    stored: sizes.reduce((sum, size) => sum + size, 0),
+    waiting: 0,
+    signed_in: false,
+    server: null,
+  };
+}
+
+function simulatedDriveSync() {
+  const stored = JSON.parse(localStorage.getItem(DRIVE_SYNC) ?? "{}");
+
+  return {
+    space: null,
+    syncing: false,
+    stopped: null,
+    waiting: 0,
+    at: null,
+    pulled: 0,
+    pulling: 0,
+    ...stored,
+  };
+}
+
+function simulatedIndexing() {
+  const stored = JSON.parse(localStorage.getItem(DRIVE_INDEXING) ?? "{}");
+
+  return { files: 0, meaning: null, ...stored };
+}
+
+function simulatedTransfers() {
+  const stored = JSON.parse(localStorage.getItem(TRANSFERS) ?? "{}");
+
+  return { files: [], more: 0, done: 0, total: 0, paused: false, ...stored };
+}
+
+interface SimulatedTransfer {
+  doc: string;
+  direction: string;
+}
+
+function simulatedPins(): string[] {
+  return JSON.parse(localStorage.getItem(PINS) ?? "[]");
+}
+
+function keepPins(docs: string[], on: boolean) {
+  const pins = new Set(simulatedPins());
+
+  for (const doc of docs) {
+    if (on) pins.add(doc);
+    else pins.delete(doc);
+  }
+
+  localStorage.setItem(PINS, JSON.stringify([...pins]));
+}
+
+function simulatedOffline() {
+  const stored = JSON.parse(localStorage.getItem(OFFLINE) ?? "{}");
+  const phone = new URLSearchParams(location.search).has("iphone");
+
+  return {
+    mode: phone ? "marked" : "all",
+    cache: null,
+    cellular: true,
+    low_data: true,
+    ...stored,
+  };
+}
+
+function simulatedOfflineUsage() {
+  const stored = JSON.parse(localStorage.getItem(OFFLINE_USAGE) ?? "{}");
+
+  return { offline: 0, cached: 0, budget: null, ...stored };
+}
+
+function simulatedJobs() {
+  const stored = JSON.parse(localStorage.getItem(TRANSFER_JOBS) ?? "{}");
+
+  return { jobs: [], more: 0, ...stored };
+}
+
+function keepJobs(jobs: { doc: string; state: string }[]) {
+  localStorage.setItem(
+    TRANSFER_JOBS,
+    JSON.stringify({ ...simulatedJobs(), jobs }),
+  );
+}
+
+function dropSimulatedTransfers(gone: (file: SimulatedTransfer) => boolean) {
+  const overview = simulatedTransfers();
+  const jobs = simulatedJobs().jobs as (SimulatedTransfer & {
+    state: string;
+  })[];
+  const dropped = jobs.filter(gone).length;
+
+  keepJobs(jobs.filter((job) => !gone(job)));
+  localStorage.setItem(
+    TRANSFERS,
+    JSON.stringify({
+      ...overview,
+      files: (overview.files as SimulatedTransfer[]).filter(
+        (file) => !gone(file),
+      ),
+    }),
+  );
+
+  return dropped;
+}
+
+function changeSimulatedJob(name: string, doc: string) {
+  const states: Record<string, string> = {
+    pause_file_transfer: "paused",
+    resume_file_transfer: "queued",
+    retry_file_transfer: "queued",
+  };
+  const jobs = simulatedJobs().jobs as { doc: string; state: string }[];
+
+  keepJobs(
+    jobs.map((job) =>
+      job.doc === doc ? { ...job, state: states[name], error: null } : job,
+    ),
+  );
+
+  return jobs.some((job) => job.doc === doc);
+}
 
 function simulatedBooks(): SimulatedBooks {
   const stored = JSON.parse(localStorage.getItem(SYNC_BOOKS) ?? "{}");
@@ -406,7 +769,14 @@ function simulatedMatches(args: Record<string, unknown>) {
     found.push({ page: scan.page, boxes: [[0.2, top, 0.3, 0.08]] });
   }
 
-  return found;
+  const { first, end } = args.pages as { first: number; end: number };
+  const pages = scan ? scan.page + 1 : 0;
+
+  return {
+    matches: found.filter(({ page }) => page >= first && page < end),
+    next: Math.min(end, pages),
+    pages,
+  };
 }
 
 function simulatedFound(args: Record<string, unknown>) {
@@ -426,6 +796,27 @@ function rowMarks(): RowMarks {
 
 function lastMark() {
   return Math.max(0, ...Object.values(rowMarks()).map((m) => m.mark));
+}
+
+const LISTING_KINDS = new Set(["workspace", "drive", "index"]);
+
+function listedPages(note: Stored) {
+  const doc = new Y.Doc();
+
+  Y.applyUpdate(doc, Uint8Array.from(note.data));
+
+  return doc.getMap<{ parent?: unknown; archived?: unknown }>("pages");
+}
+
+function settleListings(data: Record<string, Stored>, saved: Stored[]) {
+  for (const note of saved.filter((n) => LISTING_KINDS.has(n.kind)))
+    listedPages(note).forEach((page, id) => {
+      const listed = data[id];
+
+      if (!listed || LISTING_KINDS.has(listed.kind)) return;
+      listed.archived = Boolean(page.archived);
+      listed.parent = typeof page.parent === "string" ? page.parent : null;
+    });
 }
 
 function markRows(rows: Stored[]) {
@@ -514,7 +905,8 @@ export async function mock<T>(
     case "load_manifest": {
       const n = data[String(args.id)];
 
-      if (!n || n.kind !== "workspace") throw Error("Unknown notebook");
+      if (!n || n.kind !== (args.kind ?? "workspace"))
+        throw Error("Unknown notebook");
       const bytes = new Uint8Array(n.data.length + 8);
 
       new DataView(bytes.buffer).setBigInt64(0, BigInt(n.rev), true);
@@ -550,6 +942,7 @@ export async function mock<T>(
         data[n.id] = { ...n, rev: n.rev + 1 };
       }
 
+      settleListings(data, args.notes as Stored[]);
       markRows(
         (args.notes as Stored[]).filter((n) => n.kind === "row" && n.parent),
       );
@@ -606,12 +999,188 @@ export async function mock<T>(
       result = id;
       break;
     }
+    case "drive_add_part": {
+      const id = crypto.randomUUID();
+
+      simulatedFiles.set(id, Uint8Array.from(args.body as Uint8Array));
+      result = id;
+      break;
+    }
+    case "drive_export_folder":
+      localStorage.setItem(
+        "kladde-test-export",
+        JSON.stringify({ name: args.name, entries: args.entries }),
+      );
+      result = String(args.name);
+      break;
+    case "drive_file_states": {
+      const states = JSON.parse(
+        localStorage.getItem("kladde-test-file-states") ?? "{}",
+      );
+
+      result = (args.files as { doc: string }[]).map((file) => [
+        file.doc,
+        states[file.doc] ?? "local",
+      ]);
+      break;
+    }
+    case "drive_storage":
+      result = simulatedStorage(data);
+      break;
+    case "drive_finder_status":
+      result = {
+        available: localStorage.getItem(FINDER) !== null,
+        enabled: localStorage.getItem(FINDER) === "on",
+        allowed: localStorage.getItem(FINDER_ALLOWED) !== "no",
+        evictDays: Number(localStorage.getItem(FINDER_EVICT) ?? "30"),
+      };
+      break;
+    case "drive_finder_set_eviction":
+      localStorage.setItem(FINDER_EVICT, String(args.days));
+      break;
+    case "drive_finder_set":
+      localStorage.setItem(FINDER, args.enabled ? "on" : "off");
+      break;
+    case "drive_finder_reveal":
+    case "drive_finder_open_settings":
+      break;
+    case "drive_finder_requests":
+      result = [];
+      break;
+    case "drive_reuse_part": {
+      const bytes = simulatedFiles.get(String(args.part));
+
+      result =
+        !!bytes &&
+        (await contentHash(new Blob([bytes.slice()]))) === args.sha256;
+      break;
+    }
+    case "drive_prune_file":
+      result = true;
+      break;
+    case "drive_fetch_revision":
+      result = null;
+      break;
+    case "drive_delete_versions":
+      result = simulatedVersionDelete(data, args);
+      break;
+    case "drive_heads":
+      result = simulatedHeads(data, args.files as ShownFile[]);
+      break;
+    case "drive_linked_in":
+      result = simulatedLinks(data, String(args.doc));
+      break;
+    case "drive_copy_part": {
+      const bytes = simulatedFiles.get(String(args.part));
+
+      if (!bytes || args.from === args.to) throw new Error("Not a Drive file");
+      const id = crypto.randomUUID();
+
+      simulatedFiles.set(id, bytes.slice());
+      result = id;
+      break;
+    }
+    case "drive_switch":
+      if (args.enabled === false && !simulatedSync())
+        throw new Error("Drive not synced");
+      localStorage.setItem(DRIVE_OFF, args.enabled ? "" : "off");
+      if (!args.enabled)
+        for (const note of Object.values(data))
+          if (note.space === driveSpace(data)) delete data[note.id];
+      localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+      break;
+    case "drive_status":
+      result = {
+        off: localStorage.getItem(DRIVE_OFF) === "off",
+        local:
+          Object.values(data)
+            .filter((n) => n.kind === "drive")
+            .map((n) => n.id)
+            .sort()[0] ?? null,
+        stray: [],
+      };
+      break;
+    case "adopt_drives":
+      result = null;
+      break;
     case "read_file":
       result = simulatedFiles.get(String(args.id))?.buffer;
+      break;
+    case "transfers":
+      result = simulatedTransfers();
+      break;
+    case "drive_indexing":
+      result = simulatedIndexing();
+      break;
+    case "drive_sync_status":
+      result = simulatedDriveSync();
+      break;
+    case "transfer_jobs":
+      result = simulatedJobs();
+      break;
+    case "drive_pins":
+      result = simulatedPins();
+      break;
+    case "drive_pin":
+      keepPins(args.docs as string[], args.on === true);
+      break;
+    case "drive_evict":
+      keepPins(args.docs as string[], false);
+      result = 0;
+      break;
+    case "drive_offline_settings":
+      result = simulatedOffline();
+      break;
+    case "drive_set_offline":
+      localStorage.setItem(OFFLINE, JSON.stringify(args.settings));
+      break;
+    case "drive_offline_usage":
+      result = simulatedOfflineUsage();
+      break;
+    case "drive_clear_cache":
+      localStorage.setItem(
+        OFFLINE_USAGE,
+        JSON.stringify({ ...simulatedOfflineUsage(), cached: 0 }),
+      );
+      result = 0;
+      break;
+    case "pause_file_transfer":
+    case "resume_file_transfer":
+    case "retry_file_transfer":
+      result = changeSimulatedJob(name, String(args.doc));
+      break;
+    case "cancel_file_transfer":
+      keepJobs(
+        simulatedJobs().jobs.filter(
+          (job: { doc: string }) => job.doc !== String(args.doc),
+        ),
+      );
+      break;
+    case "cancel_downloads":
+      result = dropSimulatedTransfers((job) => job.direction === "down");
+      break;
+    case "retry_transfers":
+      localStorage.setItem(
+        TRANSFERS,
+        JSON.stringify({ ...simulatedTransfers(), problem: null }),
+      );
+      break;
+    case "pause_transfers":
+    case "resume_transfers":
+      localStorage.setItem(
+        TRANSFERS,
+        JSON.stringify({
+          ...simulatedTransfers(),
+          paused: name === "pause_transfers",
+        }),
+      );
       break;
     case "preview_attachment":
     case "attachment_thumbnail":
       result = simulatedPreview(String(args.file), Number(args.index ?? 0));
+      break;
+    case "page_picture":
+      result = simulatedPicture(String(args.file), Number(args.index ?? 0));
       break;
     case "pdf_pages":
       result = simulatedPdfPages(String(args.file));
@@ -643,7 +1212,10 @@ export async function mock<T>(
       result = String(args.name);
       break;
     case "list_attachments":
-      result = [];
+      result = simulatedRecognition(String(args.doc));
+      break;
+    case "drive_search":
+      result = simulatedDriveSearch(data, args);
       break;
     case "rows": {
       const listed = Object.values(data).filter(
@@ -711,6 +1283,9 @@ export async function mock<T>(
       dropShared(history, data[String(args.doc)], String(args.file));
       localStorage.setItem(VERSIONS, JSON.stringify(history));
       break;
+    case "erased_notes":
+      result = [];
+      break;
     case "forget":
     case "discard_rescued":
       markRows(Object.values(data).filter((n) => n.id === args.id));
@@ -719,6 +1294,24 @@ export async function mock<T>(
       localStorage.setItem("kladde-test-notes", JSON.stringify(data));
       localStorage.setItem(VERSIONS, JSON.stringify(history));
       break;
+    case "forget_notes": {
+      const ids = (args.ids as unknown[]).map(String);
+      const gone = new Set(ids);
+
+      markRows(Object.values(data).filter((n) => gone.has(n.id)));
+
+      for (const id of ids) {
+        delete data[id];
+        delete history[id];
+      }
+
+      dropSimulatedTransfers((file) => gone.has(file.doc));
+
+      localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+      localStorage.setItem(VERSIONS, JSON.stringify(history));
+      result = ids;
+      break;
+    }
     case "ai_policy":
       result = JSON.parse(
         localStorage.getItem("kladde-test-ai-" + args.space) ?? "null",
@@ -739,6 +1332,12 @@ export async function mock<T>(
       break;
     case "ai_key":
       localStorage.setItem("kladde-test-ai-key", "true");
+      break;
+    case "ai_server":
+      localStorage.setItem("kladde-test-ai-server", String(args.address));
+      break;
+    case "ai_server_address":
+      result = localStorage.getItem("kladde-test-ai-server");
       break;
     case "ai_models":
       result = [{ id: "simuliert/kladde-dev" }];
@@ -807,11 +1406,96 @@ export async function mock<T>(
         reason: "",
       };
       break;
+    case "snapshots":
+      result = simulatedSnapshotOverview(data);
+      break;
+    case "take_snapshot":
+      simulatedSnapshots.unshift({ time: Date.now(), kind: "manual" });
+      break;
+    case "drive_pick_files":
+    case "drive_pick_photos":
+    case "drive_scan_document":
+      result = [];
+      break;
+    case "drive_can_scan":
+      result = false;
+      break;
+    case "shared_drive_items":
+      result = simulatedSharedDrive().map(({ text, ...item }) => ({
+        ...item,
+        size: new TextEncoder().encode(text).length,
+      }));
+      break;
+    case "drive_import_shared": {
+      const item = simulatedSharedDrive().find(({ id }) => id === args.id);
+
+      if (!item) throw Error("Shared file unreadable");
+      const bytes = new TextEncoder().encode(item.text);
+      const part = crypto.randomUUID();
+
+      simulatedFiles.set(part, bytes);
+      result = {
+        parts: [part],
+        sha256: [await contentHash(new Blob([bytes]))],
+        size: bytes.length,
+      };
+      break;
+    }
+    case "finish_shared_drive_item":
+      localStorage.setItem(
+        SHARED_DRIVE,
+        JSON.stringify(
+          simulatedSharedDrive().filter(({ id }) => id !== args.id),
+        ),
+      );
+      break;
+    case "restore_snapshot":
+    case "resume_storage":
+    case "drive_discard_picked":
+    case "drive_keep_transferring":
+      break;
     default:
       throw new Error("Requires native application");
   }
 
   return result as T;
+}
+
+const SHARED_DRIVE = "kladde-test-shared-drive";
+
+interface SimulatedShare {
+  id: string;
+  name: string;
+  type: string;
+  modified: number;
+  text: string;
+}
+
+function simulatedSharedDrive(): SimulatedShare[] {
+  return JSON.parse(localStorage.getItem(SHARED_DRIVE) ?? "[]");
+}
+
+const SIMULATED_DAY_MS = 24 * 60 * 60 * 1000;
+const simulatedSnapshots = [1, 2, 5].map((days) => ({
+  time: Date.now() - days * SIMULATED_DAY_MS,
+  kind: "daily",
+}));
+
+function simulatedSnapshotOverview(data: Record<string, Stored>) {
+  const notes = Object.values(data);
+  const contents = {
+    notebooks: notes.filter((note) => note.kind === "workspace").length,
+    pages: notes.filter((note) => note.kind === "page").length,
+  };
+  const snapshots = simulatedSnapshots.map(({ time, kind }) => ({
+    id: `${time}-${kind}`,
+    time,
+    kind,
+    bytes: 3_400_000,
+    contents,
+  }));
+
+  return { snapshots, problem: null };
 }
 
 const SIMULATED_SPEECH = [
@@ -956,6 +1640,15 @@ function simulatedPreview(file: string, index: number) {
     return [1, btoa(text)];
 
   return null;
+}
+
+function simulatedPicture(file: string, index: number) {
+  const preview = simulatedPreview(file, index);
+
+  if (!preview) return new ArrayBuffer(0);
+
+  return Uint8Array.from(atob(String(preview[1])), (char) => char.charCodeAt(0))
+    .buffer;
 }
 
 function simulatedClip(address: string) {

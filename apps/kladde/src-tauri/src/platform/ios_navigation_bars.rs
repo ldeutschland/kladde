@@ -14,6 +14,7 @@ const MAX_GROUP: u8 = 9;
 enum Tab {
     Home,
     Pages,
+    Drive,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -22,6 +23,7 @@ enum Top {
     None,
     Root,
     Page,
+    Folder,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -36,10 +38,12 @@ struct Labels {
     favorite: String,
     more: String,
     settings: String,
+    #[serde(default)]
+    drive: String,
 }
 
 impl Labels {
-    fn all(&self) -> [&String; 9] {
+    fn all(&self) -> [&String; 10] {
         [
             &self.home,
             &self.pages,
@@ -50,6 +54,7 @@ impl Labels {
             &self.favorite,
             &self.more,
             &self.settings,
+            &self.drive,
         ]
     }
 }
@@ -72,6 +77,8 @@ struct MenuItem {
 struct Menus {
     add: Vec<MenuItem>,
     page: Vec<MenuItem>,
+    #[serde(default)]
+    tool: Vec<MenuItem>,
 }
 
 fn plain_text(text: &str, limit: usize) -> bool {
@@ -102,7 +109,7 @@ impl MenuItem {
 
 impl Menus {
     fn plain(&self) -> bool {
-        [&self.add, &self.page]
+        [&self.add, &self.page, &self.tool]
             .into_iter()
             .all(|items| items.len() <= MAX_MENU_ITEMS && items.iter().all(MenuItem::plain))
     }
@@ -145,9 +152,19 @@ impl Chrome {
 
     fn plain(&self) -> bool {
         let fits = |label: &&String| plain_text(label, MAX_LABEL);
+        let named = !matches!(self.tab, Tab::Drive) || !self.labels.drive.is_empty();
 
-        self.labels.all().iter().all(fits) && self.menus.plain()
+        named && self.labels.all().iter().all(fits) && self.menus.plain()
     }
+}
+
+#[cfg(any(test, target_os = "ios"))]
+fn menu_pick(action: &str) -> bool {
+    let Some((menu, id)) = action.split_once(':') else {
+        return false;
+    };
+
+    matches!(menu, "add" | "page" | "tool") && menu_id(id)
 }
 
 #[cfg(target_os = "ios")]
@@ -159,8 +176,9 @@ mod native {
 
     use tauri::{AppHandle, Emitter};
 
-    const ACTIONS: [&str; 10] = [
-        "home", "pages", "search", "ai", "add", "back", "favorite", "more", "settings", "expand",
+    const ACTIONS: [&str; 11] = [
+        "home", "pages", "drive", "search", "ai", "add", "back", "favorite", "more", "settings",
+        "expand",
     ];
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -168,14 +186,6 @@ mod native {
         fn kladde_chrome_update(state: *const c_char, notice: extern "C" fn(*const c_char));
 
         fn kladde_chrome_remember(key: *const c_char);
-    }
-
-    fn menu_pick(action: &str) -> bool {
-        let Some((menu, id)) = action.split_once(':') else {
-            return false;
-        };
-
-        matches!(menu, "add" | "page") && super::menu_id(id)
     }
 
     extern "C" fn notice(action: *const c_char) {
@@ -188,7 +198,7 @@ mod native {
         };
 
         if let Some(app) = APP.get()
-            && (ACTIONS.contains(&action) || menu_pick(action))
+            && (ACTIONS.contains(&action) || super::menu_pick(action))
         {
             let _ = app.emit("chrome", action);
         }
@@ -308,3 +318,6 @@ mod tests {
         assert!(shown.known_views());
     }
 }
+
+#[cfg(test)]
+mod drive_tests;

@@ -115,12 +115,14 @@ impl Message {
 
 pub fn read_frame(input: &mut impl Read, limit: usize) -> io::Result<Option<Vec<u8>>> {
     let mut size = [0u8; 4];
+    let (first, rest) = size.split_at_mut(1);
 
-    match input.read_exact(&mut size) {
+    match input.read_exact(first) {
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         other => other?,
     }
 
+    input.read_exact(rest)?;
     let size = u32::from_ne_bytes(size) as usize;
 
     if size == 0 || size > limit {

@@ -285,7 +285,8 @@ fn entity<'a>(text: &'a str, out: &mut String) -> Option<&'a str> {
             None => number.parse().ok(),
         }
         .and_then(char::from_u32)
-        .filter(|c| !c.is_control() || c.is_whitespace()),
+        .filter(|c| !c.is_control() || c.is_whitespace())
+        .map(|c| if c.is_whitespace() { ' ' } else { c }),
         None => NAMED_ENTITIES
             .iter()
             .find(|(known, _)| *known == name)

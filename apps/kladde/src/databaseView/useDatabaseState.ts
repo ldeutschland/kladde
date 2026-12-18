@@ -5,10 +5,17 @@ import type { Ask } from "../ui/dialog";
 import { localDate } from "../database/rules";
 import { addView, fields, views } from "../database/fields";
 import { selectRows, summarize } from "../database/selectRows";
+import { MANUAL_ORDER } from "../database/types";
 import { recallOnDevice, rememberOnDevice } from "../platform/deviceMemory";
 import { CARD_STEP } from "./BoardView";
 import type { CellTarget } from "./CellEditor";
-import { useRowHeights, useRows, useScrollOffset, useToday } from "./useRows";
+import {
+  useManualOrder,
+  useRowHeights,
+  useRows,
+  useScrollOffset,
+  useToday,
+} from "./useRows";
 import { useSelection } from "./useSelection";
 import type { Menu } from "./types";
 
@@ -34,6 +41,7 @@ export function useDatabaseState(props: DatabaseProps) {
   const tabs = Array.from(views(db).values());
   const active = tabs.find((view) => view.id === panels.selected) ?? tabs[0];
   const scrolling = useScrollOffset(mobile, active?.id, active?.type);
+  const order = useManualOrder(db, active?.sort === MANUAL_ORDER);
 
   useEffect(() => {
     if (!views(db).size)
@@ -47,9 +55,10 @@ export function useDatabaseState(props: DatabaseProps) {
             active,
             panels.query,
             Array.from(fields(db).values()),
+            order,
           )
         : [],
-    [rows, active, panels.query, db, today],
+    [rows, active, panels.query, db, today, order],
   );
   const statistic = useMemo(
     () => (active?.summary ? summarize(result, active.summary) : null),

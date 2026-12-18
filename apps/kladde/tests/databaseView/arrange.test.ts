@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
   arrangeRows,
+  boardColumns,
   itemKey,
   layoutKey,
   visibleWindow,
@@ -12,6 +13,7 @@ import type { Entry } from "../../src/notebook/notebook";
 
 const ROW_HEIGHT = 36;
 const CARD_HEIGHT = 180;
+const COLUMN_LIMIT = 1000;
 
 const field = (id: string, type: FieldType): Field => ({
   id,
@@ -186,5 +188,42 @@ describe("visible window", () => {
       first: 6,
       total: 4 * CARD_HEIGHT,
     });
+  });
+});
+
+describe("board columns", () => {
+  const status = {
+    ...field("state", "status"),
+    options: ["todo", "doing", "done"],
+  };
+  const rows = [row("a", { state: "doing" }), row("b", { state: "legacy" })];
+  const arranged = arrangeRows(
+    database([status]),
+    { ...baseView, type: "board" },
+    [status],
+    rows,
+    false,
+  );
+  const unsaved = ["", "todo", "doing", "done", "legacy"];
+
+  it("puts the saved columns first and adds every column not saved yet", () => {
+    expect(boardColumns(arranged, ["done", "todo"])).toEqual([
+      "done",
+      "todo",
+      "",
+      "doing",
+      "legacy",
+    ]);
+    expect(boardColumns(arranged, undefined)).toEqual(unsaved);
+  });
+
+  it("ignores saved labels that are unknown, repeated, not text or past the limit", () => {
+    const padding = Array<string>(COLUMN_LIMIT).fill("gone");
+
+    expect(
+      boardColumns(arranged, ["gone", 5, null, "done", "done", { a: 1 }]),
+    ).toEqual(["done", "", "todo", "doing", "legacy"]);
+    expect(boardColumns(arranged, "done")).toEqual(unsaved);
+    expect(boardColumns(arranged, [...padding, "done"])).toEqual(unsaved);
   });
 });

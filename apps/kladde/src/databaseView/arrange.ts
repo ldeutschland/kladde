@@ -4,6 +4,7 @@ import { type Field, type Row, type View } from "../database/types";
 
 const ROW_HEIGHT = 36;
 const CARD_HEIGHT = 180;
+const COLUMN_LIMIT = 1000;
 
 export type Item = Row | string;
 
@@ -73,6 +74,24 @@ export function arrangeRows(
 }
 
 export type Arranged = ReturnType<typeof arrangeRows>;
+
+export function boardColumns(arranged: Arranged, saved: unknown) {
+  const labels = new Set([
+    "",
+    ...(arranged.groupField?.options ?? []),
+    ...arranged.grouped.keys(),
+  ]);
+  const chosen = Array.isArray(saved)
+    ? saved
+        .slice(0, COLUMN_LIMIT)
+        .filter(
+          (label): label is string =>
+            typeof label === "string" && labels.has(label),
+        )
+    : [];
+
+  return [...new Set([...chosen, ...labels])];
+}
 
 export function layoutKey(active: View, arranged: Arranged) {
   return [

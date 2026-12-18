@@ -1,6 +1,12 @@
 use axum::body::Body;
 use futures_util::StreamExt;
-use std::{collections::HashSet, io, path::PathBuf};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    io,
+    path::{Path, PathBuf},
+};
+
 use tokio::{fs, io::AsyncWriteExt};
 use uuid::Uuid;
 
@@ -9,6 +15,33 @@ const UNFINISHED: &str = ".writing";
 pub struct Staged {
     path: PathBuf,
     pub size: usize,
+    pub digest: [u8; 32],
+}
+
+const DIGEST_CHUNK: usize = 64 * 1024;
+
+fn file_digest(path: &Path) -> io::Result<Option<(u64, [u8; 32])>> {
+    use std::io::Read;
+
+    let mut file = match std::fs::File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        file => file?,
+    };
+
+    let mut hasher = Sha256::new();
+    let mut chunk = vec![0u8; DIGEST_CHUNK];
+    let mut size = 0u64;
+
+    loop {
+        let read = file.read(&mut chunk)?;
+
+        if read == 0 {
+            return Ok(Some((size, hasher.finalize().into())));
+        }
+
+        hasher.update(&chunk[..read]);
+        size += read as u64;
+    }
 }
 
 impl Drop for Staged {
@@ -26,7 +59,11 @@ pub trait BlobStorage {
 
     async fn exists(&self, account: Uuid, id: Uuid) -> io::Result<bool>;
 
-    async fn stored(&self, account: Uuid) -> io::Result<HashSet<Uuid>>;
+    async fn size(&self, account: Uuid, id: Uuid) -> io::Result<Option<u64>>;
+
+    async fn digest(&self, account: Uuid, id: Uuid) -> io::Result<Option<(u64, [u8; 32])>>;
+
+    async fn present(&self, account: Uuid, ids: Vec<Uuid>) -> io::Result<HashSet<Uuid>>;
 
     async fn erase_file(&self, account: Uuid, id: Uuid) -> io::Result<()>;
 
@@ -35,19 +72,72 @@ pub trait BlobStorage {
     async fn accounts(&self) -> io::Result<Vec<Uuid>>;
 
     async fn erase_unfinished(&self) -> io::Result<()>;
+
+    async fn shelve_loose_blobs(&self) -> io::Result<()>;
 }
 
 pub struct Volume(pub PathBuf);
 
+fn shelf(id: Uuid) -> String {
+    format!("{:02x}", id.as_bytes()[0])
+}
+
+fn place_in(directory: &Path, id: Uuid) -> PathBuf {
+    directory.join(shelf(id)).join(id.to_string())
+}
+
+fn present_in(directory: &Path, ids: Vec<Uuid>) -> io::Result<HashSet<Uuid>> {
+    let mut found = HashSet::new();
+
+    for id in ids {
+        if place_in(directory, id).try_exists()? {
+            found.insert(id);
+        }
+    }
+
+    Ok(found)
+}
+
+async fn loose_blobs(directory: &Path) -> io::Result<Vec<Uuid>> {
+    let mut loose = Vec::new();
+    let mut entries = fs::read_dir(directory).await?;
+
+    while let Some(entry) = entries.next_entry().await? {
+        let named = entry.file_name().to_str().and_then(|n| n.parse().ok());
+        let Some(id) = named else {
+            continue;
+        };
+
+        if entry.file_type().await?.is_file() {
+            loose.push(id);
+        }
+    }
+
+    Ok(loose)
+}
+
+impl Volume {
+    pub(super) fn directory(&self, account: Uuid) -> PathBuf {
+        self.0.join(account.to_string())
+    }
+
+    fn place(&self, account: Uuid, id: Uuid) -> PathBuf {
+        place_in(&self.directory(account), id)
+    }
+}
+
 impl BlobStorage for Volume {
     async fn stage(&self, account: Uuid, body: Body, limit: usize) -> io::Result<Staged> {
-        let directory = self.0.join(account.to_string());
+        let directory = self.directory(account);
 
         fs::create_dir_all(&directory).await?;
         let mut staged = Staged {
             path: directory.join(format!("{}{UNFINISHED}", Uuid::new_v4())),
             size: 0,
+            digest: [0; 32],
         };
+
+        let mut hasher = Sha256::new();
 
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -65,56 +155,70 @@ impl BlobStorage for Volume {
                 return Err(io::ErrorKind::FileTooLarge.into());
             }
 
+            hasher.update(&chunk);
             file.write_all(&chunk).await?;
         }
 
         file.sync_all().await?;
+        staged.digest = hasher.finalize().into();
 
         Ok(staged)
     }
 
     async fn keep(&self, staged: &Staged, account: Uuid, id: Uuid) -> io::Result<()> {
-        let directory = self.0.join(account.to_string());
+        let place = self.place(account, id);
 
-        fs::rename(&staged.path, directory.join(id.to_string())).await
+        if let Some(shelf) = place.parent() {
+            fs::create_dir_all(shelf).await?;
+        }
+
+        fs::rename(&staged.path, place).await
     }
 
     async fn open(&self, account: Uuid, id: Uuid) -> io::Result<(fs::File, u64)> {
-        let file = fs::File::open(self.0.join(account.to_string()).join(id.to_string())).await?;
+        let file = fs::File::open(self.place(account, id)).await?;
         let size = file.metadata().await?.len();
 
         Ok((file, size))
     }
 
     async fn exists(&self, account: Uuid, id: Uuid) -> io::Result<bool> {
-        fs::try_exists(self.0.join(account.to_string()).join(id.to_string())).await
+        fs::try_exists(self.place(account, id)).await
     }
 
-    async fn stored(&self, account: Uuid) -> io::Result<HashSet<Uuid>> {
-        let mut found = HashSet::new();
-        let mut entries = match fs::read_dir(self.0.join(account.to_string())).await {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(found),
-            entries => entries?,
-        };
-
-        while let Some(entry) = entries.next_entry().await? {
-            if let Some(id) = entry.file_name().to_str().and_then(|n| n.parse().ok()) {
-                found.insert(id);
-            }
+    async fn size(&self, account: Uuid, id: Uuid) -> io::Result<Option<u64>> {
+        match fs::metadata(self.place(account, id)).await {
+            Ok(metadata) => Ok(Some(metadata.len())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
         }
+    }
 
-        Ok(found)
+    async fn digest(&self, account: Uuid, id: Uuid) -> io::Result<Option<(u64, [u8; 32])>> {
+        let place = self.place(account, id);
+
+        tokio::task::spawn_blocking(move || file_digest(&place))
+            .await
+            .map_err(io::Error::other)?
+    }
+
+    async fn present(&self, account: Uuid, ids: Vec<Uuid>) -> io::Result<HashSet<Uuid>> {
+        let directory = self.directory(account);
+
+        tokio::task::spawn_blocking(move || present_in(&directory, ids))
+            .await
+            .map_err(io::Error::other)?
     }
 
     async fn erase_file(&self, account: Uuid, id: Uuid) -> io::Result<()> {
-        match fs::remove_file(self.0.join(account.to_string()).join(id.to_string())).await {
+        match fs::remove_file(self.place(account, id)).await {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             result => result,
         }
     }
 
     async fn erase_account(&self, account: Uuid) -> io::Result<()> {
-        match fs::remove_dir_all(self.0.join(account.to_string())).await {
+        match fs::remove_dir_all(self.directory(account)).await {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             other => other,
         }
@@ -135,12 +239,25 @@ impl BlobStorage for Volume {
 
     async fn erase_unfinished(&self) -> io::Result<()> {
         for account in self.accounts().await? {
-            let mut entries = fs::read_dir(self.0.join(account.to_string())).await?;
+            let mut entries = fs::read_dir(self.directory(account)).await?;
 
             while let Some(entry) = entries.next_entry().await? {
                 if entry.file_name().to_string_lossy().ends_with(UNFINISHED) {
                     fs::remove_file(entry.path()).await?;
                 }
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn shelve_loose_blobs(&self) -> io::Result<()> {
+        for account in self.accounts().await? {
+            let directory = self.directory(account);
+
+            for id in loose_blobs(&directory).await? {
+                fs::create_dir_all(directory.join(shelf(id))).await?;
+                fs::rename(directory.join(id.to_string()), place_in(&directory, id)).await?;
             }
         }
 
@@ -159,11 +276,25 @@ mod tests {
         (dir, volume)
     }
 
-    fn files(volume: &Volume, account: Uuid) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(volume.0.join(account.to_string()))
+    fn names_in(directory: &Path) -> Vec<String> {
+        std::fs::read_dir(directory)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
+            .collect()
+    }
+
+    fn files(volume: &Volume, account: Uuid) -> Vec<String> {
+        let directory = volume.directory(account);
+        let mut names = Vec::new();
+
+        for name in names_in(&directory) {
+            if directory.join(&name).is_dir() {
+                names.extend(names_in(&directory.join(&name)));
+            } else {
+                names.push(name);
+            }
+        }
+
         names.sort();
 
         names
@@ -215,8 +346,8 @@ mod tests {
         let (account, id) = (Uuid::new_v4(), Uuid::new_v4());
         let directory = volume.0.join(account.to_string());
 
-        std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(directory.join(id.to_string()), b"stored").unwrap();
+        std::fs::create_dir_all(directory.join(shelf(id))).unwrap();
+        std::fs::write(place_in(&directory, id), b"stored").unwrap();
         std::fs::write(
             directory.join(format!("{}{UNFINISHED}", Uuid::new_v4())),
             b"cut",

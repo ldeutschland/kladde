@@ -8,6 +8,7 @@ const COMMIT_SHARE = 0.4;
 type Handler = (event: unknown) => void;
 
 let handlers: Map<string, Handler>;
+let focusedField: object | null;
 
 function surfaceStub() {
   return {
@@ -28,7 +29,7 @@ function touch(x: number, y = 100) {
   return { clientX: x, clientY: y };
 }
 
-function setup(enabled = true) {
+function setup(enabled = true, wide = false) {
   const surface = surfaceStub();
   const layer = { remove: vi.fn() };
   const back = vi.fn();
@@ -36,6 +37,7 @@ function setup(enabled = true) {
     surface: () => surface as unknown as HTMLElement,
     underlay: () => layer as unknown as HTMLElement,
     enabled: () => enabled,
+    wide: () => wide,
     back,
   });
   const preventDefault = vi.fn();
@@ -57,9 +59,11 @@ function setup(enabled = true) {
 beforeEach(() => {
   vi.useFakeTimers();
   handlers = new Map();
+  focusedField = null;
   vi.stubGlobal("Element", class {});
   vi.stubGlobal("document", {
     body: {},
+    querySelector: () => focusedField,
     addEventListener: (name: string, handler: Handler) =>
       handlers.set(name, handler),
     removeEventListener: (name: string) => handlers.delete(name),
@@ -158,5 +162,30 @@ describe("edge swipe back", () => {
     expect(swipe.layer.remove).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1000);
     expect(swipe.layer.remove).toHaveBeenCalled();
+  });
+
+  it("starts anywhere on a wide page while no field has the keyboard", () => {
+    const swipe = setup(true, true);
+    const middle = WIDTH / 2;
+
+    swipe.start(middle);
+    swipe.move(middle + 20);
+    expect(swipe.preventDefault).toHaveBeenCalled();
+    swipe.end(middle + WIDTH * COMMIT_SHARE + 1);
+    expect(swipe.back).toHaveBeenCalledOnce();
+  });
+
+  it("starts only at the edge of a wide page while a field has the keyboard", () => {
+    const swipe = setup(true, true);
+
+    focusedField = {};
+    swipe.start(WIDTH / 2);
+    swipe.move(WIDTH);
+    swipe.end(WIDTH);
+    expect(swipe.back).not.toHaveBeenCalled();
+    swipe.start(EDGE);
+    swipe.move(EDGE + 20);
+    swipe.end(EDGE + WIDTH * COMMIT_SHARE + 1);
+    expect(swipe.back).toHaveBeenCalledOnce();
   });
 });

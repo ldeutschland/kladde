@@ -4,6 +4,7 @@ import { mayMove, type Notebook, type Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { Panel, listKeys } from "../ui/dialog";
 import { PageIcon } from "./tree";
+import { trashedRoots } from "./commands";
 
 const MOVE_TARGETS = 50;
 
@@ -85,33 +86,21 @@ export function MovePalette({
   );
 }
 
-function trashedPages(book: Notebook, filter: string, t: T) {
-  return Array.from(book.pages.values()).filter(
-    (p) =>
-      p.archived &&
-      !(p.parent && book.pages.get(p.parent)?.archived === p.archived) &&
-      matches(p, filter, t),
-  );
-}
-
-export function TrashPanel({
-  book,
+function TrashBar({
+  filter,
+  setFilter,
+  canEmpty,
+  emptyTrash,
   t,
-  restore,
-  erase,
-  close,
 }: {
-  book: Notebook;
+  filter: string;
+  setFilter: (filter: string) => void;
+  canEmpty: boolean;
+  emptyTrash: () => void;
   t: T;
-  restore: (target: string) => void;
-  erase: (page: Page) => void;
-  close: () => void;
 }) {
-  const [filter, setFilter] = useState("");
-  const trashed = trashedPages(book, filter, t);
-
   return (
-    <Panel title={t("trash")} t={t} close={close} className="trash">
+    <div className="trashbar">
       <label className="searchbox">
         <Search />
         <input
@@ -122,6 +111,49 @@ export function TrashPanel({
           onChange={(e) => setFilter(e.target.value)}
         />
       </label>
+      {canEmpty && (
+        <button
+          className="danger"
+          aria-label={t("emptyTrash")}
+          title={t("emptyTrash")}
+          onClick={emptyTrash}
+        >
+          <Trash2 />
+          {t("emptyTrashShort")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function TrashPanel({
+  book,
+  t,
+  restore,
+  erase,
+  emptyTrash,
+  close,
+}: {
+  book: Notebook;
+  t: T;
+  restore: (target: string) => void;
+  erase: (page: Page) => void;
+  emptyTrash: () => void;
+  close: () => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const roots = trashedRoots(book);
+  const trashed = roots.filter((p) => matches(p, filter, t));
+
+  return (
+    <Panel title={t("trash")} t={t} close={close} className="trash">
+      <TrashBar
+        filter={filter}
+        setFilter={setFilter}
+        canEmpty={roots.length > 0}
+        emptyTrash={emptyTrash}
+        t={t}
+      />
       {trashed.length === 0 && (
         <div className="emptystate">
           <Trash2 aria-hidden="true" />

@@ -1,4 +1,5 @@
 import {
+  offersWebSearch,
   onDevice,
   providerOf,
   type Policy,
@@ -6,7 +7,26 @@ import {
 } from "../ai/assistant";
 import { localOffered, type LocalStatus } from "../ai/localModel";
 import type { Ask } from "../ui/dialog";
-import type { T } from "../locale/locale";
+import type { T, Word } from "../locale/locale";
+
+const DIRECT_PROVIDER_NAMES: Record<
+  Exclude<Provider, "local" | "openrouter">,
+  Word
+> = {
+  anthropic: "anthropicName",
+  openai: "openaiName",
+  compatible: "serverName",
+};
+
+function privacyDetail(provider: Provider, t: T) {
+  if (provider === "local") return t("aiLocalPrivacyDetail");
+  if (provider === "openrouter") return t("aiPrivacyDetail");
+
+  return t("aiDirectPrivacyDetail").replace(
+    "{provider}",
+    t(DIRECT_PROVIDER_NAMES[provider]),
+  );
+}
 
 function preferredProvider(
   policy: Policy,
@@ -25,22 +45,20 @@ export async function enabledPolicy(
 ): Promise<Policy | null> {
   const provider = preferredProvider(policy, local);
   const agreed = await ask(t("aiPrivacy"), undefined, {
-    detail: t(
-      provider === "local" ? "aiLocalPrivacyDetail" : "aiPrivacyDetail",
-    ),
+    detail: privacyDetail(provider, t),
     action: t("aiEnable"),
   });
 
   if (!agreed) return null;
 
-  const web_search = provider === "local" ? false : policy.web_search;
+  const web_search = offersWebSearch(provider) && policy.web_search;
 
   return { ...policy, enabled: true, provider, web_search };
 }
 
-export function cloudAllowed(ask: Ask, t: T) {
+export function providerAllowed(provider: Provider, ask: Ask, t: T) {
   return ask(t("aiCloudSwitch"), undefined, {
-    detail: t("aiPrivacyDetail"),
+    detail: privacyDetail(provider, t),
     action: t("allow"),
   });
 }

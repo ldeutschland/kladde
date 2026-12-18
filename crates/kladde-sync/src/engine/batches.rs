@@ -1,5 +1,5 @@
 use super::Local;
-use super::doc_exchange::{exchange_doc, receive_pull, subscribe};
+use super::doc_exchange::{exchange_doc, receive_pull, settle_current, subscribe};
 use super::doc_state_keys::{DocKeys, read_cursor};
 use super::pending_pushes::{Outcome, Pending, prepare_push, settle_push_reply};
 use super::relay_link::Link;
@@ -22,16 +22,19 @@ pub(super) async fn sync_docs(
     outbox: &BTreeSet<Uuid>,
     report: &mut Report,
 ) -> Result<(), Error> {
+    let mut current = Vec::new();
     let mut pulls = Vec::new();
     let mut pushes = Vec::new();
 
     for &id in docs {
         match needed_step(local, link.access, id, remote.get(&id).copied(), outbox)? {
-            NeededStep::Nothing => {}
+            NeededStep::Nothing => current.push(id),
             NeededStep::Pull => pulls.push(id),
             NeededStep::Exchange => pushes.push(id),
         }
     }
+
+    settle_current(local, &current)?;
 
     for batch in pushes.chunks(BATCH) {
         for id in exchange_batch(local, link, batch, report).await {
@@ -45,6 +48,43 @@ pub(super) async fn sync_docs(
         for &id in &batch[done..] {
             exchange_doc(local, link, id, report).await?;
         }
+    }
+
+    push_queued_by_pulls(local, link, &pulls, report).await
+}
+
+async fn push_queued_by_pulls(
+    local: &impl Local,
+    link: &mut Link<'_>,
+    pulled: &[Uuid],
+    report: &mut Report,
+) -> Result<(), Error> {
+    for &id in pulled {
+        if waits_again(local, id)? {
+            exchange_doc(local, link, id, report).await?;
+        }
+    }
+
+    Ok(())
+}
+
+pub(super) fn announce_pulls<'a>(
+    local: &impl Local,
+    access: &Access,
+    ids: impl IntoIterator<Item = &'a Uuid>,
+    remote: &BTreeMap<Uuid, i64>,
+    outbox: &BTreeSet<Uuid>,
+) -> Result<(), Error> {
+    let mut pulls = 0;
+
+    for &id in ids {
+        if needed_step(local, access, id, remote.get(&id).copied(), outbox)? == NeededStep::Pull {
+            pulls += 1;
+        }
+    }
+
+    if pulls > 0 {
+        local.pulling(pulls);
     }
 
     Ok(())

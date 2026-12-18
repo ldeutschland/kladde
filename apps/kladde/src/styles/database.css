@@ -335,6 +335,7 @@
   color: var(--light);
 }
 .board {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 12px;
@@ -342,20 +343,73 @@
   overflow-x: auto;
 }
 .column {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   flex: 0 0 260px;
   padding-bottom: 8px;
 }
-.column header {
+:is(.column, .columnfloat) > header {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 28px;
   padding: 0 2px;
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.column[data-lifted],
+.cardslot {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.column[data-lifted] > * {
+  opacity: 0;
+}
+.cardslot {
+  flex: none;
+  border-radius: 8px;
+}
+.dragshield {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  cursor: grabbing;
+}
+.boardcard.floating,
+.columnfloat {
+  position: fixed;
+  z-index: 60;
+  rotate: 2deg;
+  scale: 1.02;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+.boardcard.floating[data-settling],
+.columnfloat[data-settling] {
+  z-index: 1;
+  rotate: 0deg;
+  scale: 1;
+  box-shadow: var(--card-shadow);
+}
+.columnfloat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: content-box;
+  max-height: 70vh;
+  margin: -8px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
 }
 .boardcard {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -370,37 +424,14 @@
   -webkit-touch-callout: none;
 }
 .boardcard[data-lifted] {
-  opacity: 0.35;
-}
-.boardcard.floating {
-  position: fixed;
-  z-index: 60;
-  pointer-events: none;
-  rotate: 2deg;
-  scale: 1.02;
-  box-shadow: var(--shadow);
-  cursor: grabbing;
-}
-.board[data-dragging],
-.board[data-dragging] * {
-  cursor: grabbing;
-}
-.column {
-  border-radius: 10px;
-}
-.cardslot {
-  height: 44px;
-  border: 1.5px dashed var(--accent);
-  border-radius: 8px;
-  background: var(--drop);
+  position: absolute;
+  left: 0;
+  right: 0;
+  opacity: 0;
 }
 .datarow.head .cell[data-drop] {
   box-shadow: inset 2px 0 0 var(--accent);
   background: var(--drop);
-}
-.column[data-over] {
-  background: var(--hover);
-  box-shadow: inset 0 0 0 1px var(--focus);
 }
 @media (hover: hover) {
   .boardcard:hover {

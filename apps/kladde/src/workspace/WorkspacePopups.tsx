@@ -1,4 +1,5 @@
 import { exportPage } from "./commands";
+import { printPage } from "../platform/print";
 import {
   assignAiRole,
   duplicatePage,
@@ -36,6 +37,15 @@ function popupActionsFor(workspace: WorkspaceScope): PopupActions {
   return {
     close: () => overlays.setPopup(null),
     page: pageMenuActionsFor(workspace),
+    print: () => {
+      overlays.setPopup(null);
+      setTimeout(
+        () =>
+          void printPage().catch(() =>
+            workspace.toasts.notify(workspace.t("printFailed")),
+          ),
+      );
+    },
     add: workspace.quick,
     chooseRole: (target, role) => void assignAiRole(context, target, role),
     upload: (key, target, file) =>

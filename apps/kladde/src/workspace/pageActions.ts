@@ -2,6 +2,7 @@ import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
 import { setAiRole, type AiRole } from "../ai/aiPages";
+import { isFixedAiPage } from "../ai/fixedAiPages";
 import {
   IMAGE_TYPES,
   createNotebook,
@@ -43,6 +44,7 @@ export async function moveToTrash(context: WorkspaceContext, target: Page) {
   const { book, current } = context;
 
   context.overlays.setPopup(null);
+  if (isFixedAiPage(book, target.id)) return;
   await book.trashBranch(target.id, Date.now());
   if (current && book.pages.get(current)?.archived) await context.open(null);
   context.toast({

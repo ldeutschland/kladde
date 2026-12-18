@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { localFile } from "../files/attachments";
+import { localFile, type FileWait } from "../files/attachments";
 import type { ViewerProps } from "./viewing";
 
 export function useLoadedImage(props: ViewerProps) {
@@ -8,12 +8,14 @@ export function useLoadedImage(props: ViewerProps) {
     element: HTMLImageElement;
     url: string;
   } | null>();
+  const [waiting, setWaiting] = useState<FileWait | null>(null);
 
   useEffect(() => {
     let current = true,
       made = "";
+    const waited = (wait: FileWait | null) => current && setWaiting(wait);
 
-    void localFile(book, entry, target.url)
+    void localFile(book, entry, target.url, waited)
       .then(async (url) => {
         made = url;
         if (!url) throw Error("Unavailable");
@@ -23,7 +25,8 @@ export function useLoadedImage(props: ViewerProps) {
         await element.decode();
         if (current) setImage({ element, url });
       })
-      .catch(() => current && setImage(null));
+      .catch(() => current && setImage(null))
+      .finally(() => current && setWaiting(null));
 
     return () => {
       current = false;
@@ -31,5 +34,5 @@ export function useLoadedImage(props: ViewerProps) {
     };
   }, [book, entry, target.url]);
 
-  return image;
+  return { image, waiting };
 }

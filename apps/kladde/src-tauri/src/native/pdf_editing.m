@@ -226,38 +226,110 @@ static int applyEdit(PDFDocument *document, id edit) {
     return EditDone;
 }
 
+static size_t documentPages(PDFDocument *document, double *sizes, size_t capacity, bool *editable) {
+    if (!document || document.isLocked || !document.pageCount) return 0;
+    for (NSUInteger i = 0; i < MIN(document.pageCount, capacity); i++) {
+        CGSize shown = kladde_shown_size([document pageAtIndex:i]);
+        sizes[2 * i] = shown.width;
+        sizes[2 * i + 1] = shown.height;
+    }
+    *editable = document.allowsDocumentChanges && document.allowsCommenting;
+    return document.pageCount;
+}
+
 size_t kladde_pdf_pages(const uint8_t *bytes, size_t length, double *sizes, size_t capacity, bool *editable) {
     @autoreleasepool {
         @try {
-            PDFDocument *document = openDocument(bytes, length);
-            if (!document) return 0;
-            for (NSUInteger i = 0; i < MIN(document.pageCount, capacity); i++) {
-                CGSize shown = kladde_shown_size([document pageAtIndex:i]);
-                sizes[2 * i] = shown.width;
-                sizes[2 * i + 1] = shown.height;
-            }
-            *editable = document.allowsDocumentChanges && document.allowsCommenting;
-            return document.pageCount;
+            return documentPages(openDocument(bytes, length), sizes, capacity, editable);
         } @catch (NSException *exception) {
             return 0;
         }
     }
 }
 
+static size_t streamedPages(CGPDFDocumentRef document, double *sizes, size_t capacity, bool *editable) {
+    size_t count = CGPDFDocumentGetNumberOfPages(document);
+    for (size_t i = 0; i < MIN(count, capacity); i++) {
+        CGSize shown = kladde_streamed_size(CGPDFDocumentGetPage(document, i + 1));
+        sizes[2 * i] = shown.width;
+        sizes[2 * i + 1] = shown.height;
+    }
+    *editable = false;
+    return count;
+}
+
+size_t kladde_pdf_sizes(void *opened, double *sizes, size_t capacity, bool *editable) {
+    @autoreleasepool {
+        @try {
+            CGPDFDocumentRef streamed = kladde_opened_streamed(opened);
+            if (streamed) return streamedPages(streamed, sizes, capacity, editable);
+            return documentPages(kladde_opened_document(opened), sizes, capacity, editable);
+        } @catch (NSException *exception) {
+            return 0;
+        }
+    }
+}
+
+static int editDocument(PDFDocument *document, const uint8_t *plan, size_t planLength, void *result,
+                        void (*copy)(void *, const uint8_t *, size_t)) {
+    if (!document || document.isLocked || !document.pageCount) return EditUnreadable;
+    if (!document.allowsDocumentChanges || !document.allowsCommenting) return EditProtected;
+    NSData *json = [NSData dataWithBytesNoCopy:(void *)plan length:planLength freeWhenDone:NO];
+    int status = applyEdit(document, [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]);
+    if (status != EditDone) return status;
+    NSData *written = document.dataRepresentation;
+    if (!written.length) return EditUnwritable;
+    copy(result, written.bytes, written.length);
+    return EditDone;
+}
+
 int kladde_pdf_edit(const uint8_t *bytes, size_t length, const uint8_t *plan, size_t planLength, void *result,
                     void (*copy)(void *, const uint8_t *, size_t)) {
     @autoreleasepool {
         @try {
-            PDFDocument *document = openDocument(bytes, length);
-            if (!document) return EditUnreadable;
+            return editDocument(openDocument(bytes, length), plan, planLength, result, copy);
+        } @catch (NSException *exception) {
+            return EditUnreadable;
+        }
+    }
+}
+
+static PDFDocument *markedScratch(PDFDocument *document, size_t index, id plan) {
+    PDFPage *page = [[document pageAtIndex:index] copy];
+    if (!page) return nil;
+    for (PDFAnnotation *annotation in [page.annotations copy]) [page removeAnnotation:annotation];
+    PDFDocument *scratch = [PDFDocument new];
+    [scratch insertPage:page atIndex:0];
+    return editPage(page, plan) ? scratch : nil;
+}
+
+int kladde_pdf_marked_page(void *opened, size_t index, const uint8_t *plan, size_t planLength, void *result,
+                           void (*copy)(void *, const uint8_t *, size_t)) {
+    @autoreleasepool {
+        @try {
+            PDFDocument *document = kladde_opened_document(opened);
+            if (!document || document.isLocked || index >= document.pageCount) return EditUnreadable;
             if (!document.allowsDocumentChanges || !document.allowsCommenting) return EditProtected;
             NSData *json = [NSData dataWithBytesNoCopy:(void *)plan length:planLength freeWhenDone:NO];
-            int status = applyEdit(document, [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]);
-            if (status != EditDone) return status;
-            NSData *written = document.dataRepresentation;
+            PDFDocument *scratch = markedScratch(document, index, [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]);
+            if (!scratch) return EditInvalid;
+            NSData *written = scratch.dataRepresentation;
             if (!written.length) return EditUnwritable;
             copy(result, written.bytes, written.length);
             return EditDone;
+        } @catch (NSException *exception) {
+            return EditUnreadable;
+        }
+    }
+}
+
+int kladde_pdf_edit_opened(void *opened, const uint8_t *plan, size_t planLength, void *result,
+                           void (*copy)(void *, const uint8_t *, size_t)) {
+    @autoreleasepool {
+        @try {
+            NSData *data = kladde_opened_data(opened);
+            if (!data) return EditUnreadable;
+            return editDocument([[PDFDocument alloc] initWithData:data], plan, planLength, result, copy);
         } @catch (NSException *exception) {
             return EditUnreadable;
         }

@@ -1,4 +1,4 @@
-import { erasePage, restorePage } from "./commands";
+import { emptyTrash, erasePage, restorePage } from "./commands";
 import { ModalLayer, type ModalActions, type ModalState } from "./ModalLayer";
 import { newWorkspace, switchBook } from "./pageActions";
 import type { WorkspaceScope } from "./useWorkspaceViews";
@@ -62,6 +62,7 @@ function modalActionsFor(workspace: WorkspaceScope): ModalActions {
     reloadBooks: workspace.reloadBooks,
     restore: (target) => void restorePage(book, target),
     erase: (target) => void erasePage(book, ask, t, target),
+    emptyTrash: () => void emptyTrash(book, ask, t),
     palette: paletteActionsFor(workspace),
     settings: settingsActionsFor(workspace),
     books: booksActionsFor(workspace),
@@ -90,10 +91,12 @@ function paletteActionsFor(workspace: WorkspaceScope): ModalActions["palette"] {
 
   return {
     openFound: workspace.openFound,
+    openInDrive: (item) => leave(() => workspace.openInDrive(item)),
     askAi: (text) => leave(() => workspace.openAi("chat", text)),
     createPage: () => leave(workspace.quick.page),
     createDatabase: () => leave(workspace.quick.database),
     settings: () => leave(() => setModal("settings")),
+    shortcuts: () => leave(() => setModal("shortcuts")),
     close: () => leave(() => setModal(null)),
   };
 }
@@ -110,11 +113,14 @@ function settingsActionsFor(
     sync: show("sync"),
     ai: workspace.setupAi,
     semantic: show("semantic"),
+    drive: show("drive"),
     transfer: show("transfer"),
+    snapshots: show("snapshots"),
     clipper: show("clipper"),
     privacy: show("privacy"),
     licenses: show("licenses"),
     support: show("support"),
+    shortcuts: show("shortcuts"),
     books: show("books"),
     newBook: () => void newWorkspace(workspace.context),
     open: workspace.navigation.open,

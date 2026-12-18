@@ -1,6 +1,7 @@
 use crate::{
-    Error, Note, Store,
+    Error, Note, Store, history,
     notes::{MAX_LINKS, check_note},
+    roots::is_root,
 };
 
 use uuid::Uuid;
@@ -8,7 +9,6 @@ use yrs::{Any, Doc, Map, MapRef, Out, ReadTxn, StateVector, Transact, Update, ty
 
 const LINK_PREFIX: &str = "kladde:";
 const UUID_TEXT: usize = 36;
-const WORKSPACE: &str = "workspace";
 
 pub struct Incoming {
     doc: Doc,
@@ -95,12 +95,15 @@ impl Incoming {
         Ok(merged.data)
     }
 
-    pub fn workspace_title(&self) -> Option<String> {
-        let latest = self.latest.as_ref().filter(|note| note.kind == WORKSPACE)?;
+    pub fn root(&self) -> Option<(String, String)> {
+        let latest = self.latest.as_ref().filter(|note| is_root(&note.kind))?;
         let meta = self.doc.get_or_insert_map("meta");
         let merged = text_entry(&meta, &self.doc.transact(), "title");
 
-        Some(merged.unwrap_or_else(|| latest.title.clone()))
+        Some((
+            latest.kind.clone(),
+            merged.unwrap_or_else(|| latest.title.clone()),
+        ))
     }
 }
 
@@ -129,7 +132,7 @@ impl Store {
         checkpoint: &str,
         state: &[u8],
     ) -> Result<bool, Error> {
-        let mut note = incoming.latest.ok_or(Error::Invalid)?;
+        let note = incoming.latest.ok_or(Error::Invalid)?;
         let old = self.get(note.id)?;
 
         if old
@@ -140,8 +143,6 @@ impl Store {
         }
 
         let doc = Doc::new();
-        let meta = doc.get_or_insert_map("meta");
-        let properties = doc.get_or_insert_map("properties");
 
         if let Some(known) = &old {
             apply(&doc, &known.data)?;
@@ -151,16 +152,13 @@ impl Store {
 
         apply(&doc, &incoming.merged)?;
         let grew = doc.transact().snapshot() != before;
+        let note = self.shaped(&doc, note, old.as_ref().map_or(0, |known| known.rev))?;
 
-        derive(&doc, &meta, &properties, &mut note);
-
-        if let Some((parent, archived)) = self.placed(&note)? {
-            note.parent = parent;
-            note.archived = archived;
+        if let Some(known) = old.as_ref().filter(|_| grew)
+            && self.is_restored(known.id)?
+        {
+            return self.reassert(&doc, note, known, (checkpoint, state));
         }
-
-        note.rev = old.as_ref().map_or(0, |known| known.rev);
-        note.data = full_state(&doc);
 
         if !grew && old.as_ref().is_some_and(|known| same_listing(known, &note)) {
             self.set_state(checkpoint, state)?;
@@ -171,6 +169,75 @@ impl Store {
         self.save_with(&[note], true, Some((checkpoint, state)))?;
 
         Ok(true)
+    }
+
+    fn shaped(&self, doc: &Doc, mut note: Note, rev: i64) -> Result<Note, Error> {
+        let meta = doc.get_or_insert_map("meta");
+        let properties = doc.get_or_insert_map("properties");
+
+        derive(doc, &meta, &properties, &mut note);
+
+        if let Some((parent, archived)) = self.placed(&note)? {
+            note.parent = parent;
+            note.archived = archived;
+        }
+
+        note.rev = rev;
+        note.data = full_state(doc);
+
+        Ok(note)
+    }
+
+    fn reassert(
+        &mut self,
+        doc: &Doc,
+        merged: Note,
+        known: &Note,
+        checkpoint: (&str, &[u8]),
+    ) -> Result<bool, Error> {
+        if !self.undo_restored(doc, known.id)? {
+            self.save_with(&[merged], true, Some(checkpoint))?;
+
+            return Ok(true);
+        }
+
+        let reverted = self.shaped(doc, merged.clone(), merged.rev + 1)?;
+
+        self.0.execute_batch("SAVEPOINT reassert")?;
+        let result = self.keep_reverted(merged, reverted, checkpoint);
+
+        if result.is_err() {
+            self.0.execute_batch("ROLLBACK TO reassert")?;
+        }
+
+        self.0.execute_batch("RELEASE reassert")?;
+
+        result.map(|()| true)
+    }
+
+    fn undo_restored(&self, doc: &Doc, id: Uuid) -> Result<bool, Error> {
+        let Some(undo) = self.restored_undo(id)? else {
+            return Ok(false);
+        };
+
+        let before = doc.transact().snapshot();
+
+        apply(doc, &undo)?;
+
+        Ok(doc.transact().snapshot() != before)
+    }
+
+    fn keep_reverted(
+        &mut self,
+        mut merged: Note,
+        reverted: Note,
+        checkpoint: (&str, &[u8]),
+    ) -> Result<(), Error> {
+        self.save_with(std::slice::from_ref(&merged), true, Some(checkpoint))?;
+        self.save_with(&[reverted], false, None)?;
+        merged.rev += 1;
+
+        history::keep_before_restore(&self.0, &merged)
     }
 }
 
@@ -193,7 +260,7 @@ fn apply(doc: &Doc, data: &[u8]) -> Result<(), Error> {
         .map_err(|_| Error::Invalid)
 }
 
-fn restored(state: &[u8]) -> Result<Doc, Error> {
+pub(crate) fn restored(state: &[u8]) -> Result<Doc, Error> {
     let doc = Doc::new();
 
     if !state.is_empty() {
@@ -203,7 +270,7 @@ fn restored(state: &[u8]) -> Result<Doc, Error> {
     Ok(doc)
 }
 
-fn full_state(doc: &Doc) -> Vec<u8> {
+pub(crate) fn full_state(doc: &Doc) -> Vec<u8> {
     doc.transact()
         .encode_state_as_update_v1(&StateVector::default())
 }

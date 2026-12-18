@@ -1,14 +1,21 @@
 import {
+  ArrowRight,
   CircleX,
+  Clock,
   FilePlus,
+  HardDrive,
+  Keyboard,
+  Layers,
+  NotebookText,
   Search,
   Settings,
   Sparkles,
   Table2,
   Type,
   X,
+  type LucideIcon,
 } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, type KeyboardEvent } from "react";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Reveal } from "../search/reveal";
@@ -17,6 +24,9 @@ import { Panel, listKeys } from "../ui/dialog";
 import { PageIcon } from "./tree";
 import { Highlight } from "../search/Highlight";
 import { FileResult } from "../search/FileResult";
+import { DriveResult, type DriveEntry } from "../search/DriveResult";
+import { DRIVE_TITLE, drivePlace, type DriveItem } from "../drive/drive";
+import { recentFiles } from "../drive/DriveRecent";
 import { hitKey, searchTerms, type SearchHit } from "../search/search";
 import {
   meaningAvailable,
@@ -25,7 +35,12 @@ import {
   toggledMode,
 } from "../search/semantic";
 import { wantsNewTab } from "./PageButton";
-import { resultKey, type Search as SearchState } from "./useSearch";
+import { commandHeld } from "./useShortcuts";
+import {
+  resultKey,
+  type Search as SearchState,
+  type SearchScope,
+} from "./useSearch";
 
 const RECENT_COUNT = 8;
 const QUERY_LENGTH = 256;
@@ -43,6 +58,12 @@ const SEARCH_PARTS = [
     hint: "searchMeaningHint",
   },
 ] as const;
+const SCOPES = [
+  { scope: "all", Icon: Layers, word: "all" },
+  { scope: "workspace", Icon: NotebookText, word: "workspace" },
+  { scope: "drive", Icon: HardDrive, word: "drive" },
+] as const;
+const SCOPE_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
 interface Found {
   page: Page;
@@ -60,10 +81,12 @@ type OpenFound = (
 
 export interface PaletteActions {
   openFound: OpenFound;
+  openInDrive: (item: DriveItem) => void;
   askAi: (text: string) => void;
   createPage: () => void;
   createDatabase: () => void;
   settings: () => void;
+  shortcuts: () => void;
   close: () => void;
 }
 
@@ -111,6 +134,41 @@ function recentFound(book: Notebook, all: Page[]): Found[] {
     }));
 }
 
+function recentInDrive(drive: Notebook): DriveEntry[] {
+  return recentFiles(drive)
+    .slice(0, RECENT_COUNT)
+    .map(({ item }) => ({
+      item,
+      place: drivePlace(drive, item.parent, DRIVE_TITLE),
+    }));
+}
+
+function driveEntries(search: SearchState, searching: boolean): DriveEntry[] {
+  if (search.scope === "workspace") return [];
+  if (searching) return search.drive.hits;
+  if (search.scope !== "drive" || !search.driveBook) return [];
+
+  return recentInDrive(search.driveBook);
+}
+
+function pageEntries(
+  book: Notebook,
+  all: Page[],
+  search: SearchState,
+  searching: boolean,
+) {
+  if (search.scope === "drive") return [];
+  if (searching) return groupHits(book, search.hits, search.similar);
+
+  return recentFound(book, all);
+}
+
+function placeholderOf(scope: SearchScope, mobile: boolean) {
+  if (scope === "drive") return "driveSearchPlaceholder";
+
+  return mobile ? "search" : "searchContents";
+}
+
 function SearchResult({
   book,
   found,
@@ -144,9 +202,13 @@ function SearchResult({
           <span>
             <Highlight text={page.title || t("untitled")} query={lowerQuery} />
             {marked && found.similar && (
-              <em className="similartag">
-                <Sparkles />
-                {t("similarMatch")}
+              <em
+                className="similartag"
+                role="img"
+                title={t("similarMatch")}
+                aria-label={t("similarMatch")}
+              >
+                <Sparkles aria-hidden="true" />
               </em>
             )}
           </span>
@@ -176,6 +238,15 @@ function SearchResult({
         />
       ))}
     </div>
+  );
+}
+
+function GroupTitle({ Icon, title }: { Icon: LucideIcon; title: string }) {
+  return (
+    <h4 className="resultgroup">
+      <Icon aria-hidden="true" />
+      {title}
+    </h4>
   );
 }
 
@@ -214,24 +285,63 @@ function SearchStatus({
   );
 }
 
+function quickActionsFor(actions: PaletteActions, mobile: boolean) {
+  const all = [
+    ["newPage", FilePlus, actions.createPage, "n"],
+    ["newDb", Table2, actions.createDatabase, ""],
+    ["settings", Settings, actions.settings, ","],
+    ["shortcuts", Keyboard, actions.shortcuts, "?"],
+  ] as const;
+
+  return all.filter(([word]) => !mobile || word !== "shortcuts");
+}
+
+function quickActionKey(
+  e: KeyboardEvent<HTMLDivElement>,
+  actions: PaletteActions,
+  mobile: boolean,
+) {
+  if (!commandHeld(e.nativeEvent) || e.nativeEvent.isComposing) return false;
+  const pressed = e.key.toLowerCase();
+  const chosen = quickActionsFor(actions, mobile).find(
+    ([, , , key]) => key !== "" && key === pressed,
+  );
+
+  if (!chosen) return false;
+  e.preventDefault();
+  chosen[2]();
+
+  return true;
+}
+
+function hideKeyboardOnEnter(
+  e: KeyboardEvent<HTMLDivElement>,
+  mobile: boolean,
+) {
+  if (!mobile || e.key !== "Enter" || e.nativeEvent.isComposing) return false;
+  if (!(e.target instanceof HTMLInputElement)) return false;
+  e.preventDefault();
+  e.target.blur();
+
+  return true;
+}
+
 function SearchActions({
   query,
   t,
+  mobile,
   actions,
 }: {
   query: string;
   t: T;
+  mobile: boolean;
   actions: PaletteActions;
 }) {
   const lowerQuery = query.trim().toLowerCase();
   const askable = useAiOn() && !!lowerQuery;
-  const quickActions = (
-    [
-      ["newPage", FilePlus, actions.createPage],
-      ["newDb", Table2, actions.createDatabase],
-      ["settings", Settings, actions.settings],
-    ] as const
-  ).filter(([word]) => t(word).toLowerCase().includes(lowerQuery));
+  const quickActions = quickActionsFor(actions, mobile).filter(([word]) =>
+    t(word).toLowerCase().includes(lowerQuery),
+  );
 
   return (
     <>
@@ -244,10 +354,17 @@ function SearchActions({
           </span>
         </button>
       )}
-      {quickActions.map(([word, Icon, action]) => (
-        <button key={word} onClick={action}>
+      {quickActions.map(([word, Icon, action, keys]) => (
+        <button
+          key={word}
+          aria-keyshortcuts={keys ? "Meta+" + keys : undefined}
+          onClick={action}
+        >
           <Icon />
           <span className="grow">{t(word)}</span>
+          {!mobile && keys && (
+            <kbd aria-hidden="true">⌘{keys.toUpperCase()}</kbd>
+          )}
         </button>
       ))}
     </>
@@ -277,6 +394,89 @@ function SearchModes({ search, t }: { search: SearchState; t: T }) {
   );
 }
 
+function SearchScopes({ search, t }: { search: SearchState; t: T }) {
+  if (!search.driveBook) return null;
+
+  const step = (e: KeyboardEvent<HTMLDivElement>) => {
+    const by = SCOPE_STEPS[e.key];
+
+    if (!by) return;
+    e.preventDefault();
+    const at = SCOPES.findIndex(({ scope }) => scope === search.scope);
+    const next = SCOPES[(at + by + SCOPES.length) % SCOPES.length];
+
+    search.setScope(next.scope);
+    e.currentTarget.querySelectorAll("button")[SCOPES.indexOf(next)]?.focus();
+  };
+
+  return (
+    <div
+      className="segmented searchscopes"
+      role="radiogroup"
+      aria-label={t("searchScope")}
+      onKeyDown={step}
+    >
+      {SCOPES.map(({ scope, Icon, word }) => (
+        <button
+          key={scope}
+          role="radio"
+          aria-checked={search.scope === scope}
+          tabIndex={search.scope === scope ? 0 : -1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => search.setScope(scope)}
+        >
+          <Icon aria-hidden="true" />
+          {t(word)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function DriveGroup({
+  search,
+  entries,
+  searching,
+  t,
+  open,
+}: {
+  search: SearchState;
+  entries: DriveEntry[];
+  searching: boolean;
+  t: T;
+  open: (item: DriveItem) => void;
+}) {
+  const query = search.query.trim().toLowerCase();
+  const more = search.scope === "all" && search.drive.more;
+
+  if (!entries.length) return null;
+
+  return (
+    <>
+      <GroupTitle
+        Icon={searching ? HardDrive : Clock}
+        title={searching ? t("drive") : t("recent")}
+      />
+      {entries.map((entry) => (
+        <DriveResult
+          key={entry.item.id}
+          space={search.driveBook?.id ?? ""}
+          found={entry}
+          query={query}
+          t={t}
+          open={() => open(entry.item)}
+        />
+      ))}
+      {more && (
+        <button className="showmore" onClick={() => search.setScope("drive")}>
+          <ArrowRight />
+          <span className="grow">{t("driveAllResults")}</span>
+        </button>
+      )}
+    </>
+  );
+}
+
 function PaletteHints({ t }: { t: T }) {
   return (
     <footer className="palettehints" aria-hidden="true">
@@ -296,6 +496,10 @@ function PaletteHints({ t }: { t: T }) {
       <span>
         <kbd>esc</kbd>
         {t("close")}
+      </span>
+      <span>
+        <kbd>⌘?</kbd>
+        {t("shortcuts")}
       </span>
     </footer>
   );
@@ -327,9 +531,8 @@ export function SearchPalette({
     [resumed, scrolled],
   );
   const searching = !!query.trim();
-  const found = searching
-    ? groupHits(book, search.hits, search.similar)
-    : recentFound(book, all);
+  const found = pageEntries(book, all, search, searching);
+  const inDrive = driveEntries(search, searching);
 
   return (
     <Panel
@@ -344,7 +547,11 @@ export function SearchPalette({
         ref={restoreScroll}
         className="palettebody"
         tabIndex={resumed ? -1 : undefined}
-        onKeyDown={listKeys}
+        onKeyDown={(e) =>
+          quickActionKey(e, actions, mobile) ||
+          hideKeyboardOnEnter(e, mobile) ||
+          listKeys(e)
+        }
         onScroll={(e) => (scrolled.current = e.currentTarget.scrollTop)}
       >
         <div className="searchrow">
@@ -353,7 +560,7 @@ export function SearchPalette({
             <input
               autoFocus={!resumed}
               aria-label={t("search")}
-              placeholder={t(mobile ? "search" : "searchContents")}
+              placeholder={t(placeholderOf(search.scope, mobile))}
               enterKeyHint="search"
               maxLength={QUERY_LENGTH}
               value={query}
@@ -383,8 +590,14 @@ export function SearchPalette({
             </button>
           )}
         </div>
+        <SearchScopes search={search} t={t} />
         <div className="results">
-          {found.length > 0 && <h4>{searching ? t("pages") : t("recent")}</h4>}
+          {found.length > 0 && (
+            <GroupTitle
+              Icon={searching ? NotebookText : Clock}
+              title={searching ? t("pages") : t("recent")}
+            />
+          )}
           {found.map((item) => (
             <SearchResult
               key={item.page.id}
@@ -396,8 +609,26 @@ export function SearchPalette({
               openFound={actions.openFound}
             />
           ))}
-          <SearchStatus search={search} empty={found.length === 0} t={t} />
-          <SearchActions query={query} t={t} actions={actions} />
+          <DriveGroup
+            search={search}
+            entries={inDrive}
+            searching={searching}
+            t={t}
+            open={actions.openInDrive}
+          />
+          <SearchStatus
+            search={search}
+            empty={found.length === 0 && inDrive.length === 0}
+            t={t}
+          />
+          {search.scope !== "drive" && (
+            <SearchActions
+              query={query}
+              t={t}
+              mobile={mobile}
+              actions={actions}
+            />
+          )}
         </div>
         {!mobile && <PaletteHints t={t} />}
       </div>

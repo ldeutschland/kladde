@@ -1,14 +1,20 @@
 import * as Y from "yjs";
 import { command } from "../src/platform/native";
+import { fileBlob } from "../src/files/attachments";
+import { restoreBackup } from "../src/files/backup";
 import { Notebook, freshPage, type Stored } from "../src/notebook/notebook";
 import { syncBook } from "../src/sync/sync";
+import { driveStage } from "./driveStages";
 
 declare global {
   interface Window {
-    __KLADDE_TEST__: { stage: string; run: string };
+    __KLADDE_TEST__: { stage: string; run: string; backup: string | null };
   }
 }
 const origin = "https://127.0.0.1:17445";
+const BACKUP_PASSWORD = "qa-only-archive-password";
+const BACKUP_NAME = "qa-backup.kladde";
+const FILE_MARKER = "KLADDE_NATIVE_FILE_MARKER";
 
 async function workspace() {
   const list = await command<[string, string][]>("spaces");
@@ -39,15 +45,17 @@ async function scenario(render: () => void) {
     confirm: ["", ""],
   };
 
+  const drive = driveStage(stage);
+
+  if (drive) return drive(device);
+
   if (stage === "register") {
     const book = await Notebook.create("Native Pair");
     const page = book.add("KLADDE_PRIVATE_NATIVE_CANARY");
 
     page.doc.getText("offline-test").insert(0, "Basis");
     await book.flush();
-    const bytes = Array.from(
-      new TextEncoder().encode("KLADDE_NATIVE_FILE_MARKER"),
-    );
+    const bytes = Array.from(new TextEncoder().encode(FILE_MARKER));
     const file = await command<string>("add_file", {
       space: book.id,
       doc: page.id,
@@ -107,47 +115,29 @@ async function scenario(render: () => void) {
 
   if (stage === "backup") {
     const book = await workspace();
-    const bytes = await command<number[]>("export_backup", {
+    const saved = await command<string>("export_backup", {
       space: book.id,
-      password: "qa-only-archive-password",
+      password: BACKUP_PASSWORD,
+      name: BACKUP_NAME,
     });
 
-    if (
-      new TextDecoder()
-        .decode(Uint8Array.from(bytes))
-        .includes("KLADDE_NATIVE_FILE_MARKER")
-    )
-      throw Error("Unencrypted backup");
-    localStorage.setItem("qa-last-encrypted-backup", JSON.stringify(bytes));
-
-    return "archived";
+    return "archived:" + saved;
   }
 
   if (stage === "restore") {
-    const bytes = JSON.parse(
-      localStorage.getItem("qa-last-encrypted-backup") ?? "null",
-    );
+    const { backup } = window.__KLADDE_TEST__;
 
-    if (!Array.isArray(bytes)) throw Error("Missing test backup");
-    const space = await command<string>("import_backup", {
-      bytes,
-      password: "qa-only-archive-password",
-    });
-    const book = await Notebook.open(space);
+    if (!backup) throw Error("Missing test backup");
+    const bytes = Uint8Array.from(atob(backup), (char) => char.charCodeAt(0));
+
+    await restoreBackup(new Blob([bytes]), BACKUP_PASSWORD, () => {});
+    const book = await workspace();
     const page = await checkPage(book);
     const id = Array.from(page.doc.getMap("files").keys())[0];
-    const restored = await command<number[]>("read_file", {
-      space,
-      doc: page.id,
-      id,
-    });
+    const restored = await fileBlob(book, page, id);
 
-    if (
-      new TextDecoder().decode(Uint8Array.from(restored)) !==
-      "KLADDE_NATIVE_FILE_MARKER"
-    )
+    if ((await restored.text()) !== FILE_MARKER)
       throw Error("Incomplete backup");
-    localStorage.removeItem("qa-last-encrypted-backup");
 
     return "restored-with-attachment";
   }

@@ -6,6 +6,8 @@ import { Panel } from "../ui/dialog";
 import type { NoteBlock } from "../capture/Recorder";
 import { SyncPanel } from "../sync/SyncPanel";
 import { SemanticSettings } from "../search/SemanticSettings";
+import { DriveStorageSettings } from "../drive/DriveStorageSettings";
+import { Snapshots } from "../files/SnapshotPanel";
 import {
   Capture,
   HistoryPanel,
@@ -21,6 +23,7 @@ import { SettingsPanel, type SettingsActions } from "./SettingsPanel";
 import { BooksPanel } from "./BooksPanel";
 import type { BooksPanelActions } from "./useBookManager";
 import { Support } from "./Support";
+import { ShortcutList } from "./ShortcutList";
 import type { Search } from "./useSearch";
 import type { Sync } from "./useSyncStatus";
 import type { Modal } from "./types";
@@ -36,6 +39,7 @@ export interface ModalActions {
   reloadBooks: () => Promise<void>;
   restore: (target: string) => void;
   erase: (page: Page) => void;
+  emptyTrash: () => void;
   palette: PaletteActions;
   settings: SettingsActions;
   books: BooksPanelActions;
@@ -125,88 +129,105 @@ function CaptureModal({
   );
 }
 
-function ToolModal({
-  state,
-  actions,
-}: {
+const SETTINGS_PAGE_TITLES = {
+  clipper: "webClipper",
+  privacy: "privacyPolicy",
+  licenses: "licenses",
+  support: "support",
+  shortcuts: "shortcuts",
+  sync: "sync",
+  semantic: "semanticSearch",
+  drive: "drive",
+  transfer: "transfer",
+  snapshots: "snapshots",
+} as const;
+
+type SettingsPage = keyof typeof SETTINGS_PAGE_TITLES;
+
+interface SettingsPageProps {
+  page: SettingsPage;
   state: ModalState;
   actions: ModalActions;
-}) {
-  const { modal, book, t, ask, back } = state;
+}
 
-  if (modal === "privacy")
+function isSettingsPage(modal: Modal): modal is SettingsPage {
+  return modal !== null && Object.hasOwn(SETTINGS_PAGE_TITLES, modal);
+}
+
+function AppPage({ page, state, actions }: SettingsPageProps) {
+  const { t } = state;
+
+  if (page === "privacy") return <PrivacyPolicy lang={state.lang} />;
+  if (page === "licenses") return <Licenses t={t} />;
+  if (page === "support") return <Support t={t} notify={actions.notify} />;
+  if (page === "shortcuts") return <ShortcutList t={t} />;
+
+  return <WebClipper t={t} mobile={state.mobile} />;
+}
+
+function DataPage({ page, state, actions }: SettingsPageProps) {
+  const { book, t, ask, lang } = state;
+
+  if (page === "semantic")
+    return <SemanticSettings book={book} ask={ask} t={t} />;
+  if (page === "drive")
+    return <DriveStorageSettings ask={ask} t={t} lang={lang} />;
+  if (page === "snapshots")
     return (
-      <Panel title={t("privacyPolicy")} t={t} close={actions.close} back={back}>
-        <Suspense fallback={null}>
-          <PrivacyPolicy lang={state.lang} />
-        </Suspense>
-      </Panel>
-    );
-  if (modal === "licenses")
-    return (
-      <Panel title={t("licenses")} t={t} close={actions.close} back={back}>
-        <Suspense fallback={null}>
-          <Licenses t={t} />
-        </Suspense>
-      </Panel>
-    );
-  if (modal === "support")
-    return (
-      <Panel title={t("support")} t={t} close={actions.close} back={back}>
-        <Support t={t} notify={actions.notify} />
-      </Panel>
-    );
-  if (modal === "clipper")
-    return (
-      <Panel title={t("webClipper")} t={t} close={actions.close} back={back}>
-        <Suspense fallback={null}>
-          <WebClipper t={t} mobile={state.mobile} />
-        </Suspense>
-      </Panel>
-    );
-  if (modal === "semantic")
-    return (
-      <Panel
-        title={t("semanticSearch")}
-        t={t}
-        close={actions.close}
-        back={back}
-      >
-        <SemanticSettings book={book} ask={ask} t={t} />
-      </Panel>
-    );
-  if (modal === "sync")
-    return (
-      <Panel title={t("sync")} t={t} close={actions.close} back={back}>
-        <SyncPanel
-          book={book}
-          ask={ask}
-          t={t}
-          status={state.sync.seen}
-          setStatus={state.sync.setStatus}
-          changeBook={actions.changeBook}
-          reloadBooks={actions.reloadBooks}
-        />
-      </Panel>
+      <Snapshots t={t} ask={ask} lang={lang} prepare={() => book.flush()} />
     );
 
   return (
-    <Panel
-      title={t("transfer")}
+    <Transfer
+      book={book}
       t={t}
+      ask={ask}
+      open={actions.open}
+      books={state.books}
+      mobile={state.mobile}
+    />
+  );
+}
+
+function SettingsPageContent(props: SettingsPageProps) {
+  const { page, state, actions } = props;
+
+  if (page === "sync")
+    return (
+      <SyncPanel
+        book={state.book}
+        ask={state.ask}
+        t={state.t}
+        status={state.sync.seen}
+        setStatus={state.sync.setStatus}
+        changeBook={actions.changeBook}
+        reloadBooks={actions.reloadBooks}
+      />
+    );
+  if (
+    page === "semantic" ||
+    page === "drive" ||
+    page === "snapshots" ||
+    page === "transfer"
+  )
+    return <DataPage {...props} />;
+
+  return <AppPage {...props} />;
+}
+
+function SettingsPageModal(props: SettingsPageProps) {
+  const { page, state, actions } = props;
+
+  return (
+    <Panel
+      title={state.t(SETTINGS_PAGE_TITLES[page])}
+      t={state.t}
       close={actions.close}
-      back={back}
-      className="transferpanel"
+      back={state.back}
+      className="settingspage"
     >
       <Suspense fallback={null}>
-        <Transfer
-          book={book}
-          t={t}
-          ask={ask}
-          open={actions.open}
-          books={state.books}
-          mobile={state.mobile}
-        />
+        <SettingsPageContent {...props} />
       </Suspense>
     </Panel>
   );
@@ -225,16 +246,15 @@ export function ModalLayer({
     return <PageModal key={modal} state={state} actions={actions} />;
   if (modal === "capture" || modal === "voice")
     return <CaptureModal state={state} actions={actions} />;
-  if (
-    modal === "clipper" ||
-    modal === "privacy" ||
-    modal === "licenses" ||
-    modal === "support" ||
-    modal === "sync" ||
-    modal === "semantic" ||
-    modal === "transfer"
-  )
-    return <ToolModal key={modal} state={state} actions={actions} />;
+  if (isSettingsPage(modal))
+    return (
+      <SettingsPageModal
+        key={modal}
+        page={modal}
+        state={state}
+        actions={actions}
+      />
+    );
   if (modal === "search")
     return (
       <SearchPalette
@@ -264,6 +284,7 @@ export function ModalLayer({
         t={t}
         restore={actions.restore}
         erase={actions.erase}
+        emptyTrash={actions.emptyTrash}
         close={actions.close}
       />
     );

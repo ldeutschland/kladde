@@ -11,6 +11,7 @@ import { BLANK, imageLayout } from "./imageLayout";
 import { saveImage } from "./saveImage";
 import { useImageCrop } from "./useImageCrop";
 import { useLoadedImage } from "./useLoadedImage";
+import { FileArrival } from "./FileArrival";
 import { useEditSave } from "./useEditSave";
 import { useEditSession } from "./useEditSession";
 import { usePens } from "./usePens";
@@ -62,18 +63,13 @@ function ImageTools({
 }
 
 function useImageViewer(props: ViewerProps) {
-  const { book, entry, target, t, mobile } = props;
+  const { book, entry, target, mobile } = props;
   const stage = useStage();
   const size = useStageSize(stage.element);
   const zoom = useZoom(stage);
   const pens = usePens(mobile ? "hand" : "pen");
-  const session = useEditSession<ImageDraft>(
-    BLANK,
-    !!target.edit,
-    props.close,
-    t,
-  );
-  const image = useLoadedImage(props);
+  const session = useEditSession<ImageDraft>(BLANK, props);
+  const { image, waiting } = useLoadedImage(props);
   const source = useMemo(
     () => ({ space: book.id, doc: entry.id, file: fileId(target.url) }),
     [book.id, entry.id, target.url],
@@ -100,6 +96,8 @@ function useImageViewer(props: ViewerProps) {
     pens,
     session,
     image,
+    waiting,
+    doc: entry.id,
     found: shownMarks(find, 0, found),
     find,
     crop,
@@ -169,9 +167,12 @@ function ImageStage({
           )}
         </Sheet>
       ) : (
-        <p className="viewernote" role="status">
-          {t(image === undefined ? "previewLoading" : "noFilePreview")}
-        </p>
+        <FileArrival
+          doc={viewer.doc}
+          waiting={viewer.waiting}
+          failed={image === null}
+          t={t}
+        />
       )}
     </div>
   );
@@ -233,7 +234,7 @@ export function ImageViewer(props: ViewerProps) {
           viewer={props}
           session={session}
           saving={viewer.saver.saving}
-          editable={!!image}
+          editable={!!image && !props.target.readOnly}
           edit={() => session.start(BLANK)}
           save={async (copy) => {
             if (image) await viewer.saver.save(copy);

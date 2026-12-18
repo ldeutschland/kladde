@@ -1,11 +1,13 @@
 import * as Y from "yjs";
 import { command } from "../platform/native";
 import {
+  MAX_TITLE,
   freshPage,
   loadState,
   type Notebook,
   type Stored,
 } from "../notebook/notebook";
+import { clippedText } from "../notebook/clippedText";
 import type { T, Word } from "../locale/locale";
 import { type RowPage, type StoredRow } from "../database/rowIndex";
 
@@ -173,6 +175,24 @@ export function statusFromReport(
   };
 }
 
+export function statusFromDrive(
+  syncing: boolean,
+  stopped: string | null,
+  waiting: number,
+  at: number | null,
+): SyncStatus {
+  if (stopped === UNSYNCED) return SYNC_OFF;
+  const problem = stopped ? problemOf(stopped) : null;
+
+  return {
+    ...SYNC_OFF,
+    phase: syncing ? "syncing" : problem ? phaseOf(problem) : "synced",
+    at,
+    problem,
+    waiting,
+  };
+}
+
 export function needsRepair(status: SyncStatus) {
   if (status.problem === "full") return false;
 
@@ -267,7 +287,6 @@ export function syncDetails(
 }
 
 const NOT_COPIED = new Set(["workspace", "chat", "index"]);
-const MAX_TITLE = 200;
 
 type Known = Pick<Stored, "space" | "kind" | "title" | "parent">;
 
@@ -306,7 +325,7 @@ async function relist(book: Notebook, id: string, rescued: Set<string>) {
 
   book.pages.set(
     id,
-    freshPage(id, known.title.slice(0, MAX_TITLE), known.kind, parent),
+    freshPage(id, clippedText(known.title, MAX_TITLE), known.kind, parent),
   );
 
   return true;
@@ -326,7 +345,7 @@ async function relistRows(book: Notebook, database: string) {
 
     book.pages.setAll(
       missing.map(([id, title]) =>
-        freshPage(id, title.slice(0, MAX_TITLE), "row", database),
+        freshPage(id, clippedText(title, MAX_TITLE), "row", database),
       ),
     );
     after = next;
@@ -392,8 +411,12 @@ async function rescue(book: Notebook, ids: string[], gone: Set<string>) {
   const device = await deviceOf(book.id);
   const rescued = new Set(ids);
   const titles = await finishCopied(book, ids, rescued, gone, device);
+  const uncopyable = ids.filter((id) =>
+    NOT_COPIED.has(book.pages.get(id)?.kind ?? ""),
+  );
   const copyable: string[] = [];
 
+  if (uncopyable.length) await retire(book, uncopyable, rescued, gone);
   for (const id of ids) if (await relist(book, id, rescued)) copyable.push(id);
   for (const id of copyable)
     if (book.pages.get(id)?.kind === "database") await relistRows(book, id);

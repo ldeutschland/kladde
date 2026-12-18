@@ -1,3 +1,4 @@
+import { driveForAi } from "../ai/driveTools";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Entry, Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
@@ -208,6 +209,8 @@ export function useAgentRun(options: AgentRunOptions) {
     }
 
     const task = begin();
+
+    task.drive = await driveForAi();
     const asked: Item[] = [...history, { role: "user", text: question }];
     const showReply = (reply: Item) => chat.showIfAlive([...asked, reply]);
 

@@ -23,6 +23,7 @@ import {
 } from "../../src/notionImport/notionTable";
 
 const PAGE = "26e72169ee28817789d1e1b30f806f32";
+const MAX_VALUE_LENGTH = 8192;
 const BOARD = "26e72169ee2881509168caace7d5d17e";
 const ROW = "28d72169ee2880d4a096f39e403d92e3";
 const CHILD = "28e72169ee288116856df9ba44d10965";
@@ -184,6 +185,12 @@ describe("Notion databases", () => {
     const text = inferColumn("Stelle", [value], none);
 
     expect(convertValue(text, value, none)).toBe("Kreis RE");
+  });
+  it("cuts long values without leaving half an emoji", () => {
+    const text = inferColumn("Notiz", ["x"], none);
+    const kept = "x".repeat(MAX_VALUE_LENGTH - 1);
+
+    expect(convertValue(text, kept + "😀", none)).toBe(kept);
   });
   it("reads Notion CSV with mixed line endings and matches row titles", () => {
     const table = parseTable('﻿Name,Notiz\r\n"A ","x\r\ny"\nB,z');

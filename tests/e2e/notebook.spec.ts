@@ -23,7 +23,9 @@ test("writes a page, restarts and searches in a fresh editor", async ({
 
   await editor.click();
   await page.keyboard.type("Nordlicht im November");
-  await expect(page.getByRole("status")).toHaveText("Lokal gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
   await page.reload();
   await page
     .locator(".recents")
@@ -145,7 +147,9 @@ test("keeps 5000 indexed rows usable while scrolling", async ({
     .locator(".quick")
     .getByRole("button", { name: "Neue Datenbank" })
     .click();
-  await expect(page.getByRole("status")).toHaveText("Lokal gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("kladde-test-notes") ?? "{}");
     const db = Object.values(data).find(
@@ -288,6 +292,7 @@ test("changes the cover of a page that also has an icon", async ({
 
   await head.hover();
   await page.getByRole("button", { name: "Titelbild hinzufügen" }).click();
+  await page.locator(".covertone").first().click();
   await head.hover();
   await page.getByRole("button", { name: "Symbol hinzufügen" }).click();
   const cover = page.locator(".cover");
@@ -297,7 +302,7 @@ test("changes the cover of a page that also has an icon", async ({
   if (info.project.name.includes("iphone"))
     await cover.click({ position: { x: 150, y: 150 } });
   await page.getByRole("button", { name: "Titelbild ändern" }).click();
-  await page.locator('.swatch[aria-pressed="false"]').first().click();
+  await page.locator('.covertone[aria-pressed="false"]').first().click();
   await expect(cover).not.toHaveAttribute("data-tone", before ?? "");
 });
 
@@ -524,7 +529,7 @@ test("names a version, shows what changed since and restores it", async ({
 
   await editor.click();
   await page.keyboard.type("Treffen am Montag");
-  await expect(saved).toHaveText("Lokal gespeichert");
+  await expect(saved).toHaveText("Gespeichert");
   await openHistory();
   const history = page.getByRole("dialog", { name: "Verlauf" });
 
@@ -543,7 +548,7 @@ test("names a version, shows what changed since and restores it", async ({
   await editor.click();
   await page.keyboard.press("Meta+ArrowDown");
   await page.keyboard.type(" und Dienstag");
-  await expect(saved).toHaveText("Lokal gespeichert");
+  await expect(saved).toHaveText("Gespeichert");
   await openHistory();
   await named.click();
   await expect(history.locator(".difftext ins")).toContainText("Dienstag");
@@ -947,7 +952,9 @@ test("a page excluded from AI stays out of the panel, the tools and inline AI", 
   await editor.click();
   await page.keyboard.type("Streng privater Eintrag");
   await expect(title).toHaveValue("Tagebuch");
-  await expect(page.getByRole("status")).toHaveText("Lokal gespeichert");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
   await page
     .locator("header")
     .getByRole("button", { name: "Seitenaktionen" })
@@ -1028,6 +1035,12 @@ async function storedPage(
   }, title);
 }
 
+async function reloadAndOpenAi(page: import("@playwright/test").Page) {
+  await page.reload();
+  await expect(page.locator(".askbox")).toBeVisible();
+  await page.keyboard.press("Meta+j");
+}
+
 async function askAi(panel: import("@playwright/test").Locator, text: string) {
   await panel.locator(".composer textarea").fill(text);
   await panel.locator(".composer .send").click();
@@ -1092,15 +1105,13 @@ test("takes back an earlier automatic AI change after more messages and a restar
   await expect(panel.getByRole("button", { name: "Senden" })).toBeVisible();
   await expect(changes).toHaveCount(1);
 
-  await page.reload();
-  await page.keyboard.press("Meta+j");
+  await reloadAndOpenAi(page);
   await expect(changes).toContainText("Änderungen übernommen · 1");
   await changes.getByRole("button", { name: "Rückgängig" }).click();
   await expect(changes).toContainText("Änderungen rückgängig gemacht · 1");
   await expect.poll(() => storedPage(page, "KI-Entwurf")).toBe("trashed");
 
-  await page.reload();
-  await page.keyboard.press("Meta+j");
+  await reloadAndOpenAi(page);
   await expect(changes).toContainText("Änderungen rückgängig gemacht · 1");
   await expect(changes.getByRole("button", { name: "Rückgängig" })).toHaveCount(
     0,
@@ -1179,7 +1190,7 @@ test("shows readable page text next to an audio note and jumps to it", async ({
   await recorder.getByRole("button", { name: "Fertig" }).click();
   await expect(editor.locator('[data-content-type="audio"]')).toHaveCount(1);
   await expect(page.locator("header.top").getByRole("status")).toHaveText(
-    "Lokal gespeichert",
+    "Gespeichert",
   );
   await page.keyboard.press("Meta+p");
   const palette = page.getByRole("dialog", { name: "Suche" });
@@ -1227,4 +1238,51 @@ test("moves between tabs, a page and back on the phone", async ({
   await top.getByRole("button", { name: "Zurück" }).click();
   await bar.getByRole("button", { name: "Start" }).click();
   await expect(page.locator(".recents")).toContainText("Unterwegs");
+});
+test("empties the trash only after asking and then offers nothing more to empty", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name.includes("iphone"), "sidebar trash only");
+
+  for (const title of ["Altpapier", "Entwurf"]) {
+    await page
+      .locator(".quick")
+      .getByRole("button", { name: "Neue Seite" })
+      .click();
+    await page.getByRole("textbox", { name: "Titel", exact: true }).fill(title);
+    await page
+      .locator("header.top")
+      .getByRole("button", { name: "Seitenaktionen" })
+      .click();
+    await page.getByRole("button", { name: "In den Papierkorb" }).click();
+  }
+
+  await page
+    .locator("aside")
+    .getByRole("button", { name: "Papierkorb" })
+    .click();
+  const trash = page.getByRole("dialog", { name: "Papierkorb", exact: true });
+  const question = page.getByRole("dialog", { name: "Papierkorb leeren?" });
+  const emptyButton = trash.getByRole("button", { name: "Papierkorb leeren" });
+
+  await expect(trash).toContainText("Altpapier");
+  await expect(trash).toContainText("Entwurf");
+  await emptyButton.click();
+  await question.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(trash).toContainText("Altpapier");
+  await emptyButton.click();
+  await question.getByRole("button", { name: "Papierkorb leeren" }).click();
+  await expect(trash).toContainText(
+    "Gelöschte Seiten landen hier und lassen sich wiederherstellen.",
+  );
+  await expect(emptyButton).toHaveCount(0);
+  await page.reload();
+  await page
+    .locator("aside")
+    .getByRole("button", { name: "Papierkorb" })
+    .click();
+  await expect(trash).toContainText(
+    "Gelöschte Seiten landen hier und lassen sich wiederherstellen.",
+  );
+  await expect(emptyButton).toHaveCount(0);
 });

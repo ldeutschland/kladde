@@ -154,6 +154,14 @@ export function Popover({
     </Dialog.Root>
   );
 }
+
+function enterTarget(e: KeyboardEvent<HTMLElement>, items: HTMLElement[]) {
+  if (e.target instanceof HTMLInputElement) return items[0];
+  if (!e.metaKey && !e.ctrlKey) return undefined;
+
+  return items.find((item) => item === e.target);
+}
+
 export function listKeys(e: KeyboardEvent<HTMLElement>) {
   const items = Array.from(
     e.currentTarget.querySelectorAll<HTMLElement>(
@@ -163,10 +171,11 @@ export function listKeys(e: KeyboardEvent<HTMLElement>) {
 
   if (!items.length || e.nativeEvent.isComposing) return;
   const field = e.currentTarget.querySelector("input");
+  const chosen = e.key === "Enter" ? enterTarget(e, items) : undefined;
 
-  if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+  if (chosen) {
     e.preventDefault();
-    items[0].dispatchEvent(
+    chosen.dispatchEvent(
       new MouseEvent("click", {
         bubbles: true,
         metaKey: e.metaKey,

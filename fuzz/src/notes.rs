@@ -9,7 +9,7 @@ use yrs::{
 };
 
 const KNOWN_IDS: u8 = 6;
-const KINDS: [&str; 7] = [
+const KINDS: [&str; 10] = [
     "workspace",
     "page",
     "row",
@@ -17,6 +17,9 @@ const KINDS: [&str; 7] = [
     "chat",
     "index",
     "note",
+    "drive",
+    "folder",
+    "file",
 ];
 const BLOCK_TAGS: [&str; 4] = ["paragraph", "image", "file", "audio"];
 const FILE_LINK: &str = "kladde-file:";

@@ -8,13 +8,61 @@ unsafe extern "C" {
     ) -> bool;
 
     fn kladde_share_remove(folder: i32, id: *const std::ffi::c_char) -> bool;
+
+    fn kladde_share_drive_folder(
+        output: *mut std::ffi::c_void,
+        copy: extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
+    ) -> bool;
+
+    fn kladde_share_drive_key(output: *mut u8, capacity: usize) -> bool;
 }
+
+#[cfg(target_os = "ios")]
+const MAX_FOLDER_PATH: usize = 4096;
 
 #[cfg(target_os = "ios")]
 #[derive(Clone, Copy)]
 pub enum Folder {
     Inbox = 0,
     Clips = 1,
+    Drive = 2,
+}
+
+#[cfg(target_os = "ios")]
+pub fn drive_folder() -> Result<std::path::PathBuf, String> {
+    extern "C" fn copy(output: *mut std::ffi::c_void, bytes: *const u8, length: usize) {
+        if !output.is_null() && !bytes.is_null() && length <= MAX_FOLDER_PATH {
+            unsafe {
+                (*output.cast::<Vec<u8>>())
+                    .extend_from_slice(std::slice::from_raw_parts(bytes, length));
+            }
+        }
+    }
+
+    let mut path = Vec::new();
+
+    if !unsafe { kladde_share_drive_folder((&raw mut path).cast(), copy) } {
+        return Err("Shared inbox unavailable".into());
+    }
+
+    let path = std::path::PathBuf::from(String::from_utf8(path).map_err(|_| "Invalid inbox")?);
+
+    if !path.is_absolute() {
+        return Err("Invalid inbox".into());
+    }
+
+    Ok(path)
+}
+
+#[cfg(target_os = "ios")]
+pub fn drive_key() -> Result<kladde_crypto::Key, String> {
+    let mut key = zeroize::Zeroizing::new([0_u8; 32]);
+
+    if !unsafe { kladde_share_drive_key(key.as_mut_ptr(), key.len()) } {
+        return Err("Shared inbox unavailable".into());
+    }
+
+    Ok(key)
 }
 
 #[cfg(target_os = "ios")]

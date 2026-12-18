@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod files;
 pub mod opaque;
+pub mod share_chunks;
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305,
     aead::{Aead, Payload},
@@ -215,7 +216,7 @@ pub fn verify_certified(
 const TAG: usize = 16;
 pub const MAX_PLAIN: usize = 7_208_956;
 
-fn padded(len: usize) -> Result<usize, Invalid> {
+pub fn padded(len: usize) -> Result<usize, Invalid> {
     if len > MAX_PLAIN {
         return Err(Invalid);
     }

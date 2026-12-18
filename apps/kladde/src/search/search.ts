@@ -8,6 +8,7 @@ export interface SearchHit {
   offset: number;
   page?: number;
   matched?: string;
+  space?: string;
 }
 
 const MAX_TERMS = 16;
@@ -120,11 +121,14 @@ export function notebookCitation(value: unknown): SearchHit | null {
     hit.page! >= 1048576 ||
     !Number.isSafeInteger(hit.offset) ||
     hit.offset < 0 ||
-    hit.offset > 8388608
+    hit.offset > 8388608 ||
+    (hit.space !== undefined &&
+      (typeof hit.space !== "string" || !sourceId.test(hit.space)))
   )
     return null;
 
   return {
+    ...(hit.space ? { space: hit.space } : {}),
     doc: hit.doc,
     file: hit.file,
     name: hit.name,

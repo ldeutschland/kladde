@@ -37,7 +37,7 @@ export function ViewerEnd({
     return (
       <EditActions
         t={t}
-        mobile={viewer.mobile}
+        copyable={!viewer.mobile && !viewer.newVersion}
         saving={saving}
         changed={history.changed}
         canRedo={history.canRedo}

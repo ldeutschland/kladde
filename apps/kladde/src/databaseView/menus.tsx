@@ -7,6 +7,7 @@ import { RuleEditor } from "./RuleEditor";
 import { FieldSettings } from "./FieldSettings";
 import { fields } from "../database/fields";
 import {
+  MANUAL_ORDER,
   layouts,
   readOnlyTypes,
   type Field,
@@ -238,12 +239,14 @@ function SortRule({
         choices={choices}
         change={(next) => change({ field: next })}
       />
-      <Select
-        label={t("sort")}
-        value={descending ? "descending" : "ascending"}
-        choices={directions}
-        change={(order) => change({ descending: order === "descending" })}
-      />
+      {field !== MANUAL_ORDER && (
+        <Select
+          label={t("sort")}
+          value={descending ? "descending" : "ascending"}
+          choices={directions}
+          change={(order) => change({ descending: order === "descending" })}
+        />
+      )}
       {children}
     </div>
   );
@@ -257,11 +260,16 @@ export function SortMenu({
   change,
 }: MenuBase & { schema: Field[]; change: ChangeView }) {
   const { active, t } = context;
-  const thenSort = active.thenSort ?? [];
+  const manual = active.sort === MANUAL_ORDER;
+  const thenSort = manual ? [] : (active.thenSort ?? []);
   const titleChoices = propertyChoices(schema, {
     value: "",
     label: t("title"),
   });
+  const sortChoices = [
+    { value: MANUAL_ORDER, label: t("manualOrder") },
+    ...titleChoices,
+  ];
   const changeThenSort = (index: number, patch: Partial<SortKey>) =>
     change({
       thenSort: thenSort.map((key, i) =>
@@ -277,7 +285,7 @@ export function SortMenu({
           field={active.sort}
           descending={active.descending}
           label={t("property")}
-          choices={titleChoices}
+          choices={sortChoices}
           change={(patch) =>
             change(
               patch.field !== undefined
@@ -307,18 +315,20 @@ export function SortMenu({
             </button>
           </SortRule>
         ))}
-        <button
-          className="menuitem"
-          disabled={thenSort.length >= MAX_THEN_SORTS}
-          onClick={() =>
-            change({
-              thenSort: [...thenSort, { field: "", descending: false }],
-            })
-          }
-        >
-          <Plus size={16} />
-          {t("thenSort")}
-        </button>
+        {!manual && (
+          <button
+            className="menuitem"
+            disabled={thenSort.length >= MAX_THEN_SORTS}
+            onClick={() =>
+              change({
+                thenSort: [...thenSort, { field: "", descending: false }],
+              })
+            }
+          >
+            <Plus size={16} />
+            {t("thenSort")}
+          </button>
+        )}
       </div>
     </Popover>
   );

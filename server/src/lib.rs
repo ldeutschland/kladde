@@ -2,9 +2,15 @@ mod auth;
 mod blobs;
 mod closings;
 mod compat;
+mod erasures;
+mod reports;
 mod space_documents;
 mod sync_socket;
 mod throttle;
+mod usage;
+
+#[cfg(test)]
+mod test_relay;
 
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
@@ -31,10 +37,14 @@ use sqlx_core::{
 use sqlx_postgres::{PgPool, PgPoolOptions};
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    future::Future,
+    ops::RangeInclusive,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
+
+use tokio::signal::unix::{SignalKind, signal};
 
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -86,9 +96,6 @@ struct Shared {
     challenges: Mutex<HashMap<Uuid, (Instant, auth::challenges::Challenge)>>,
     logins: throttle::Throttle,
     clients: Option<throttle::Throttle>,
-    client_requests: Option<throttle::Throttle>,
-    account_requests: throttle::Throttle,
-    account_messages: throttle::Throttle,
     sockets: Mutex<HashMap<Uuid, sync_socket::AccountSockets>>,
     uploads: Mutex<HashMap<Uuid, u8>>,
     downloads: Mutex<HashMap<Uuid, u8>>,
@@ -98,7 +105,10 @@ struct Shared {
         Mutex<HashMap<Uuid, tokio::sync::broadcast::Sender<sync_socket::change_feed::Change>>>,
     history: tokio::sync::Semaphore,
     quota: i64,
+    max_blobs: i64,
     registration: bool,
+    counts: reports::Counts,
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 type App = Arc<Shared>;
@@ -120,12 +130,47 @@ const UNLIMITED_QUOTA: i64 = i64::MAX;
 const ROW_CHARGE: i64 = 256;
 const BLOB_CHARGE_FLOOR: i64 = 4096;
 const MIN_QUOTA: i64 = 1024 * 1024;
+const DEFAULT_BLOB_LIMIT: i64 = 524_288;
+const MIN_BLOB_LIMIT: i64 = 1024;
+const MAX_BLOB_LIMIT: i64 = 16_777_216;
+
+type Parse = fn(&str) -> std::result::Result<i64, &'static str>;
+
+fn configured(name: &str, unset: i64, parse: Parse) -> std::result::Result<i64, &'static str> {
+    match std::env::var(name) {
+        Ok(value) => parse(&value),
+        Err(std::env::VarError::NotPresent) => Ok(unset),
+        Err(std::env::VarError::NotUnicode(value)) => parse(&value.to_string_lossy()),
+    }
+}
 
 fn account_quota() -> std::result::Result<i64, &'static str> {
-    match std::env::var("ACCOUNT_QUOTA_BYTES") {
-        Ok(value) => parsed_quota(&value),
-        Err(_) => Ok(UNLIMITED_QUOTA),
-    }
+    configured("ACCOUNT_QUOTA_BYTES", UNLIMITED_QUOTA, parsed_quota)
+}
+
+fn parsed_check_days(value: &str) -> std::result::Result<i64, &'static str> {
+    whole_number_in(value, 0..=blobs::scrub::MAX_CHECK_DAYS)
+        .ok_or("BLOB_CHECK_DAYS must be a whole number from 0 to 3650")
+}
+
+fn blob_check_days() -> std::result::Result<i64, &'static str> {
+    configured(
+        "BLOB_CHECK_DAYS",
+        blobs::scrub::DEFAULT_CHECK_DAYS,
+        parsed_check_days,
+    )
+}
+
+fn account_blob_limit() -> std::result::Result<i64, &'static str> {
+    configured("ACCOUNT_MAX_BLOBS", DEFAULT_BLOB_LIMIT, parsed_blob_limit)
+}
+
+fn whole_number_in(value: &str, allowed: RangeInclusive<i64>) -> Option<i64> {
+    value
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|number| allowed.contains(number))
 }
 
 fn switch(name: &str, problem: &'static str) -> std::result::Result<bool, &'static str> {
@@ -163,21 +208,17 @@ fn admit_forwarded(clients: Option<&throttle::Throttle>, headers: &HeaderMap) ->
 }
 
 async fn request_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
-    admit_forwarded(relay.client_requests.as_ref(), headers)?;
-    let owner = session_owner(relay, &token_hash(headers)?).await?;
-
-    if !relay.account_requests.allow(&owner.0.to_string()) {
-        return Err(throttled());
-    }
-
-    Ok(owner)
+    session_owner(relay, &token_hash(headers)?).await
 }
 
 fn parsed_quota(value: &str) -> std::result::Result<i64, &'static str> {
-    match value.trim().parse::<i64>() {
-        Ok(quota) if quota >= MIN_QUOTA => Ok(quota),
-        _ => Err("ACCOUNT_QUOTA_BYTES must be a whole number of at least 1048576"),
-    }
+    whole_number_in(value, MIN_QUOTA..=i64::MAX)
+        .ok_or("ACCOUNT_QUOTA_BYTES must be a whole number of at least 1048576")
+}
+
+fn parsed_blob_limit(value: &str) -> std::result::Result<i64, &'static str> {
+    whole_number_in(value, MIN_BLOB_LIMIT..=MAX_BLOB_LIMIT)
+        .ok_or("ACCOUNT_MAX_BLOBS must be a whole number from 1024 to 16777216")
 }
 
 async fn session_owner(relay: &Shared, hash: &[u8]) -> Result<(Uuid, Uuid)> {
@@ -215,6 +256,16 @@ async fn require_member(relay: &Shared, account: Uuid, space: Uuid) -> Result<()
     Ok(())
 }
 
+async fn space_owner(relay: &Shared, space: Uuid) -> Result<Uuid> {
+    let row = query("SELECT owner FROM workspaces WHERE id=$1")
+        .bind(space)
+        .fetch_optional(&relay.pool)
+        .await?
+        .ok_or_else(denied)?;
+
+    Ok(row.get(0))
+}
+
 pub type Startup<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const DEFAULT_LISTEN_ADDR: &str = "127.0.0.1:7341";
@@ -222,6 +273,10 @@ const MAX_CONNECTIONS: u32 = 12;
 const MAX_REQUEST_BODY: usize = 131072;
 const MAX_ROTATION_BODY: usize = 64 * 1024 * 1024;
 const MAX_CLOSING_BODY: usize = 64 * 1024 * 1024;
+const DRAIN_TIME: Duration = Duration::from_secs(30);
+const USAGE: &str =
+    "Usage: kladde-server [init-setup <file> | mirror-blobs <from> <to> | check-blobs [repair]]";
+const BLOBS_DIFFER: &str = "Stored blobs differ from the database; run check-blobs repair";
 
 fn write_setup_file(path: &str) -> Startup<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
@@ -258,12 +313,14 @@ async fn open_blob_volume(pool: &PgPool) -> Startup<Volume> {
 
     erase_orphaned_blobs(pool, &blobs).await?;
     blobs.erase_unfinished().await?;
+    blobs.shelve_loose_blobs().await?;
 
     Ok(blobs)
 }
 
 async fn shared_state() -> Startup<App> {
     let quota = account_quota()?;
+    let max_blobs = account_blob_limit()?;
     let forwarded = trusts_forwarded_for()?;
     let registration = opens_registration()?;
     let pool = open_database().await?;
@@ -279,9 +336,6 @@ async fn shared_state() -> Startup<App> {
         challenges: Mutex::default(),
         logins: throttle::Throttle::logins(),
         clients: forwarded.then(throttle::Throttle::clients),
-        client_requests: forwarded.then(throttle::Throttle::client_requests),
-        account_requests: throttle::Throttle::account_requests(),
-        account_messages: throttle::Throttle::account_messages(),
         sockets: Mutex::default(),
         uploads: Mutex::default(),
         downloads: Mutex::default(),
@@ -289,7 +343,10 @@ async fn shared_state() -> Startup<App> {
         watchers: Mutex::default(),
         history: tokio::sync::Semaphore::new(sync_socket::HISTORY_BUDGET_KIB),
         quota,
+        max_blobs,
         registration,
+        counts: reports::Counts::default(),
+        closing: tokio::sync::watch::Sender::new(false),
     }))
 }
 
@@ -325,6 +382,7 @@ fn account_routes() -> Router<App> {
         )
         .route("/v1/devices", get(auth::account::devices))
         .route("/v1/devices/formats", get(compat::device_formats))
+        .route("/v1/usage", get(usage::usage))
         .route("/v1/account", delete(auth::account::erase))
 }
 
@@ -341,6 +399,7 @@ fn sync_routes() -> Router<App> {
             delete(space_documents::purge),
         )
         .route("/v1/spaces/{space}/discard", post(space_documents::discard))
+        .route("/v1/spaces/{space}/erasures", post(erasures::erase_many))
         .route("/v1/spaces/{space}/blobs", get(blobs::list_blobs))
         .route("/v1/spaces/{space}/closings", get(closings::closings))
         .route(
@@ -350,6 +409,7 @@ fn sync_routes() -> Router<App> {
         .route(
             "/v1/spaces/{space}/blobs/{id}",
             get(blobs::get_blob)
+                .head(blobs::head_blob)
                 .put(blobs::put_blob)
                 .delete(blobs::erase_blob),
         )
@@ -363,32 +423,120 @@ fn router(app: App) -> Router {
         .merge(sync_routes())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY))
         .layer(axum::middleware::from_fn(compat::admit))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            reports::observe,
+        ))
         .with_state(app);
 
     open.merge(api)
 }
 
-pub async fn run() -> Startup<()> {
-    let args: Vec<_> = std::env::args().collect();
+fn mirror_blobs(from: &str, to: &str) -> Startup<()> {
+    let done = blobs::mirror::mirror(Path::new(from), Path::new(to))?;
 
-    if args.get(1).map(String::as_str) == Some("init-setup") {
-        let path = args.get(2).ok_or("Expected a private setup file path")?;
+    println!("{}", blobs::mirror::mirrored_line(&done));
 
-        return write_setup_file(path);
+    Ok(())
+}
+
+async fn check_blobs(repair: bool) -> Startup<()> {
+    let pool = open_database().await?;
+    let volume = Volume(PathBuf::from(std::env::var("BLOB_DIR")?));
+    let audit = blobs::audit::check(&pool, &volume, repair).await?;
+
+    println!("{}", blobs::audit::audit_line(&audit, repair));
+
+    if !repair && !audit.clean() {
+        return Err(BLOBS_DIFFER.into());
     }
 
+    Ok(())
+}
+
+pub async fn run() -> Startup<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    match args.as_slice() {
+        [] => serve().await,
+        ["init-setup", path] => write_setup_file(path),
+        ["mirror-blobs", from, to] => mirror_blobs(from, to),
+        ["check-blobs"] => check_blobs(false).await,
+        ["check-blobs", "repair"] => check_blobs(true).await,
+        _ => Err(USAGE.into()),
+    }
+}
+
+async fn serve() -> Startup<()> {
+    let check_days = blob_check_days()?;
     let app = shared_state().await?;
     let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| DEFAULT_LISTEN_ADDR.into());
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let stop = stop_signal()?;
 
-    axum::serve(listener, router(app)).await?;
+    eprintln!("{}", reports::started_line(&app, &addr));
+    tokio::spawn(reports::report_minutes(app.clone()));
+
+    if check_days > 0 {
+        tokio::spawn(blobs::scrub::scrub_until_closing(app.clone(), check_days));
+    }
+
+    serve_until(listener, app, stop).await
+}
+
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    let mut terminated = signal(SignalKind::terminate())?;
+    let mut interrupted = signal(SignalKind::interrupt())?;
+
+    Ok(async move {
+        tokio::select! {
+            _ = terminated.recv() => {}
+            _ = interrupted.recv() => {}
+        }
+    })
+}
+
+async fn drain_time_over(mut closing: tokio::sync::watch::Receiver<bool>) {
+    if closing.changed().await.is_err() {
+        return std::future::pending().await;
+    }
+
+    tokio::time::sleep(DRAIN_TIME).await
+}
+
+async fn serve_until(
+    listener: tokio::net::TcpListener,
+    app: App,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Startup<()> {
+    let relay = app.clone();
+    let overdue = drain_time_over(app.closing.subscribe());
+    let serving = axum::serve(listener, router(app)).with_graceful_shutdown(async move {
+        stop.await;
+        eprintln!(
+            "stopping, running requests get {} s to finish",
+            DRAIN_TIME.as_secs()
+        );
+        relay.closing.send_replace(true);
+    });
+
+    tokio::select! {
+        served = async { serving.await } => served?,
+        _ = overdue => eprintln!("stopped with requests still running"),
+    }
+
+    eprintln!("stopped");
 
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_QUOTA, parsed_quota};
+    use super::{MAX_BLOB_LIMIT, MIN_BLOB_LIMIT, MIN_QUOTA, parsed_blob_limit, parsed_quota};
+    use crate::test_relay::{TEST_BLOB_LIMIT, TEST_QUOTA, apply_schema, start};
+    use sqlx_core::{query::query, raw_sql::raw_sql};
+    use uuid::Uuid;
 
     #[test]
     fn configured_quota_needs_a_whole_number_above_the_minimum() {
@@ -397,5 +545,52 @@ mod tests {
         assert!(parsed_quota("1048575").is_err());
         assert!(parsed_quota("unlimited").is_err());
         assert!(parsed_quota("").is_err());
+    }
+
+    #[test]
+    fn a_configured_blob_limit_stays_within_its_bounds() {
+        assert_eq!(parsed_blob_limit("524288"), Ok(524_288));
+        assert_eq!(parsed_blob_limit(" 1024\n"), Ok(MIN_BLOB_LIMIT));
+        assert_eq!(parsed_blob_limit("16777216"), Ok(MAX_BLOB_LIMIT));
+        assert!(parsed_blob_limit("1023").is_err());
+        assert!(parsed_blob_limit("16777217").is_err());
+        assert!(parsed_blob_limit("-1").is_err());
+        assert!(parsed_blob_limit("lots").is_err());
+        assert!(parsed_blob_limit("").is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn the_blob_counter_is_backfilled_once_from_the_stored_blobs() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let (first, second) = (relay.own_space(&owner).await, relay.own_space(&owner).await);
+        let other = relay.member().await;
+        let foreign = relay.own_space(&other).await;
+
+        for space in [first, second, second, foreign] {
+            query("INSERT INTO blobs(id,space,size) VALUES($1,$2,4096)")
+                .bind(Uuid::new_v4())
+                .bind(space)
+                .execute(&relay.app.pool)
+                .await
+                .unwrap();
+        }
+
+        raw_sql("ALTER TABLE accounts DROP COLUMN blobs")
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+        apply_schema(&relay.app.pool).await;
+        assert_eq!(relay.counters(owner.account).await.1, 3);
+        assert_eq!(relay.counters(other.account).await.1, 1);
+        query("UPDATE accounts SET blobs=0 WHERE id=$1")
+            .bind(owner.account)
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+        apply_schema(&relay.app.pool).await;
+        assert_eq!(relay.counters(owner.account).await.1, 0);
+        relay.finish().await;
     }
 }

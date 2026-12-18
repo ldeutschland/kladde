@@ -95,6 +95,33 @@ fn non_global_ipv6_hosts_are_refused() {
 }
 
 #[test]
+fn ipv6_documentation_and_protocol_assignment_ranges_are_refused() {
+    for address in [
+        "https://[3fff::1]/",
+        "https://[3fff:abc::1]/",
+        "https://[3fff:fff:ffff::1]/",
+        "https://[2001:1::1]/",
+        "https://[2001:2::1]/",
+        "https://[2001:10::1]/",
+        "https://[2001:20::1]/",
+        "https://[2001:1ff:ffff::1]/",
+    ] {
+        assert!(refused(address), "{address}");
+    }
+}
+
+#[test]
+fn neighbours_of_reserved_ipv6_ranges_stay_public() {
+    for address in [
+        "https://[2001:200::1]/",
+        "https://[2001:4860:4860::8888]/",
+        "https://[3fff:1000::1]/",
+    ] {
+        assert!(public_address(address).is_ok(), "{address}");
+    }
+}
+
+#[test]
 fn ipv6_hosts_embedding_public_ipv4_are_allowed() {
     for address in [
         "https://[::ffff:1.1.1.1]/",
@@ -120,6 +147,23 @@ fn single_label_and_local_names_are_refused() {
     ] {
         assert!(refused(address), "{address}");
     }
+}
+
+#[test]
+fn domains_with_an_empty_label_are_refused() {
+    for address in [
+        "https://a..example.com/",
+        "https://example..com/",
+        "https://.example.com/",
+        "https://..example.com/",
+    ] {
+        assert!(refused(address), "{address}");
+    }
+
+    assert_eq!(
+        public_address("https://example.com./").unwrap(),
+        "https://example.com./"
+    );
 }
 
 #[test]

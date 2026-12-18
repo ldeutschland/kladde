@@ -1,6 +1,6 @@
 use kladde_store::{MAX_FILE_PARTS, Note, Record, Store};
 use std::collections::HashMap;
-use uuid::Uuid;
+use uuid::{Builder, Uuid, Variant};
 use yrs::{Any, Doc, Map, ReadTxn, StateVector, Transact};
 
 fn listing(parts: Vec<Any>) -> Any {
@@ -162,4 +162,49 @@ fn a_broken_file_entry_is_reported_missing_instead_of_failing_the_backup() {
     let bundle = store.backup_bundle(space, note.id).unwrap();
 
     assert_eq!(bundle.missing, vec![(note.id, broken)]);
+}
+
+fn random_with(variant: Variant) -> Uuid {
+    Builder::from_random_bytes(*Uuid::new_v4().as_bytes())
+        .with_variant(variant)
+        .into_uuid()
+}
+
+#[test]
+fn part_ids_count_only_in_their_canonical_lowercase_form() {
+    let (_dir, mut store) = store();
+    let space = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let spellings = [
+        id.to_string().to_uppercase(),
+        id.simple().to_string(),
+        id.braced().to_string(),
+        id.urn().to_string(),
+        random_with(Variant::NCS).to_string(),
+        random_with(Variant::Microsoft).to_string(),
+        random_with(Variant::Future).to_string(),
+    ];
+
+    for spelling in spellings {
+        let file = Uuid::new_v4();
+        let note = page(
+            space,
+            &[(file, listing(vec![Any::from(spelling.as_str())]))],
+        );
+
+        store.save(std::slice::from_ref(&note), false).unwrap();
+        assert!(
+            store.file_parts(space, note.id, file).is_err(),
+            "{spelling}"
+        );
+    }
+
+    let file = Uuid::new_v4();
+    let canonical = page(space, &[(file, listing(ids(&[id])))]);
+
+    store.save(std::slice::from_ref(&canonical), false).unwrap();
+    assert_eq!(
+        store.file_parts(space, canonical.id, file).unwrap(),
+        Some(vec![id])
+    );
 }

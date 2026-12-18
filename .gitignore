@@ -12,6 +12,7 @@ dist/
 test-results/
 playwright-report/
 apps/kladde/src-tauri/gen/schemas/
+apps/kladde/src-tauri/gen/app-intents/
 apps/kladde/src-tauri/gen/apple/build/
 apps/kladde/src-tauri/gen/apple/Externals/
 xcuserdata/

@@ -12,13 +12,19 @@ mod relay_requests;
 mod remote_removals;
 mod report;
 mod resync;
+mod space_root;
 mod space_state;
 mod space_sync;
-mod space_title;
 mod untracked_docs;
 
 #[cfg(test)]
+mod format_tests;
+
+#[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "loopback-test"))]
+mod pruned_deletion_tests;
 
 pub use closings::remember_fresh_sign_in;
 pub use deletions::{erase_blob, remove_space};
@@ -27,9 +33,9 @@ pub use relay_requests::{call, require_success};
 pub use remote_removals::discard_rescued;
 pub use report::{Report, error_code};
 pub use resync::resync;
+pub use space_root::space_root;
 pub use space_state::{remote_blobs, remote_state};
 pub use space_sync::{sync_changes, sync_changes_except, sync_latest, sync_space};
-pub use space_title::space_title;
 
 use crate::Error;
 use kladde_store::Store;
@@ -44,6 +50,8 @@ pub trait Local {
     ) -> Result<T, Error>;
 
     fn changed(&self, _id: Uuid) {}
+
+    fn pulling(&self, _docs: usize) {}
 }
 
 pub fn local_error(error: kladde_store::Error) -> Error {

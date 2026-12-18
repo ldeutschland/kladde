@@ -82,6 +82,12 @@
   color: var(--text);
   pointer-events: auto;
 }
+.menubounds {
+  position: fixed;
+  inset: 8px;
+  visibility: hidden;
+  pointer-events: none;
+}
 .contextmenu > button[data-active] {
   background: var(--hover);
 }
@@ -201,34 +207,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.swatches {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px;
-}
-.swatch {
-  height: 48px;
-  border-radius: 6px;
-  background: var(--tone-dim), var(--tone);
-}
-@media (hover: hover) {
-  .swatch:hover {
-    height: 48px;
-    border-radius: 6px;
-    background: var(--tone-dim), var(--tone);
-  }
-}
-@media (hover: hover) {
-  .swatch:hover {
-    filter: brightness(0.96);
-  }
-}
-.swatch[aria-pressed="true"] {
-  box-shadow:
-    0 0 0 2px var(--popover),
-    0 0 0 4px var(--focus);
 }
 .emojipicker {
   display: flex;

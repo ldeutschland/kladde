@@ -1,6 +1,7 @@
 pub mod account_setup;
 pub mod devices;
 pub mod document_sync;
+pub mod drive_sync;
 pub mod error_messages;
 pub mod live_watch;
 pub mod session;
@@ -12,19 +13,54 @@ pub mod workspaces;
 use kladde_crypto::Key;
 use std::{
     collections::{BTreeSet, HashMap},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
+
+use tokio::sync::{Mutex as SpaceLock, OwnedMutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use uuid::Uuid;
 
 #[derive(Default)]
 pub struct SyncState {
     phrase: Mutex<Option<(Key, usize, usize)>>,
-    lock: tokio::sync::Mutex<()>,
+    lock: RwLock<()>,
+    spaces: Mutex<HashMap<Uuid, Arc<SpaceLock<()>>>>,
     stuck: Mutex<HashMap<Uuid, BTreeSet<Uuid>>>,
 }
 
+struct SpaceHold<'a> {
+    _shared: RwLockReadGuard<'a, ()>,
+    _space: OwnedMutexGuard<()>,
+}
+
 impl SyncState {
+    pub async fn hold(&self) -> RwLockWriteGuard<'_, ()> {
+        self.lock.write().await
+    }
+
+    async fn share(&self) -> RwLockReadGuard<'_, ()> {
+        self.lock.read().await
+    }
+
+    async fn hold_space(&self, space: Uuid) -> SpaceHold<'_> {
+        let shared = self.lock.read().await;
+        let gate = self.gate(space);
+
+        SpaceHold {
+            _shared: shared,
+            _space: gate.lock_owned().await,
+        }
+    }
+
+    fn gate(&self, space: Uuid) -> Arc<SpaceLock<()>> {
+        let mut spaces = self
+            .spaces
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        spaces.entry(space).or_default().clone()
+    }
+
     fn stuck_in(&self, space: Uuid) -> BTreeSet<Uuid> {
         let known = self.stuck.lock().ok();
 

@@ -1,6 +1,7 @@
 use super::Local;
-use super::relay_features::{checkpoints_key, known_format};
+use super::relay_features::{checkpoints_key, is_drive, known_format};
 use crate::{Error, Socket, Writing, account::Access};
+use kladde_protocol::compat;
 
 pub(super) struct Link<'a> {
     pub(super) access: &'a Access,
@@ -13,7 +14,10 @@ impl<'a> Link<'a> {
         let key = checkpoints_key(access);
         let writing = Writing {
             checkpoints: local.with(|store| store.state(&key))?.is_some(),
-            format: known_format(local, access)?,
+            format: match is_drive(local, access)? {
+                true => compat::DRIVE_FORMAT,
+                false => known_format(local, access)?.min(compat::NOTEBOOK_FORMAT),
+            },
         };
 
         Ok(Self {

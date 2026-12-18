@@ -8,13 +8,24 @@
   box-shadow: inset 1px 0 0 var(--border);
   font-size: 14px;
 }
+@media (max-width: 1023px) {
+  .desktop > .aipanel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    width: min(400px, calc(100vw - 48px));
+    box-shadow: var(--shadow);
+  }
+}
 .aipanel > header {
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
   height: 45px;
-  padding: 0 8px 0 14px;
+  padding: 0 8px 0 16px;
 }
 .aipanel > header button {
   display: grid;
@@ -23,6 +34,10 @@
   height: 28px;
   padding: 0;
   color: var(--muted);
+}
+.aipanel > header button svg.lucide {
+  width: 16px;
+  height: 16px;
 }
 .aipanel > header button[aria-pressed="true"] {
   background: var(--hover-strong);
@@ -38,6 +53,10 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.aiheading svg.lucide {
+  width: 16px;
+  height: 16px;
+}
 .aiheading svg.lucide,
 .aifab svg.lucide,
 .askbox > svg.lucide,
@@ -45,56 +64,72 @@
 .inlinesetup > svg.lucide {
   color: var(--ai);
 }
-.aiintro,
-.aiwelcome {
+.aiintro {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  text-align: center;
-}
-.aiintro {
-  flex: 1;
   justify-content: center;
+  gap: 12px;
   padding: 24px 32px;
   overflow: auto;
+  text-align: center;
 }
 .aiintro p {
+  max-width: 300px;
   margin: 0;
   color: var(--muted);
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.aiintro .primary {
+  margin-top: 4px;
 }
 .aiwelcome {
-  padding: 24px 0 8px;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 24px;
 }
 .aiintro h2,
 .aiwelcome h2 {
   font-size: 18px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.aiwelcome h2 {
+  padding: 0 4px;
 }
 .aiorb {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
   background: var(--ai-soft);
   color: var(--ai);
 }
+.aiwelcome .aiorb {
+  margin-left: 4px;
+}
 .aiorb svg.lucide {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .aisetup {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
   padding: 8px 8px 8px 12px;
-  border-radius: 8px;
-  background: var(--side);
+  border-radius: 10px;
+  background: var(--hover);
   color: var(--muted);
-  text-align: left;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .aisetup button {
   flex: none;
@@ -106,7 +141,6 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-top: 8px;
 }
 .aisuggest button,
 .inlinemenu button {
@@ -116,10 +150,15 @@
   min-height: 32px;
   padding: 0 10px;
 }
+.aisuggest button {
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
 .aisuggest svg.lucide,
 .inlinemenu svg.lucide,
 .aihistoryitem svg.lucide,
-.aiactions svg.lucide {
+.aitools svg.lucide {
   width: 16px;
   height: 16px;
   color: var(--muted);
@@ -130,15 +169,15 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 8px 16px 16px;
+  gap: 20px;
+  padding: 8px 16px 20px;
 }
 .aiuser {
   align-self: flex-end;
   max-width: 85%;
   padding: 8px 12px;
-  border-radius: 14px;
-  background: var(--hover);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--hover-strong);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -156,7 +195,8 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--muted);
 }
 .aisteps li {
@@ -169,91 +209,167 @@
   text-overflow: ellipsis;
 }
 .aisteps svg.lucide {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   color: var(--light);
 }
 .thinking {
+  width: fit-content;
   margin: 0;
-  color: var(--muted);
-  animation: thinking 1.4s ease-in-out infinite;
+  font-size: 13px;
+  color: transparent;
+  background: linear-gradient(
+      90deg,
+      var(--muted) 35%,
+      var(--text) 50%,
+      var(--muted) 65%
+    )
+    0 0 / 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: thinking 1.8s linear infinite;
 }
 @keyframes thinking {
-  50% {
-    opacity: 0.4;
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .thinking {
     animation: none;
+    color: var(--muted);
+    background: none;
+  }
+}
+.aitools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: -4px 0 0 -6px;
+}
+.aitools button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.aitools svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.aitools small {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--light);
+}
+@media (hover: hover) {
+  .aianswer:not([data-last]) .aitools {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .aianswer:not([data-last]):hover .aitools,
+  .aianswer:not([data-last]):focus-within .aitools {
+    opacity: 1;
   }
 }
 .aiactions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
-  margin-left: -6px;
-}
-.aiactions button {
-  display: flex;
-  align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 6px;
+  margin-top: 4px;
+}
+.aiactions button:not(.primary) {
+  min-height: 32px;
+  padding: 0 10px;
   font-size: 13px;
   color: var(--muted);
 }
-.aiactions button.primary {
-  margin-left: 6px;
-  padding: 0 10px;
-  color: var(--on-accent);
-}
 .aiactions button.primary svg.lucide {
-  color: inherit;
+  width: 15px;
+  height: 15px;
 }
-.aiactions small {
-  margin-left: auto;
+.sharedpages {
   font-size: 12px;
+}
+.sharedpages summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: -4px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 6px;
+  list-style: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sharedpages summary::-webkit-details-marker {
+  display: none;
+}
+@media (hover: hover) {
+  .sharedpages summary:hover {
+    background: var(--hover);
+  }
+}
+.sharedpages summary svg.lucide {
+  width: 14px;
+  height: 14px;
   color: var(--light);
+  transition: rotate 0.15s ease;
+}
+.sharedpages[open] summary svg.lucide {
+  rotate: 90deg;
+}
+.sharedpages > button {
+  display: block;
+  width: 100%;
+  padding: 3px 6px 3px 18px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
 }
 .aichanges {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 4px 8px;
-  margin-top: 8px;
   padding: 6px 6px 6px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .aichanges .sharedpages {
   flex: 1;
   min-width: 0;
-  margin-top: 0;
-  padding: 4px 0;
+  padding: 2px 0;
 }
 .aichanges .sharedpages summary {
-  cursor: pointer;
-}
-.aichanges .sharedpages button {
-  display: block;
-  max-width: 100%;
-  padding: 2px 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
+  min-height: 24px;
+  font-size: 13px;
+  color: var(--text);
 }
 .aichanges[data-undone] {
   box-shadow: none;
   padding-left: 0;
 }
+.aichanges[data-undone] .sharedpages summary {
+  color: var(--muted);
+}
 .undochanges {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
   border-radius: 6px;
   font-size: 13px;
@@ -270,13 +386,14 @@
 .aireview {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 8px;
+  gap: 2px;
+  padding: 10px 12px 12px;
+  border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--border-strong);
   font-size: 13px;
 }
 .aireview h4 {
+  margin-bottom: 4px;
   font-size: 13px;
   font-weight: 600;
 }
@@ -284,13 +401,29 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
+  min-height: 30px;
+  list-style: none;
   cursor: pointer;
+}
+.aireview summary::-webkit-details-marker {
+  display: none;
+}
+.aireview summary .trail {
+  width: 14px;
+  height: 14px;
+  color: var(--light);
+  transition: rotate 0.15s ease;
+}
+.aireview details[open] summary .trail {
+  rotate: 90deg;
 }
 .aireview pre {
   margin: 4px 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.aireview [role="alert"] {
   font-size: 12px;
 }
 .composer {
@@ -371,9 +504,51 @@ button.chip {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-left: -4px;
 }
 .aicontext .chip {
   min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 2px 0 8px;
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 12px;
+  color: var(--text);
+}
+.aicontext .chip svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.aicontext .chip button {
+  border-radius: 6px;
+  color: var(--muted);
+}
+.aicontext .agentchip,
+.aicontext .agentchip svg.lucide {
+  color: var(--ai);
+}
+.aicontext .agentchip {
+  background: var(--ai-soft);
+}
+.aicontext .excludedchip {
+  padding-right: 8px;
+  color: var(--muted);
+}
+.aicontext .suggestchip {
+  padding: 0 8px 0 6px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .aicontext .suggestchip:hover {
+    border-style: solid;
+    background: var(--hover);
+    color: var(--text);
+  }
 }
 .aicontext .chip .grow {
   min-width: 0;
@@ -382,24 +557,32 @@ button.chip {
   white-space: nowrap;
 }
 .aipicker {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: 240px;
+  max-height: min(280px, 50vh);
   overflow: auto;
-  padding: 4px;
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow: var(--shadow);
 }
 .aipicker input {
+  flex: none;
   margin-bottom: 4px;
 }
 .aipicker button {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 6px;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px;
   text-align: left;
 }
 .aipicker button .grow {
@@ -410,11 +593,12 @@ button.chip {
 }
 .aipicker svg.lucide {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
 }
 .aipicker small {
-  padding: 4px 6px;
+  padding: 4px 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -441,6 +625,57 @@ button.chip {
   font-size: 12px;
   color: var(--light);
 }
+.aipanel .composer {
+  position: relative;
+  gap: 8px;
+  padding: 10px 8px 8px 12px;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    0 1px 2px rgba(15, 15, 15, 0.04),
+    0 4px 14px rgba(15, 15, 15, 0.05);
+}
+.aipanel .composer:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 1px 2px rgba(15, 15, 15, 0.04),
+    0 4px 14px rgba(15, 15, 15, 0.05);
+}
+.aipanel .composer textarea {
+  min-height: 44px;
+}
+.aipanel .composerbar {
+  gap: 2px;
+  margin-left: -4px;
+}
+.aipanel .composerbar .select {
+  min-height: 28px;
+  margin: 0 auto 0 2px;
+  padding: 0 6px 0 8px;
+  border-radius: 8px;
+}
+.composericon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.composericon svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.composericon[aria-expanded="true"] {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+.composericon[aria-pressed="true"] {
+  background: var(--ai-soft);
+  color: var(--accent-text);
+}
 .webtoggle {
   display: inline-flex;
   align-items: center;
@@ -466,28 +701,35 @@ button.chip {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.websources,
-.sharedpages {
-  margin-top: 8px;
-  font-size: 12px;
-}
 .websources {
   display: grid;
-  gap: 4px;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.websources strong {
+  font-weight: 500;
+  color: var(--muted);
 }
 .websources a {
-  color: var(--accent);
+  color: var(--accent-text);
   overflow-wrap: anywhere;
+  text-decoration: none;
 }
-.websources small,
-.sharedpages summary {
-  color: var(--muted);
+@media (hover: hover) {
+  .websources a:hover {
+    text-decoration: underline;
+  }
+}
+.websources small {
+  color: var(--light);
 }
 .webnotice {
   display: block;
   padding-top: 4px;
   color: var(--muted);
   font-size: 11px;
+  line-height: 1.45;
 }
 .send {
   flex: none;
@@ -550,6 +792,25 @@ button.chip {
 .aihistoryitem small {
   font-size: 12px;
   color: var(--light);
+}
+.aitrash {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+@media (hover: hover) {
+  .aitrash {
+    opacity: 0;
+  }
+  .aihistoryitem:hover .aitrash,
+  .aitrash:focus-visible {
+    opacity: 1;
+  }
+}
+.aihistory > p.muted {
+  margin: 8px;
+  font-size: 13px;
 }
 .aisettings {
   gap: 2px;

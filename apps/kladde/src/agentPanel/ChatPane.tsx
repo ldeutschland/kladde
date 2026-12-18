@@ -114,7 +114,10 @@ function ChatComposer(props: ChatPaneProps) {
       draft={composer.draft}
       input={composer.input}
       typeDraft={attachments.typeDraft}
-      submit={() => void agent.send(composer.draft, chat.thread, chat.chat)}
+      submit={() => {
+        web.hideNotice();
+        void agent.send(composer.draft, chat.thread, chat.chat);
+      }}
       stop={agent.stop}
       template={templates.active}
       clearTemplate={templates.clear}
@@ -136,6 +139,7 @@ function ChatComposer(props: ChatPaneProps) {
       pickable={attachments.pickable}
       webSaving={web.saving}
       webError={web.error}
+      webNotice={web.notice}
       toggleWeb={() => void web.toggle(agent.stop)}
     />
   );

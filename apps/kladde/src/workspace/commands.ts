@@ -1,9 +1,10 @@
 import { Notebook, type Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
-import { command } from "../platform/native";
 import { saveFile } from "../files/attachments";
 import { download } from "../files/download";
+import { isFixedAiPage } from "../ai/fixedAiPages";
+import { CENTERED } from "./coverPosition";
 import type { ImageKey, Toast } from "./types";
 
 export const IMAGE_TYPES = [
@@ -55,9 +56,38 @@ export async function erasePage(book: Notebook, ask: Ask, t: T, target: Page) {
   });
 
   if (!confirmed) return;
-  await book.erase(book.branch(target.id), (doomed) =>
-    command("forget", { id: doomed }),
+  await eraseBranches(book, [target.id]);
+}
+
+export function trashedRoots(book: Notebook) {
+  return Array.from(book.pages.values()).filter(
+    (p) =>
+      p.archived &&
+      !(p.parent && book.pages.get(p.parent)?.archived === p.archived),
   );
+}
+
+export async function emptyTrash(book: Notebook, ask: Ask, t: T) {
+  const confirmed = await ask(t("emptyTrashQuestion"), undefined, {
+    detail: t("emptyTrashDetail"),
+    action: t("emptyTrash"),
+    danger: true,
+  });
+
+  if (!confirmed) return;
+  await book.pages.whole();
+  await eraseBranches(
+    book,
+    trashedRoots(book).map((root) => root.id),
+  );
+}
+
+async function eraseBranches(book: Notebook, roots: string[]) {
+  const erasable = roots
+    .flatMap((root) => book.branch(root))
+    .filter((id) => !isFixedAiPage(book, id));
+
+  await book.eraseMany(erasable);
 }
 
 export async function exportPage(book: Notebook, t: T, target: Page) {
@@ -80,7 +110,12 @@ export async function savePageImage(
   const owner = await book.load(target);
   const reference = await saveFile(book, owner, file);
 
-  await book.change(target, { [key]: reference });
+  await book.change(
+    target,
+    key === "cover"
+      ? { cover: reference, coverPosition: CENTERED }
+      : { icon: reference },
+  );
 }
 
 export async function movePage(

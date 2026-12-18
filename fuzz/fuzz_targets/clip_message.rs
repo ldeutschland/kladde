@@ -120,7 +120,14 @@ fn after_frames<'a>(stream: &'a [u8], frames: &[Vec<u8>]) -> &'a [u8] {
 }
 
 fn expected_end(rest: &[u8], limit: usize) -> Option<io::ErrorKind> {
-    let (header, body) = rest.split_first_chunk::<HEADER>()?;
+    if rest.is_empty() {
+        return None;
+    }
+
+    let Some((header, body)) = rest.split_first_chunk::<HEADER>() else {
+        return Some(io::ErrorKind::UnexpectedEof);
+    };
+
     let size = u32::from_ne_bytes(*header) as usize;
 
     if size == 0 || size > limit {

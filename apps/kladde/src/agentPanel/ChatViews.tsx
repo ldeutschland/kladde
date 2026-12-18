@@ -152,6 +152,7 @@ export function ChatHistory({
             <small>{new Date(book.editedAt(p)).toLocaleDateString(lang)}</small>
           </button>
           <button
+            className="aitrash"
             aria-label={t("toTrash")}
             title={t("toTrash")}
             onClick={async () => {

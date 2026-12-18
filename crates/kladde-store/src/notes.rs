@@ -1,4 +1,8 @@
-use crate::{Error, Note, Store, history, listing, private_state::SET_STATE, search, uuid_col};
+use crate::{
+    Error, Note, Store, deletions::IS_ERASED, drive_files, history, listing,
+    private_state::SET_STATE, roots, search, uuid_col,
+};
+
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
@@ -85,11 +89,24 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
+    pub fn recent_pages(&self, space: Option<Uuid>, limit: u32) -> Result<Vec<Uuid>, Error> {
+        Ok(self
+            .0
+            .prepare(RECENT_PAGES)?
+            .query_map(params![space.map(|id| id.to_string()), limit], |r| {
+                uuid_col(r, 0)
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
     pub fn backlinks(&self, id: Uuid) -> Result<Vec<Uuid>, Error> {
         Ok(self.0.prepare("SELECT source FROM backlinks JOIN notes ON source=id WHERE target=?1 AND archived=0")?.query_map([id.to_string()],|r|uuid_col(r,0))?.collect::<Result<_,_>>()?)
     }
 }
 
+const RECENT_PAGES: &str = "SELECT n.id FROM notes n LEFT JOIN save_times s ON s.id=n.id
+     WHERE n.archived=0 AND n.kind IN ('page','row','database') AND (?1 IS NULL OR n.space=?1)
+     ORDER BY coalesce(s.time,0) DESC,n.rowid DESC LIMIT ?2";
 const MAX_SAVED_NOTES: usize = 50000;
 const MAX_TITLE_BYTES: usize = 2048;
 const MAX_BODY_BYTES: usize = 2_000_000;
@@ -97,9 +114,15 @@ const MAX_DATA_BYTES: usize = 4_194_304;
 const MAX_PROPS_BYTES: usize = 262144;
 pub(crate) const MAX_LINKS: usize = 4096;
 
-fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(), Error> {
+pub(crate) fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(), Error> {
     refuse_deleted(tx, note.id)?;
     check_note(note)?;
+    roots::check_fit(tx, note)?;
+
+    if note.kind == roots::FILE {
+        drive_files::check_file(&note.data)?;
+    }
+
     let id = note.id.to_string();
     let old = Store::read_note(tx, note.id)?;
 
@@ -130,11 +153,7 @@ fn save_note(tx: &Connection, note: &Note, now: i64, remote: bool) -> Result<(),
 }
 
 fn refuse_deleted(tx: &Connection, id: Uuid) -> Result<(), Error> {
-    if tx.query_row(
-        "SELECT exists(SELECT 1 FROM deletions WHERE id=?1)",
-        [id.to_string()],
-        |row| row.get::<_, bool>(0),
-    )? {
+    if tx.query_row(IS_ERASED, [id.to_string()], |row| row.get::<_, bool>(0))? {
         return Err(Error::Conflict);
     }
 
@@ -153,11 +172,8 @@ pub(crate) fn check_note(note: &Note) -> Result<(), Error> {
         || note.props.len() > MAX_PROPS_BYTES
         || note.links.len() > MAX_LINKS
         || note.parent == Some(note.id)
-        || !matches!(
-            note.kind.as_str(),
-            "workspace" | "page" | "row" | "database" | "chat" | "index"
-        )
-        || (note.kind == "workspace") != (note.id == note.space)
+        || !roots::is_known(&note.kind)
+        || roots::is_root(&note.kind) != (note.id == note.space)
     {
         return Err(Error::Invalid);
     }
@@ -182,7 +198,7 @@ fn write_note(tx: &Connection, note: &Note, id: &str, rev: i64, now: i64) -> Res
     search::refresh_files(tx, note)?;
     listing::refresh(tx, note)?;
     listing::mark_row(tx, note)?;
-    search::index_words(tx, id)?;
+    search::index_words(tx, note.id)?;
 
     replace_backlinks(tx, id, &note.links)
 }

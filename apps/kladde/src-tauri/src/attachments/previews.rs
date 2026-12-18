@@ -1,35 +1,60 @@
 use super::{
-    file_reading::{FileReadError, file_bytes},
-    text_and_previews,
+    file_reading::FileReadError,
+    pdf_documents::{self, Loaded},
+    text_and_previews::{self, PREVIEW_EDGE, THUMBNAIL_EDGE},
 };
 
 use crate::notebook::vault::Vault;
-use tauri::{AppHandle, State};
+use serde::{Deserialize, Serialize};
+use std::{ops::Range, time::Duration};
+use tauri::{AppHandle, State, ipc::Response};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const MAX_FOUND_TERM: usize = 2048;
+const REGION_EDGE: usize = 4096;
+const SMALLEST_REGION: f32 = 0.005;
+const REGION_SLACK: f32 = 0.001;
+const INVALID_REGION: &str = "Invalid page region";
+const INVALID_PAGES: &str = "Invalid page range";
+const MAX_PAGE_LINES: usize = 4000;
+const MAX_LINE_BYTES: usize = 4096;
+const BOX_SLACK: f32 = 0.05;
+const QUARTER_TURNS: [u16; 4] = [0, 90, 180, 270];
 const PAGE_BREAK: char = '\u{c}';
 const PARTIAL: &str = "partial";
+const SEARCH_UNAVAILABLE: &str = "File search unavailable";
+const SEARCH_BUDGET: Duration = Duration::from_millis(150);
 
-async fn attachment_bytes(
+async fn loaded(
     app: &AppHandle,
     vault: &Vault,
     space: Uuid,
     doc: Uuid,
     file: Uuid,
-) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-    file_bytes(app, vault, space, doc, file)
+) -> Result<Loaded, String> {
+    pdf_documents::load(app, vault, space, doc, file)
         .await
         .map_err(FileReadError::reason)
 }
 
 type Preview = Option<(usize, String)>;
+type Jpeg = Option<(usize, Vec<u8>)>;
 
-async fn rendered(render: impl FnOnce() -> Preview + Send + 'static) -> Result<Preview, String> {
-    tokio::task::spawn_blocking(render)
-        .await
-        .map_err(|_| "File preview unavailable".into())
+async fn page_jpeg(loaded: Loaded, index: usize, edge: usize) -> Result<Jpeg, String> {
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::preview_jpeg(&pdf, index, edge),
+        Loaded::Other(bytes) => text_and_previews::preview_jpeg(&bytes, index, edge),
+        Loaded::Unreadable => None,
+    })
+    .await
+    .map_err(|_| "File preview unavailable".into())
+}
+
+async fn page_preview(loaded: Loaded, index: usize, edge: usize) -> Result<Preview, String> {
+    Ok(text_and_previews::as_base64(
+        page_jpeg(loaded, index, edge).await?,
+    ))
 }
 
 #[tauri::command]
@@ -41,10 +66,144 @@ pub async fn preview_attachment(
     file: Uuid,
     index: usize,
 ) -> Result<Preview, String> {
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-    rendered(move || text_and_previews::preview(&bytes, index, text_and_previews::PREVIEW_EDGE))
-        .await
+    page_preview(loaded, index, PREVIEW_EDGE).await
+}
+
+#[tauri::command]
+pub async fn page_picture(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    index: usize,
+    edge: usize,
+) -> Result<Response, String> {
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+    let edge = edge.clamp(THUMBNAIL_EDGE, PREVIEW_EDGE);
+    let jpeg = page_jpeg(loaded, index, edge).await?;
+
+    Ok(Response::new(
+        jpeg.map(|(_, bytes)| bytes).unwrap_or_default(),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageArea {
+    index: usize,
+    region: [f32; 4],
+    edge: usize,
+}
+
+fn valid_region(region: &[f32; 4]) -> bool {
+    let [x, y, width, height] = *region;
+
+    region.iter().all(|value| value.is_finite())
+        && x >= 0.0
+        && y >= 0.0
+        && width >= SMALLEST_REGION
+        && height >= SMALLEST_REGION
+        && x + width <= 1.0 + REGION_SLACK
+        && y + height <= 1.0 + REGION_SLACK
+}
+
+#[tauri::command]
+pub async fn page_region(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    area: PageArea,
+) -> Result<Response, String> {
+    if !valid_region(&area.region) {
+        return Err(INVALID_REGION.into());
+    }
+
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+    let edge = area.edge.clamp(THUMBNAIL_EDGE, REGION_EDGE);
+    let jpeg = tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::region_jpeg(&pdf, area.index, &area.region, edge),
+        Loaded::Other(_) | Loaded::Unreadable => None,
+    })
+    .await
+    .map_err(|_| "File preview unavailable")?;
+
+    Ok(Response::new(
+        jpeg.map(|(_, bytes)| bytes).unwrap_or_default(),
+    ))
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct PageLine {
+    t: String,
+    b: [f32; 4],
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct PageText {
+    r: u16,
+    l: Vec<PageLine>,
+}
+
+fn valid_line(line: &PageLine) -> bool {
+    let [x, y, width, height] = line.b;
+    let inside = |value: f32| (-BOX_SLACK..=1.0 + BOX_SLACK).contains(&value);
+
+    !line.t.is_empty()
+        && line.t.len() <= MAX_LINE_BYTES
+        && !line.t.contains('\0')
+        && line.b.iter().all(|value| value.is_finite())
+        && inside(x)
+        && inside(y)
+        && width > 0.0
+        && height > 0.0
+        && inside(x + width)
+        && inside(y + height)
+}
+
+fn checked_text(json: &[u8]) -> PageText {
+    let Ok(text) = serde_json::from_slice::<PageText>(json) else {
+        return PageText::default();
+    };
+
+    if !QUARTER_TURNS.contains(&text.r) {
+        return PageText::default();
+    }
+
+    PageText {
+        r: text.r,
+        l: text
+            .l
+            .into_iter()
+            .filter(valid_line)
+            .take(MAX_PAGE_LINES)
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub async fn page_text(
+    app: AppHandle,
+    vault: State<'_, Vault>,
+    space: Uuid,
+    doc: Uuid,
+    file: Uuid,
+    index: usize,
+) -> Result<PageText, String> {
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::text_lines(&pdf, index)
+            .map(|json| checked_text(&json))
+            .unwrap_or_default(),
+        Loaded::Other(_) | Loaded::Unreadable => PageText::default(),
+    })
+    .await
+    .map_err(|_| SEARCH_UNAVAILABLE.into())
 }
 
 #[tauri::command]
@@ -58,11 +217,15 @@ pub async fn find_in_attachment(
     term: String,
 ) -> Result<Vec<text_and_previews::FoundBox>, String> {
     check_term(&term)?;
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-    tokio::task::spawn_blocking(move || text_and_previews::found_boxes(&bytes, index, &term))
-        .await
-        .map_err(|_| "File search unavailable".into())
+    tokio::task::spawn_blocking(move || match loaded {
+        Loaded::Pdf(pdf) => pdf_documents::found_boxes(&pdf, index, &term),
+        Loaded::Other(bytes) => text_and_previews::found_boxes(&bytes, index, &term),
+        Loaded::Unreadable => Vec::new(),
+    })
+    .await
+    .map_err(|_| SEARCH_UNAVAILABLE.into())
 }
 
 fn check_term(term: &str) -> Result<(), String> {
@@ -101,6 +264,54 @@ fn covered_pages(text: &str, status: &str) -> usize {
     pages
 }
 
+#[derive(Serialize)]
+pub struct FoundPages {
+    matches: Vec<text_and_previews::FoundMatch>,
+    next: usize,
+    pages: usize,
+}
+
+fn found_pages(
+    loaded: Loaded,
+    term: &str,
+    indexed: &text_and_previews::IndexedText,
+    wanted: Range<usize>,
+) -> FoundPages {
+    match loaded {
+        Loaded::Pdf(pdf) => {
+            let found = pdf_documents::found_matches(&pdf, term, indexed, wanted, SEARCH_BUDGET);
+
+            FoundPages {
+                matches: found.matches,
+                next: found.next,
+                pages: found.pages,
+            }
+        }
+        Loaded::Other(bytes) if wanted.start == 0 && wanted.end > 0 => FoundPages {
+            matches: text_and_previews::found_matches(&bytes, term, indexed),
+            next: 1,
+            pages: 1,
+        },
+        Loaded::Other(_) => FoundPages {
+            matches: Vec::new(),
+            next: 1,
+            pages: 1,
+        },
+        Loaded::Unreadable => FoundPages {
+            matches: Vec::new(),
+            next: 0,
+            pages: 0,
+        },
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchedPages {
+    first: usize,
+    end: usize,
+}
+
 #[tauri::command]
 pub async fn find_all_in_attachment(
     app: AppHandle,
@@ -109,18 +320,27 @@ pub async fn find_all_in_attachment(
     doc: Uuid,
     file: Uuid,
     term: String,
-) -> Result<Vec<text_and_previews::FoundMatch>, String> {
+    pages: SearchedPages,
+) -> Result<FoundPages, String> {
     check_term(&term)?;
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
-    let (text, pages) = indexed_text(&app, &vault, space, doc, file);
+
+    if pages.first > pages.end {
+        return Err(INVALID_PAGES.into());
+    }
+
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
+    let (text, known) = indexed_text(&app, &vault, space, doc, file);
 
     tokio::task::spawn_blocking(move || {
-        let indexed = text_and_previews::IndexedText { text: &text, pages };
+        let indexed = text_and_previews::IndexedText {
+            text: &text,
+            pages: known,
+        };
 
-        text_and_previews::found_matches(&bytes, &term, &indexed)
+        found_pages(loaded, &term, &indexed, pages.first..pages.end)
     })
     .await
-    .map_err(|_| "File search unavailable".into())
+    .map_err(|_| SEARCH_UNAVAILABLE.into())
 }
 
 #[tauri::command]
@@ -132,11 +352,9 @@ pub async fn attachment_thumbnail(
     file: Uuid,
     index: Option<usize>,
 ) -> Result<Preview, String> {
-    let bytes = attachment_bytes(&app, &vault, space, doc, file).await?;
-    let index = index.unwrap_or_default();
+    let loaded = loaded(&app, &vault, space, doc, file).await?;
 
-    rendered(move || text_and_previews::preview(&bytes, index, text_and_previews::THUMBNAIL_EDGE))
-        .await
+    page_preview(loaded, index.unwrap_or_default(), THUMBNAIL_EDGE).await
 }
 
 #[cfg(test)]

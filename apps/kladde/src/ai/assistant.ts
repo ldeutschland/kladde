@@ -8,7 +8,15 @@ import {
   type ToolDelta,
 } from "./toolCalls";
 
-export type Provider = "openrouter" | "local";
+export type Provider =
+  "local" | "openrouter" | "anthropic" | "openai" | "compatible";
+export const PROVIDERS: Provider[] = [
+  "local",
+  "openrouter",
+  "anthropic",
+  "openai",
+  "compatible",
+];
 export interface Policy {
   enabled: boolean;
   zdr: boolean;
@@ -32,8 +40,22 @@ export function providerOf(policy: Policy): Provider {
   return policy.provider ?? "openrouter";
 }
 
+export function isProvider(value: string): value is Provider {
+  return (PROVIDERS as string[]).includes(value);
+}
+
 export function onDevice(policy: Policy) {
   return providerOf(policy) === "local";
+}
+
+export function viaOpenrouter(policy: Policy) {
+  return providerOf(policy) === "openrouter";
+}
+
+const WEB_SEARCH_PROVIDERS: Provider[] = ["openrouter", "anthropic", "openai"];
+
+export function offersWebSearch(provider: Provider) {
+  return WEB_SEARCH_PROVIDERS.includes(provider);
 }
 
 export function aiReady(policy: Policy) {
@@ -111,12 +133,8 @@ export function savePolicy(space: string, settings: Policy) {
   return command("ai_settings", { space, settings });
 }
 
-let modelsLoaded = false;
-
 export async function loadModels(space: string) {
   const list = await command<{ id: unknown }[]>("ai_models", { space });
-
-  modelsLoaded = true;
 
   return list
     .map((model) => model.id)
@@ -124,9 +142,7 @@ export async function loadModels(space: string) {
     .slice(0, 1000);
 }
 
-export async function startRun(space: string) {
-  if (!modelsLoaded) await loadModels(space);
-
+export function startRun(space: string) {
   return command<string>("ai_start", { space });
 }
 

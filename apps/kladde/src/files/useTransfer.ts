@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { Notebook } from "../notebook/notebook";
 import { copyPages } from "../notebook/copyPages";
-import { command } from "../platform/native";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
-import { restoreBackup } from "./backup";
+import { backupActions } from "./backupActions";
 import { download } from "./download";
 import { importFiles } from "./importFiles";
 import { zipNotebook } from "./zipNotebook";
 
-export const BACKUP_SUFFIX = ".kladde";
+export { BACKUP_SUFFIX } from "./backupActions";
+
 const BACKUP_NAME = "Kladde.kladde";
 
 interface TransferOptions {
@@ -25,7 +25,7 @@ function reason(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function useTransferTask() {
+export function useTransferTask() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -89,48 +89,8 @@ export function useTransfer(options: TransferOptions) {
       setMessage(t("exported"));
     });
 
-  async function backup() {
-    const password = await ask(t("backup"), "", {
-      secret: true,
-      placeholder: t("password") + " (≥12)",
-      action: t("save"),
-    });
-
-    if (!password) return;
-    await work(async () => {
-      await book.flush();
-      const saved = await command<string>("export_backup", {
-        space: book.id,
-        password,
-        name: BACKUP_NAME,
-      });
-
-      setMessage(t("backupSaved").replace("{name}", saved));
-    });
-  }
-
-  async function restore(list: File[]) {
-    const file = list[0];
-
-    if (!file.name.toLowerCase().endsWith(BACKUP_SUFFIX)) {
-      setMessage(t("restoreWrongFile"));
-
-      return;
-    }
-
-    const password = await ask(t("password"), "", {
-      secret: true,
-      action: t("restore"),
-    });
-
-    if (!password) return;
-    await work(async () => {
-      await restoreBackup(file, password, (done) =>
-        setMessage(Math.round(done * 100) + " %"),
-      );
-      location.reload();
-    });
-  }
+  const { backup: backUp, restore } = backupActions({ task, t, ask });
+  const backup = () => backUp(book, BACKUP_NAME);
 
   return { ...task, ...bookMove, importList, exportAll, backup, restore };
 }

@@ -84,6 +84,19 @@ fn format_key(access: &Access) -> String {
     format!("relay:{}:format", access.account)
 }
 
+pub(super) fn is_drive(local: &impl Local, access: &Access) -> Result<bool, Error> {
+    let root = local.with(|store| store.root_kind(access.space))?;
+
+    Ok(root.as_deref() == Some(kladde_store::DRIVE))
+}
+
+fn space_format(local: &impl Local, access: &Access) -> Result<u8, Error> {
+    Ok(match is_drive(local, access)? {
+        true => compat::DRIVE_FORMAT,
+        false => compat::NOTEBOOK_FORMAT,
+    })
+}
+
 pub(super) fn known_format(local: &impl Local, access: &Access) -> Result<u8, Error> {
     let stored = local.with(|store| store.state(&format_key(access)))?;
     let format = stored.and_then(|bytes| bytes.first().copied());
@@ -117,10 +130,11 @@ pub(super) async fn agree_on_format(
     report: &mut Report,
 ) -> Result<(), Error> {
     let format = writable_format(client, access, relay).await?;
+    let needed = space_format(local, access)?;
     let lagging = [
         (relay.behind, SERVER_BEHIND),
         (
-            relay.offers(Feature::Formats) && format < compat::FORMAT,
+            relay.offers(Feature::Formats) && format < needed,
             DEVICE_BEHIND,
         ),
     ];

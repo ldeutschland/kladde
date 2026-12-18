@@ -131,6 +131,28 @@ pub fn erase_blob_message(
     super::encode(&(b"kladde/v1/erase-blob", account, space, blob))
 }
 
+pub const MAX_ERASURES: usize = 400;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedErasure {
+    pub id: Uuid,
+    pub proof: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Erasures {
+    pub docs: Vec<SignedErasure>,
+    pub blobs: Vec<SignedErasure>,
+}
+
+impl Erasures {
+    pub fn count(&self) -> usize {
+        self.docs.len() + self.blobs.len()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Erase {
@@ -236,6 +258,14 @@ pub struct Tombstone {
     pub doc: Uuid,
     pub device: Uuid,
     pub proof: Vec<u8>,
+}
+
+pub const BLOB_PAGE: u32 = 4096;
+
+#[derive(Serialize, Deserialize)]
+pub struct BlobPage<T> {
+    pub blobs: Vec<T>,
+    pub next: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize)]

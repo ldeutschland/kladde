@@ -4,6 +4,9 @@ import {
   BookCopy,
   ChevronRight,
   Cloud,
+  DatabaseBackup,
+  HardDrive,
+  Keyboard,
   LifeBuoy,
   Monitor,
   Moon,
@@ -35,11 +38,14 @@ export interface SettingsActions {
   sync: () => void;
   ai: () => void;
   semantic: () => void;
+  drive: () => void;
   transfer: () => void;
+  snapshots: () => void;
   clipper: () => void;
   privacy: () => void;
   licenses: () => void;
   support: () => void;
+  shortcuts: () => void;
   books: () => void;
   newBook: () => void;
   open: (target: string | null) => Promise<void>;
@@ -124,9 +130,19 @@ function WorkspaceSettings({
           <ChevronRight className="trail" />
         </button>
         <SemanticEntry book={book} t={t} open={actions.semantic} />
+        <button onClick={actions.drive}>
+          <HardDrive />
+          {t("drive")}
+          <ChevronRight className="trail" />
+        </button>
         <button onClick={actions.transfer}>
           <ArrowLeftRight />
           {t("transfer")}
+          <ChevronRight className="trail" />
+        </button>
+        <button onClick={actions.snapshots}>
+          <DatabaseBackup />
+          {t("snapshots")}
           <ChevronRight className="trail" />
         </button>
         <Suspense fallback={null}>
@@ -166,6 +182,14 @@ function AppSettings({
     <>
       <h3>{t("app")}</h3>
       <section className="settinggroup">
+        {!mobile && (
+          <button aria-keyshortcuts="Meta+?" onClick={actions.shortcuts}>
+            <Keyboard />
+            {t("shortcuts")}
+            <kbd aria-hidden="true">⌘?</kbd>
+            <ChevronRight className="trail" />
+          </button>
+        )}
         {(mobile || BROWSER_EXTENSION) && (
           <button onClick={actions.clipper}>
             <Scissors />
@@ -219,7 +243,7 @@ export function SettingsPanel({
       title={t("settings")}
       t={t}
       close={actions.close}
-      className="settingspanel"
+      className="settingspanel settingspage"
     >
       <div className="settings">
         <WorkspaceSettings

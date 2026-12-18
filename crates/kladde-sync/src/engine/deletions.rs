@@ -3,7 +3,8 @@ use super::relay_requests::{proof, require_success, signed_call, signed_request}
 use crate::{Error, Origin, account::Access};
 use kladde_protocol::{
     account::{
-        PROOF_HEADER, discard_message, erase_blob_message, purge_message, remove_space_message,
+        Erasures, MAX_ERASURES, PROOF_HEADER, SignedErasure, discard_message, erase_blob_message,
+        purge_message, remove_space_message,
     },
     compat::Side,
 };
@@ -73,12 +74,14 @@ pub async fn remove_space(
     Ok(())
 }
 
+type Done<'a> = dyn Fn(&mut Store, Uuid) -> Result<(), kladde_store::Error> + Sync + 'a;
+
 async fn purge_all(
     client: &reqwest::Client,
     access: &Access,
     ids: Vec<Uuid>,
     erased: Erased,
-    done: impl Fn(&mut Store, Uuid) -> Result<(), kladde_store::Error>,
+    done: &Done<'_>,
     local: &impl Local,
 ) -> Result<Vec<Uuid>, Error> {
     let mut refused = Vec::new();
@@ -87,6 +90,78 @@ async fn purge_all(
         match erase(client, access, erased, id).await {
             Ok(()) => local.with(|store| done(store, id))?,
             Err(Error::Denied) => refused.push(id),
+            Err(e) => return Err(e),
+        }
+    }
+
+    Ok(refused)
+}
+
+fn signed_erasures(
+    access: &Access,
+    erased: Erased,
+    ids: &[Uuid],
+) -> Result<Vec<SignedErasure>, Error> {
+    ids.iter()
+        .map(|id| {
+            let message = erased.message(access, *id)?;
+
+            Ok(SignedErasure {
+                id: *id,
+                proof: proof(access, &message),
+            })
+        })
+        .collect()
+}
+
+async fn erase_batch(
+    client: &reqwest::Client,
+    access: &Access,
+    erased: Erased,
+    ids: &[Uuid],
+) -> Result<(), Error> {
+    let signed = signed_erasures(access, erased, ids)?;
+    let body = match erased {
+        Erased::Docs => Erasures {
+            docs: signed,
+            blobs: Vec::new(),
+        },
+        Erased::Blobs => Erasures {
+            docs: Vec::new(),
+            blobs: signed,
+        },
+    };
+
+    let url = Origin::parse(&access.origin)?
+        .0
+        .join(&format!("v1/spaces/{}/erasures", access.space))
+        .map_err(|_| Error::Url)?;
+    let reply = client
+        .post(url)
+        .bearer_auth(&access.token)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| Error::Network)?;
+
+    require_success(reply).map(drop)
+}
+
+async fn purge_batched(
+    client: &reqwest::Client,
+    access: &Access,
+    ids: Vec<Uuid>,
+    erased: Erased,
+    done: &Done<'_>,
+    local: &impl Local,
+) -> Result<Vec<Uuid>, Error> {
+    let mut refused = Vec::new();
+
+    for batch in ids.chunks(MAX_ERASURES) {
+        match erase_batch(client, access, erased, batch).await {
+            Ok(()) => local.with(|store| batch.iter().try_for_each(|id| done(store, *id)))?,
+            Err(Error::Denied) => refused
+                .extend(purge_all(client, access, batch.to_vec(), erased, done, local).await?),
             Err(e) => return Err(e),
         }
     }
@@ -134,7 +209,7 @@ async fn purge_singly(
 ) -> Result<Vec<Uuid>, Error> {
     let done = |store: &mut Store, id: Uuid| store.discarded(&[id]);
 
-    purge_all(client, access, ids, Erased::Docs, done, local).await
+    purge_all(client, access, ids, Erased::Docs, &done, local).await
 }
 
 fn locate_texts(local: &impl Local, access: &Access) -> Result<(), Error> {
@@ -188,22 +263,15 @@ pub(super) async fn push_deletions(
 ) -> Result<Vec<Uuid>, Error> {
     let space = access.space;
     let docs = publishable_deletions(local, space)?;
-    let mut refused = purge_all(
-        client,
-        access,
-        docs,
-        Erased::Docs,
-        |store, id| store.deleted(id),
-        local,
-    )
-    .await?;
+    let deleted = |store: &mut Store, id: Uuid| store.deleted(id);
+    let mut refused = purge_batched(client, access, docs, Erased::Docs, &deleted, local).await?;
 
     refused.extend(discard_rows(local, client, access).await?);
     locate_texts(local, access)?;
     let files = local.with(|store| store.erased_files(space))?;
-    let erase = |store: &mut Store, id| store.file_erased(space, id);
+    let erase = |store: &mut Store, id: Uuid| store.file_erased(space, id);
 
-    refused.extend(purge_all(client, access, files, Erased::Blobs, erase, local).await?);
+    refused.extend(purge_batched(client, access, files, Erased::Blobs, &erase, local).await?);
 
     Ok(refused)
 }

@@ -1,11 +1,11 @@
 import { useMemo, useRef, type KeyboardEvent } from "react";
-import { useFoundMarks } from "./foundMarks";
-import type { PdfInfo } from "./pdfPages";
+import { useFoundMarks, type FoundView } from "./foundMarks";
+import type { PdfInfo, PdfSource } from "./pdfPages";
 import type { T } from "../locale/locale";
 import { fileId, type ViewerProps } from "./viewing";
 import { NO_PAGES, originalPages, type PageDraft } from "./pdfDraft";
 import { usePdfInfo } from "./usePdfInfo";
-import { useCurrentPage, usePageJump } from "./usePdfScroll";
+import { usePageJump, usePagesInView } from "./usePdfScroll";
 import { usePageEdits } from "./usePageEdits";
 import { useEditSave } from "./useEditSave";
 import { useEditSession } from "./useEditSession";
@@ -13,10 +13,16 @@ import { usePens } from "./usePens";
 import { useStage, useStageSize } from "./useStage";
 import { useZoom } from "./useZoom";
 import { findShortcut, isTyping, viewerKeys } from "./viewerKeys";
-import { shownMarks, useFileFind, useJumpToPageOnlyMatch } from "./useFileFind";
+import {
+  shownMarks,
+  useFileFind,
+  useRevealedMatch,
+  type FileFind,
+} from "./useFileFind";
 import { FileFindBar } from "./FileFindBar";
 import { savePdf } from "./savePdf";
 import { ViewerFrame } from "./ViewerFrame";
+import { FileArrival } from "./FileArrival";
 import { ViewerEnd } from "./ViewerEnd";
 import { MarkTools, ZoomControls } from "./ViewerControls";
 import { PageActions, Pager, PdfPage, Thumb } from "./PdfPageViews";
@@ -25,8 +31,20 @@ const PADDING = 24;
 const PHONE_PADDING = 8;
 const ARROW_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
+function useLocatedMatch(source: PdfSource, find: FileFind) {
+  const { match, open, settled } = find;
+  const sought = open && settled && match && !match.boxes.length;
+  const page = sought ? match.page : 0;
+  const marks = useFoundMarks(source, page, sought ? find.query.trim() : "");
+
+  return useMemo(
+    () => (sought && marks.boxes.length ? { page, marks } : undefined),
+    [sought, page, marks],
+  );
+}
+
 function usePdfViewer(props: ViewerProps) {
-  const { book, entry, target, t, mobile } = props;
+  const { book, entry, target, mobile } = props;
   const source = useMemo(
     () => ({ space: book.id, doc: entry.id, file: fileId(target.url) }),
     [book.id, entry.id, target.url],
@@ -36,23 +54,20 @@ function usePdfViewer(props: ViewerProps) {
   const size = useStageSize(stage.element);
   const zoom = useZoom(stage);
   const pens = usePens(mobile ? "hand" : "pen");
-  const info = usePdfInfo(source);
+  const { info, waiting } = usePdfInfo(source);
   const foundPage = target.page ?? 0;
   const found = useFoundMarks(source, foundPage, target.found);
   const originals = useMemo(() => originalPages(info), [info]);
-  const session = useEditSession<PageDraft[]>(
-    NO_PAGES,
-    !!target.edit,
-    props.close,
-    t,
-  );
+  const session = useEditSession<PageDraft[]>(NO_PAGES, props);
   const { history, editing } = session;
-  const saver = useEditSave(props, (copy) =>
-    savePdf(props, source, history.state, copy),
-  );
   const edits = usePageEdits(history, info, editing);
   const pages = editing ? history.state : originals;
-  const current = useCurrentPage(stage.element, column, pages.length);
+  const view = usePagesInView(stage.element, column, pages.length);
+  const { current } = view;
+  const saver = useEditSave(props, async (copy) => ({
+    ...(await savePdf(props, source, history.state, copy)),
+    page: current,
+  }));
   const find = useFileFind(source, target.found ?? "", current);
   const padding = mobile ? PHONE_PADDING : PADDING;
   const go = usePageJump({
@@ -64,7 +79,9 @@ function usePdfViewer(props: ViewerProps) {
     startPage: target.page,
   });
 
-  useJumpToPageOnlyMatch(find, go);
+  const located = useLocatedMatch(source, find);
+
+  useRevealedMatch(find, go);
 
   return {
     source,
@@ -74,6 +91,7 @@ function usePdfViewer(props: ViewerProps) {
     zoom,
     pens,
     info,
+    waiting,
     foundPage,
     found,
     originals,
@@ -82,7 +100,9 @@ function usePdfViewer(props: ViewerProps) {
     edits,
     pages,
     current,
+    view,
     find,
+    located,
     padding,
     go,
   };
@@ -119,8 +139,11 @@ function ThumbRail({ viewer, info, t }: PartProps) {
   );
 }
 
-function marksOn(viewer: PdfViewerState, page: number) {
+function marksOn(viewer: PdfViewerState, page: number): FoundView | undefined {
+  const { located } = viewer;
   const revealed = page === viewer.foundPage ? viewer.found : undefined;
+
+  if (located?.page === page) return { marks: located.marks, centered: true };
 
   return shownMarks(viewer.find, page, revealed);
 }
@@ -147,6 +170,7 @@ function PdfColumn({ viewer, info, t }: PartProps) {
           zoom={viewer.zoom.zoom}
           stage={viewer.stage.ref}
           editing={editing}
+          reading={index >= viewer.view.first && index <= viewer.view.last}
           pens={viewer.pens}
           change={edits.changeMarks}
           t={t}
@@ -216,7 +240,7 @@ export function PdfViewer(props: ViewerProps) {
           viewer={props}
           session={session}
           saving={viewer.saver.saving}
-          editable={!!info?.editable}
+          editable={!!info?.editable && !props.target.readOnly}
           edit={() => session.start(viewer.originals)}
           save={viewer.saver.save}
           find={find.show}
@@ -238,9 +262,12 @@ export function PdfViewer(props: ViewerProps) {
       {info ? (
         <PdfColumn viewer={viewer} info={info} t={t} />
       ) : (
-        <p className="viewernote" role="status">
-          {t(info === undefined ? "previewLoading" : "noFilePreview")}
-        </p>
+        <FileArrival
+          doc={props.entry.id}
+          waiting={viewer.waiting}
+          failed={info === null}
+          t={t}
+        />
       )}
       {session.asking}
     </ViewerFrame>

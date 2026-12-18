@@ -106,7 +106,32 @@ pub fn create(app: &AppHandle, name: &str) -> Result<(PathBuf, File), String> {
     create_new(&folder(app)?, &clean_name(name))
 }
 
-fn shown_name(path: &Path) -> String {
+pub fn create_in(folder: &Path, name: &str) -> Result<(PathBuf, File), String> {
+    create_new(folder, &clean_name(name))
+}
+
+pub fn create_folder(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    let parent = folder(app)?;
+
+    for number in 0..ATTEMPTS {
+        let path = parent.join(numbered(name, number));
+
+        match std::fs::create_dir(&path) {
+            Ok(()) if quarantine(&path) => return Ok(path),
+            Ok(()) => {
+                let _ = std::fs::remove_dir(&path);
+
+                return Err(SAVE_FAILED.into());
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err(SAVE_FAILED.into()),
+        }
+    }
+
+    Err(SAVE_FAILED.into())
+}
+
+pub fn shown_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()

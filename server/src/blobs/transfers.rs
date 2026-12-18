@@ -22,7 +22,7 @@ pub(crate) struct Limit {
 }
 
 pub(crate) const UPLOADS: Limit = Limit {
-    per_account: 2,
+    per_account: 8,
     total: 128,
     counts: upload_counts,
 };

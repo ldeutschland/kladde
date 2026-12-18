@@ -1,7 +1,29 @@
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 const SHARED_SWIFT: &str = "src/native/audio_notes.swift";
-const PHONE_SWIFT: &str = "src/native/ios_navigation_bars.swift";
+const MAC_SWIFT: &str = "src/native/app_shortcuts.swift";
+const MAC_FINDER_SWIFT: [&str; 2] = [
+    "src/native/finder_trust.swift",
+    "src/native/finder_domain.swift",
+];
+const MAC_MENU_BAR_SWIFT: &str = "src/native/menu_bar.swift";
+const SWIFT_MODULE: &str = "KladdeNative";
+const MAC_SDK: &str = "macosx";
+const INTENT_PROTOCOLS: &str = r#"["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicMigration_v1","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","StaticMigration_v1","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]"#;
+const INTENT_VALUES: &str = "native.swiftconstvalues";
+const INTENT_METADATA: &str = "Metadata.appintents";
+const INTENT_METADATA_FILES: [&str; 2] = ["extract.actionsdata", "version.json"];
+const INTENT_METADATA_HOME: &str = "gen/app-intents";
+const XCODE_BUILD_LABEL: &str = "Build version ";
+const PHONE_SWIFT: [&str; 4] = [
+    "src/native/ios_navigation_bars.swift",
+    "src/native/drive_pickers.swift",
+    "src/native/scan_pdf.swift",
+    "src/native/background_uploads.swift",
+];
 const DOCUMENT_SOURCES: [&str; 3] = [
     "src/native/text_and_previews.m",
     "src/native/pdf_editing.m",
@@ -11,15 +33,18 @@ const LIFECYCLE_SOURCES: [&str; 2] = [
     "src/native/app_lifecycle.m",
     "src/native/continued_processing.m",
 ];
-const STORAGE_SOURCES: [&str; 2] = [
+const STORAGE_SOURCES: [&str; 3] = [
     "src/native/backup_exclusion.m",
     "src/native/available_space.m",
+    "src/native/file_types.m",
 ];
-const MACOS_SOURCES: [&str; 4] = [
+const MACOS_SOURCES: [&str; 6] = [
+    "src/native/quick_look.m",
     "src/native/quick_capture_shortcut.m",
     "src/native/navigation_gestures.m",
     "src/native/download_quarantine.m",
     "src/native/reveal_in_finder.m",
+    "src/native/open_panel.m",
 ];
 const DEPLOYMENT: &str = "26.0";
 
@@ -29,8 +54,12 @@ struct Apple {
     runtime: &'static str,
 }
 
+fn macos_deployment() -> String {
+    std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| DEPLOYMENT.into())
+}
+
 fn apple(target: &str) -> Option<Apple> {
-    let macos = std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| DEPLOYMENT.into());
+    let macos = macos_deployment();
     let ios = std::env::var("IPHONEOS_DEPLOYMENT_TARGET").unwrap_or_else(|_| DEPLOYMENT.into());
     let (triple, sdk, runtime) = match target {
         "aarch64-apple-darwin" => (format!("arm64-apple-macos{macos}"), "macosx", "macosx"),
@@ -80,19 +109,71 @@ fn run_tool(sdk: &str, arguments: &[&str]) {
     assert!(status.success(), "xcrun {arguments:?} failed");
 }
 
-fn compile_swift(target: &str) {
+struct SwiftBuild {
+    platform: Apple,
+    sdk: String,
+    toolchain: PathBuf,
+    out: String,
+    sources: Vec<&'static str>,
+}
+
+impl SwiftBuild {
+    fn has_app_intents(&self) -> bool {
+        self.platform.sdk == MAC_SDK
+    }
+}
+
+fn swift_build(target: &str) -> SwiftBuild {
     let platform = apple(target).expect("Apple target");
-    let out = std::env::var("OUT_DIR").expect("OUT_DIR");
-    let object = format!("{out}/native.o");
-    let library = format!("{out}/libkladde_native.a");
     let mut sources = vec![SHARED_SWIFT];
 
-    if platform.sdk != "macosx" {
-        sources.push(PHONE_SWIFT);
+    match platform.sdk {
+        MAC_SDK => {
+            sources.push(MAC_SWIFT);
+            sources.extend(MAC_FINDER_SWIFT);
+            sources.push(MAC_MENU_BAR_SWIFT);
+        }
+        _ => sources.extend(PHONE_SWIFT),
     }
 
-    let sdk = tool_output(platform.sdk, &["--show-sdk-path"]);
     let swiftc = tool_output(platform.sdk, &["--find", "swiftc"]);
+    let toolchain = Path::new(&swiftc)
+        .ancestors()
+        .nth(3)
+        .expect("Swift toolchain")
+        .to_path_buf();
+
+    SwiftBuild {
+        sdk: tool_output(platform.sdk, &["--show-sdk-path"]),
+        toolchain,
+        out: std::env::var("OUT_DIR").expect("OUT_DIR"),
+        sources,
+        platform,
+    }
+}
+
+fn intent_flags(build: &SwiftBuild) -> Vec<String> {
+    if !build.has_app_intents() {
+        return Vec::new();
+    }
+
+    let protocols = format!("{}/intent-protocols.json", build.out);
+
+    std::fs::write(&protocols, INTENT_PROTOCOLS).expect("intent protocols");
+
+    vec![
+        "-emit-const-values-path".into(),
+        format!("{}/{INTENT_VALUES}", build.out),
+        "-Xfrontend".into(),
+        "-const-gather-protocols-file".into(),
+        "-Xfrontend".into(),
+        protocols,
+    ]
+}
+
+fn compile_swift_object(build: &SwiftBuild) -> String {
+    let object = format!("{}/native.o", build.out);
+    let intent_flags = intent_flags(build);
     let mut compile = vec![
         "swiftc",
         "-swift-version",
@@ -101,42 +182,130 @@ fn compile_swift(target: &str) {
         "-whole-module-optimization",
         "-O",
         "-target",
-        &platform.triple,
+        &build.platform.triple,
         "-sdk",
-        &sdk,
+        &build.sdk,
         "-module-name",
-        "KladdeNative",
+        SWIFT_MODULE,
         "-emit-object",
         "-o",
         &object,
     ];
 
-    compile.extend(&sources);
-    run_tool(platform.sdk, &compile);
+    compile.extend(intent_flags.iter().map(String::as_str));
+    compile.extend(&build.sources);
+    run_tool(build.platform.sdk, &compile);
+
+    object
+}
+
+fn xcode_build_number(sdk: &str) -> String {
+    tool_output(sdk, &["xcodebuild", "-version"])
+        .lines()
+        .find_map(|line| line.strip_prefix(XCODE_BUILD_LABEL))
+        .expect("Xcode build number")
+        .to_owned()
+}
+
+fn extract_intent_metadata(build: &SwiftBuild) -> PathBuf {
+    let SwiftBuild {
+        platform, sdk, out, ..
+    } = build;
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let source_list = format!("{out}/intent-sources.txt");
+    let value_list = format!("{out}/intent-values.txt");
+    let extracted = Path::new(out).join(INTENT_METADATA);
+
+    std::fs::write(&source_list, format!("{manifest}/{MAC_SWIFT}")).expect("intent sources");
+    std::fs::write(&value_list, format!("{out}/{INTENT_VALUES}")).expect("intent values");
+    let _ = std::fs::remove_dir_all(&extracted);
+
+    run_tool(
+        platform.sdk,
+        &[
+            "appintentsmetadataprocessor",
+            "--toolchain-dir",
+            &build.toolchain.to_string_lossy(),
+            "--module-name",
+            SWIFT_MODULE,
+            "--sdk-root",
+            sdk,
+            "--xcode-version",
+            &xcode_build_number(platform.sdk),
+            "--platform-family",
+            "macOS",
+            "--deployment-target",
+            &macos_deployment(),
+            "--output",
+            out,
+            "--target-triple",
+            &platform.triple,
+            "--source-file-list",
+            &source_list,
+            "--swift-const-vals-list",
+            &value_list,
+            "--compile-time-extraction",
+            "--deployment-aware-processing",
+        ],
+    );
+
+    extracted
+}
+
+fn publish_intent_metadata(extracted: &Path) {
+    let published = Path::new(INTENT_METADATA_HOME).join(INTENT_METADATA);
+
+    std::fs::create_dir_all(&published).expect("intent metadata folder");
+
+    for name in INTENT_METADATA_FILES {
+        let fresh = std::fs::read(extracted.join(name)).expect("intent metadata");
+
+        if std::fs::read(published.join(name)).ok().as_ref() != Some(&fresh) {
+            std::fs::write(published.join(name), fresh).expect("intent metadata");
+        }
+
+        println!("cargo:rerun-if-changed={}", published.join(name).display());
+    }
+}
+
+fn link_swift(build: &SwiftBuild, object: &str) {
+    let SwiftBuild {
+        platform, sdk, out, ..
+    } = build;
+    let library = format!("{out}/libkladde_native.a");
+    let runtime = build.toolchain.join("usr/lib/swift").join(platform.runtime);
     let _ = std::fs::remove_file(&library);
 
-    run_tool(platform.sdk, &["ar", "rcs", &library, &object]);
-    let toolchain = Path::new(&swiftc)
-        .ancestors()
-        .nth(2)
-        .expect("Swift toolchain")
-        .join("lib/swift")
-        .join(platform.runtime);
-    for source in sources {
-        println!("cargo:rerun-if-changed={source}");
-    }
-
+    run_tool(platform.sdk, &["ar", "rcs", &library, object]);
     println!("cargo:rustc-link-search=native={out}");
     println!("cargo:rustc-link-lib=static=kladde_native");
     println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
-    println!("cargo:rustc-link-search=native={}", toolchain.display());
+    println!("cargo:rustc-link-search=native={}", runtime.display());
 
     for framework in ["AVFoundation", "AVFAudio", "Speech", "CoreMedia"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 
-    if platform.sdk == "macosx" {
+    if platform.sdk == MAC_SDK {
+        println!("cargo:rustc-link-lib=framework=AppIntents");
+        println!("cargo:rustc-link-lib=framework=FileProvider");
+        println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    }
+}
+
+fn compile_swift(target: &str) {
+    let build = swift_build(target);
+    let object = compile_swift_object(&build);
+
+    if build.has_app_intents() {
+        publish_intent_metadata(&extract_intent_metadata(&build));
+    }
+
+    link_swift(&build, &object);
+
+    for source in &build.sources {
+        println!("cargo:rerun-if-changed={source}");
     }
 }
 
@@ -169,7 +338,7 @@ fn compile_native() {
     if target == "macos" || target == "ios" {
         compile_objective_c(&LIFECYCLE_SOURCES, "kladde_lifecycle");
         compile_objective_c(&STORAGE_SOURCES, "kladde_storage");
-        link_frameworks(&["Network"]);
+        link_frameworks(&["Network", "UniformTypeIdentifiers"]);
     }
 
     if target == "ios" {
@@ -178,7 +347,14 @@ fn compile_native() {
 
     if target == "macos" {
         compile_objective_c(&MACOS_SOURCES, "kladde_macos");
-        link_frameworks(&["AppKit", "Carbon", "CoreServices"]);
+        link_frameworks(&[
+            "AppKit",
+            "Carbon",
+            "CoreServices",
+            "Quartz",
+            "QuickLookThumbnailing",
+            "UniformTypeIdentifiers",
+        ]);
     }
 }
 
@@ -188,9 +364,16 @@ fn build_tauri() {
         "shared_items",
         "shared_item",
         "finish_shared_item",
+        "shared_drive_items",
+        "drive_import_shared",
+        "finish_shared_drive_item",
         "haptic",
+        "print_page",
         "chrome",
         "remember_screen",
+        "app_shortcut_requests",
+        "app_shortcut_reply",
+        "menu_bar_labels",
         "spaces",
         "opened_space",
         "remember_space",
@@ -200,6 +383,7 @@ fn build_tauri() {
         "save",
         "search",
         "search_content",
+        "drive_indexing",
         "semantic_search",
         "semantic_status",
         "semantic_set",
@@ -208,6 +392,9 @@ fn build_tauri() {
         "list_attachments",
         "read_attachment",
         "preview_attachment",
+        "page_picture",
+        "page_region",
+        "page_text",
         "find_in_attachment",
         "find_all_in_attachment",
         "attachment_thumbnail",
@@ -226,9 +413,13 @@ fn build_tauri() {
         "shared_version",
         "drop_shared_version",
         "forget",
+        "forget_notes",
+        "erased_notes",
         "ai_policy",
         "ai_settings",
         "ai_key",
+        "ai_server",
+        "ai_server_address",
         "ai_models",
         "ai_start",
         "ai_stop",
@@ -256,9 +447,59 @@ fn build_tauri() {
         "discard_rescued",
         "repair_sync",
         "sync_watch",
+        "drive_sync_status",
         "export_backup",
         "add_file",
         "read_file",
+        "transfers",
+        "pause_transfers",
+        "resume_transfers",
+        "retry_transfers",
+        "transfer_jobs",
+        "pause_file_transfer",
+        "resume_file_transfer",
+        "retry_file_transfer",
+        "cancel_file_transfer",
+        "cancel_downloads",
+        "drive_status",
+        "drive_add_part",
+        "adopt_drives",
+        "drive_thumbnail",
+        "drive_copy_part",
+        "drive_storage",
+        "drive_pick_files",
+        "drive_import",
+        "drive_discard_picked",
+        "drive_pick_photos",
+        "drive_scan_document",
+        "drive_can_scan",
+        "drive_keep_transferring",
+        "drive_pins",
+        "drive_pin",
+        "drive_evict",
+        "drive_offline_settings",
+        "drive_set_offline",
+        "drive_clear_cache",
+        "drive_offline_usage",
+        "drive_export_folder",
+        "drive_file_states",
+        "drive_finder_status",
+        "drive_finder_set",
+        "drive_finder_reveal",
+        "drive_finder_open_settings",
+        "drive_finder_set_eviction",
+        "drive_finder_requests",
+        "drive_finder_reply",
+        "drive_reuse_part",
+        "drive_prune_file",
+        "drive_delete_versions",
+        "drive_fetch_revision",
+        "drive_heads",
+        "drive_linked_in",
+        "drive_quick_look",
+        "drive_quick_look_thumbnail",
+        "drive_search",
+        "drive_switch",
         "save_download",
         "export_file",
         "audio_start",
@@ -283,6 +524,10 @@ fn build_tauri() {
         "import_backup_start",
         "import_backup_part",
         "import_backup_abort",
+        "snapshots",
+        "take_snapshot",
+        "restore_snapshot",
+        "resume_storage",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
 

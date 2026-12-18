@@ -16,6 +16,7 @@ import type { ImageKey, Popup } from "./types";
 export interface PopupActions {
   close: () => void;
   page: PageMenuActions;
+  print: () => void;
   add: QuickActions;
   chooseRole: (page: Page, role: AiRole | null) => void;
   upload: (key: ImageKey, target: string, file: File | undefined) => void;
@@ -80,6 +81,7 @@ export function PopupLayer({
         lang={lang}
         mobile={mobile}
         actions={actions.page}
+        print={actions.print}
       />
     );
   if (popup.kind === "ai")

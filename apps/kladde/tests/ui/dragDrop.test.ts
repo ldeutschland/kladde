@@ -11,6 +11,9 @@ import {
   placeAtEnd,
   placePage,
 } from "../../src/ui/dragDrop";
+import { fixedAiId } from "../../src/ai/fixedAiPages";
+
+const NOTEBOOK = "1234abcd-5678-4abc-9def-0123456789ab";
 
 function page(id: string, overrides: Partial<Page> = {}): Page {
   return {
@@ -141,6 +144,21 @@ describe("placing pages", () => {
     );
     expect(canPlace(asBook, "missing", book.pages.get("a")!, "after")).toBe(
       false,
+    );
+  });
+
+  it("never moves the fixed AI pages of the notebook", () => {
+    const { book, asBook } = tree();
+    const memory = fixedAiId(NOTEBOOK, "memory")!;
+
+    Object.assign(book, { id: NOTEBOOK });
+    book.pages.set(memory, page(memory));
+    expect(canPlace(asBook, memory, book.pages.get("a")!, "inside")).toBe(
+      false,
+    );
+    expect(canPlace(asBook, memory, book.pages.get("a")!, "after")).toBe(false);
+    expect(canPlace(asBook, "a1", book.pages.get(memory)!, "inside")).toBe(
+      true,
     );
   });
 

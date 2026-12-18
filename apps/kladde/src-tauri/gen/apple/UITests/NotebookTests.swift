@@ -14,7 +14,7 @@ final class NotebookTests: XCTestCase {
         let marker = "Kladde" + String(Int.random(in: 100000...999999))
         title.tap()
         title.typeText(String(marker))
-        let saved = app.staticTexts["Lokal gespeichert"]
+        let saved = app.staticTexts["Gespeichert"]
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         let titleBeforeRestart = title.value as? String ?? ""
         XCTAssertTrue(titleBeforeRestart.contains(marker), titleBeforeRestart)

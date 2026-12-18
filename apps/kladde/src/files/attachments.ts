@@ -5,7 +5,8 @@ import type { Notebook, Entry } from "../notebook/notebook";
 
 export const FILE_PART_BYTES = 8 * 1024 * 1024;
 const MAX_FILE_PARTS = 65536;
-const FILE_ID =
+
+export const FILE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export const SHA256 = /^[0-9a-f]{64}$/;
@@ -54,10 +55,11 @@ export function storedParts(value: unknown): StoredParts {
 }
 
 export async function contentHash(data: Blob) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    await data.arrayBuffer(),
-  );
+  return bytesHash(await data.arrayBuffer());
+}
+
+export async function bytesHash(data: BufferSource) {
+  const digest = await crypto.subtle.digest("SHA-256", data);
 
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -78,8 +80,9 @@ export function fileMeta(entry: Entry, id: string): FileMeta | undefined {
   };
 }
 
-const IMAGE = /^image\/(png|jpeg|webp|gif|avif)$/;
-const PLAYABLE = /^(audio\/(mpeg|ogg|mp4|x-m4a|aac|wav|x-wav)|video\/mp4)$/;
+export const IMAGE = /^image\/(png|jpeg|webp|gif|avif)$/;
+export const PLAYABLE =
+  /^(audio\/(mpeg|ogg|mp4|x-m4a|aac|wav|x-wav)|video\/(mp4|quicktime))$/;
 const STREAM_ORIGIN = "kladde-media://localhost";
 
 const LOCAL_FILE = /^kladde-file:[0-9a-f-]{36}$/;
@@ -89,34 +92,80 @@ function isViewable(type: string) {
 }
 
 export const FILE_RETRY_MS = [2000, 5000, 10000, 20000, 40000, 60000];
-const NOT_YET = /Download (failed|denied)/;
+const NOT_YET = /Download (failed|denied)|File not uploaded yet/;
+const NOT_UPLOADED = /File not uploaded yet/;
+const PATIENT_MS = 5000;
+const PATIENT_TRIES = 120;
+
+export type FileWait = "upload" | "offline" | "retry";
+export type Waited = (wait: FileWait | null) => void;
 
 export function arrivesLater(problem: unknown, attempt: number) {
   return attempt < FILE_RETRY_MS.length && NOT_YET.test(String(problem));
 }
 
-async function awaitedPart(book: Notebook, doc: string, id: string) {
+export function fileWait(problem: unknown): FileWait | null {
+  const text = String(problem);
+
+  if (NOT_UPLOADED.test(text)) return "upload";
+  if (!NOT_YET.test(text)) return null;
+
+  return globalThis.navigator?.onLine === false ? "offline" : "retry";
+}
+
+export function patientDelay(problem: unknown, attempt: number) {
+  const wait = fileWait(problem);
+
+  if (wait === "retry") return FILE_RETRY_MS[attempt] ?? null;
+  if (wait && attempt < PATIENT_TRIES) return PATIENT_MS;
+
+  return null;
+}
+
+function retryIn(problem: unknown, attempt: number, patient: boolean) {
+  if (patient) return patientDelay(problem, attempt);
+
+  return arrivesLater(problem, attempt) ? FILE_RETRY_MS[attempt] : null;
+}
+
+async function awaitedPart(
+  book: Notebook,
+  doc: string,
+  id: string,
+  waited?: Waited,
+) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await command<ArrayBuffer>("read_file", {
+      const bytes = await command<ArrayBuffer>("read_file", {
         space: book.id,
         doc,
         id,
         binary: true,
       });
+
+      waited?.(null);
+
+      return bytes;
     } catch (problem) {
-      if (!arrivesLater(problem, attempt)) throw problem;
-      await new Promise((done) => setTimeout(done, FILE_RETRY_MS[attempt]));
+      const delay = retryIn(problem, attempt, !!waited);
+
+      if (delay === null) throw problem;
+      waited?.(fileWait(problem));
+      await new Promise((done) => setTimeout(done, delay));
     }
   }
 }
 
 type FileBlock = "file" | "image" | "audio" | "video";
 
-export function fileBlockType(file: File): FileBlock {
-  if (!isViewable(file.type)) return "file";
+export function blockTypeFor(type: string): FileBlock {
+  if (!isViewable(type)) return "file";
 
-  return file.type.slice(0, file.type.indexOf("/")) as FileBlock;
+  return type.slice(0, type.indexOf("/")) as FileBlock;
+}
+
+export function fileBlockType(file: File): FileBlock {
+  return blockTypeFor(file.type);
 }
 
 export async function fileBlob(
@@ -124,12 +173,13 @@ export async function fileBlob(
   entry: Entry,
   id: string,
   type = "application/octet-stream",
+  waited?: Waited,
 ) {
   const parts = fileMeta(entry, id)?.parts ?? [id];
   const loaded: ArrayBuffer[] = [];
 
   for (const part of parts)
-    loaded.push(await awaitedPart(book, entry.id, part));
+    loaded.push(await awaitedPart(book, entry.id, part, waited));
 
   return new Blob(loaded, { type });
 }
@@ -209,7 +259,12 @@ export async function copyFile(
   return recordFile(to, stored, { type, name, size });
 }
 
-export async function localFile(book: Notebook, entry: Entry, url: string) {
+export async function localFile(
+  book: Notebook,
+  entry: Entry,
+  url: string,
+  waited?: Waited,
+) {
   if (!LOCAL_FILE.test(url)) return "";
   const id = url.slice(12),
     meta = fileMeta(entry, id);
@@ -217,7 +272,7 @@ export async function localFile(book: Notebook, entry: Entry, url: string) {
   if (!meta) return "";
   const type = isViewable(meta.type) ? meta.type : "application/octet-stream";
 
-  return URL.createObjectURL(await fileBlob(book, entry, id, type));
+  return URL.createObjectURL(await fileBlob(book, entry, id, type, waited));
 }
 
 export function streamedFile(book: Notebook, entry: Entry, url: string) {

@@ -24,7 +24,7 @@ fn row_changes(records: Vec<kladde_store::RowChange>, since: i64) -> RowChanges 
     (rows.collect(), full.then_some(mark), mark)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rows(
     app: AppHandle,
     vault: State<Vault>,
@@ -40,7 +40,7 @@ pub fn rows(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rows_changed(
     app: AppHandle,
     vault: State<Vault>,

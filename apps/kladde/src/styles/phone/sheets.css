@@ -185,11 +185,27 @@ body:has(.phone) .searchmodes > button svg.lucide {
 body:has(.phone) .panel.searchpalette {
   bottom: 0;
   height: auto;
+  padding-top: 0;
   padding-inline: 0;
   padding-bottom: var(--keyboard, 0px);
+  background: var(--bg);
+}
+body:has(.phone) .panel.searchpalette::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: calc(env(safe-area-inset-top) + 12px);
+  background: linear-gradient(var(--bg) 40%, transparent);
+  -webkit-backdrop-filter: var(--edge-blur);
+  backdrop-filter: var(--edge-blur);
+  -webkit-mask-image: linear-gradient(#000 50%, transparent);
+  mask-image: linear-gradient(#000 50%, transparent);
+  pointer-events: none;
 }
 body:has(.phone) .searchpalette .palettebody {
   flex: 1;
+  padding-top: env(safe-area-inset-top);
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
@@ -201,7 +217,7 @@ body:has(.phone) .searchpalette .results {
   order: 1;
   gap: 2px;
   overflow: visible;
-  padding: 8px 28px 12px;
+  padding: 8px 10px 12px;
 }
 body:has(.phone) .searchpalette .searchrow {
   position: sticky;
@@ -220,7 +236,7 @@ body:has(.phone) .searchpalette .searchrow::before {
   z-index: -1;
   background: linear-gradient(
     transparent,
-    color-mix(in srgb, var(--popover) 80%, transparent) 45%
+    color-mix(in srgb, var(--bg) 80%, transparent) 45%
   );
   -webkit-backdrop-filter: var(--edge-blur);
   backdrop-filter: var(--edge-blur);
@@ -250,11 +266,39 @@ body:has(.phone) .searchpalette .searchrow .searchbox {
   padding: 0 16px;
   border-radius: 24px;
 }
+body:has(.phone) .searchpalette .searchscopes {
+  position: sticky;
+  top: 4px;
+  z-index: 1;
+  align-self: stretch;
+  flex: none;
+  order: 0;
+  margin: 4px 16px 0;
+  padding: 4px;
+  border-radius: 22px;
+}
+body:has(.phone) .searchpalette .searchscopes > button {
+  min-height: 36px;
+  border-radius: 18px;
+  font-size: 15px;
+}
+body:has(.phone) .searchpalette .searchscopes > button svg.lucide {
+  display: none;
+}
+body:has(.phone) .searchpalette .searchscopes > button[aria-checked="true"] {
+  background: var(--hover-strong);
+  box-shadow: none;
+}
 body:has(.phone) .searchpalette .searchmodes {
   flex-basis: 100%;
   order: -1;
   padding: 0 4px 2px;
 }
+body:has(.phone) .searchpalette .searchmodes > button[aria-checked="true"] {
+  background: linear-gradient(var(--ai-soft), var(--ai-soft)), var(--glass);
+}
+body:has(.phone) .searchpalette .searchscopes,
+body:has(.phone) .searchpalette .searchmodes > button,
 body:has(.phone) .searchpalette .searchbox,
 body:has(.phone) .searchclose {
   background: var(--glass);
@@ -297,9 +341,14 @@ body:has(.phone) .results h4 {
 }
 body:has(.phone) .searchpalette .results h4 {
   margin: 20px 10px 6px;
+  color: var(--muted);
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+body:has(.phone) .searchpalette .results h4.resultgroup:not(:first-child) {
+  margin-top: 16px;
+  padding-top: 16px;
 }
 body:has(.phone) .searchpalette .results h4:first-child {
   margin-top: 8px;
@@ -365,6 +414,9 @@ body:has(.phone) .searchpalette .results .file-result {
   width: calc(100% - 44px);
   margin-left: 44px;
   padding: 6px 10px;
+}
+body:has(.phone) .searchpalette .results .file-result::before {
+  left: -18px;
 }
 body:has(.phone) .panel.peek {
   padding-left: 0;

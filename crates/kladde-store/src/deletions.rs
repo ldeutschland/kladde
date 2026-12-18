@@ -1,5 +1,7 @@
 use crate::{
-    Error, Store, listing, parts,
+    Error, Store,
+    drive_derived::listed_derived,
+    listing, parts, roots, search,
     shared_versions::{self, LISTED_MAP},
     uuid_col,
 };
@@ -8,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 const DISCARD_BATCH: i64 = 2000;
+pub(crate) const IS_ERASED: &str = "SELECT exists(SELECT 1 FROM deletions WHERE id=?1)";
 const FORGOTTEN_NOTES: &str =
     "SELECT id,data FROM notes WHERE space=?2 AND (id=?1 OR (parent=?1 AND kind='row'))";
 const ERASE_TEXT: &str = "INSERT OR IGNORE INTO erased_texts VALUES(?1,?2,?3,?4)";
@@ -44,7 +47,7 @@ impl Store {
             return Ok(None);
         };
 
-        if kind == "workspace" {
+        if roots::is_root(&kind) {
             return Ok(None);
         }
 
@@ -119,13 +122,23 @@ impl Store {
     ) -> Result<(), Error> {
         let files = parts::file_blobs(data).unwrap_or_default();
         let versions = parts::listed_ids(data, LISTED_MAP).unwrap_or_default();
+        let derived: Vec<Uuid> = listed_derived(data)
+            .unwrap_or_default()
+            .iter()
+            .map(|entry| entry.blob.id)
+            .collect();
         let (space, owner, doc) = (space.to_string(), owner.to_string(), doc.to_string());
 
         for (file, _) in &files {
             tx.execute(ERASE_TEXT, params![doc, file.to_string(), space, owner])?;
         }
 
-        for blob in files.iter().flat_map(|(_, blobs)| blobs).chain(&versions) {
+        for blob in files
+            .iter()
+            .flat_map(|(_, blobs)| blobs)
+            .chain(&versions)
+            .chain(&derived)
+        {
             Self::erase_blob(tx, &space, &owner, &doc, &blob.to_string())?;
         }
 
@@ -299,9 +312,9 @@ impl Store {
         Ok(removed)
     }
 
-    fn remove_note(tx: &Connection, id: Uuid, space: Uuid) -> Result<usize, Error> {
-        listing::mark_gone(tx, id)?;
-        let id = id.to_string();
+    fn remove_note(tx: &Connection, uuid: Uuid, space: Uuid) -> Result<usize, Error> {
+        listing::mark_gone(tx, uuid)?;
+        let id = uuid.to_string();
 
         tx.execute(SHARED_TEXT_MARKS, [&id])?;
         tx.execute(
@@ -309,7 +322,7 @@ impl Store {
             [&id],
         )?;
         let removed = tx.execute(
-            "DELETE FROM notes WHERE id=?1 AND kind!='workspace' AND space=?2",
+            "DELETE FROM notes WHERE id=?1 AND kind NOT IN ('workspace','drive') AND space=?2",
             params![id, space.to_string()],
         )?;
 
@@ -320,7 +333,7 @@ impl Store {
         tx.execute("DELETE FROM private_state WHERE id IN (SELECT 'asset:' || space || ':' || id FROM file_owners WHERE doc=?1)",[&id])?;
         tx.execute("DELETE FROM file_owners WHERE doc=?1", [&id])?;
         tx.execute("DELETE FROM page_artwork WHERE doc=?1", [&id])?;
-        tx.execute("DELETE FROM words WHERE id=?1", [&id])?;
+        search::drop_words(tx, uuid)?;
         tx.execute("DELETE FROM listing WHERE shard=?1", [&id])?;
 
         Ok(removed)
@@ -332,6 +345,19 @@ impl Store {
             .prepare("SELECT id FROM deletions WHERE space=?1 AND confirmed=0")?
             .query_map([space.to_string()], |r| uuid_col(r, 0))?
             .collect::<Result<_, _>>()?)
+    }
+
+    pub fn erased(&self, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+        let mut is_erased = self.0.prepare(IS_ERASED)?;
+        let mut erased = Vec::new();
+
+        for id in ids {
+            if is_erased.query_row([id.to_string()], |row| row.get::<_, bool>(0))? {
+                erased.push(*id);
+            }
+        }
+
+        Ok(erased)
     }
 
     pub fn deleted(&self, id: Uuid) -> Result<(), Error> {

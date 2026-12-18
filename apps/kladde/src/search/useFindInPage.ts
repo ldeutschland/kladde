@@ -1,4 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
+import type { BlockNoteEditor } from "@blocknote/core";
+import { matchesWithin, replaceRanges } from "./replaceInPage";
 import {
   clearFound,
   findRanges,
@@ -28,7 +30,7 @@ function freshlyFound(root: HTMLElement, query: string): Found {
 
 function refound(root: HTMLElement, query: string, previous: Found): Found {
   const ranges = findRanges(root, query);
-  const current = Math.min(previous.current, Math.max(ranges.length - 1, 0));
+  const current = previous.current < ranges.length ? previous.current : 0;
 
   return { ranges, current };
 }
@@ -81,11 +83,22 @@ export function useFindInPage(
     revealRange(ranges[next], root.current);
   }
 
+  function replace(editor: BlockNoteEditor, text: string) {
+    const { ranges, current } = found;
+
+    if (!replaceRanges(editor, ranges.slice(current, current + 1), text))
+      return step(1);
+    setFound({ ranges, current: current + matchesWithin(text, query) });
+  }
+
   return {
     total: found.ranges.length,
     current: found.current,
     step,
     select: () => selectRange(found.ranges[found.current]),
+    replace,
+    replaceAll: (editor: BlockNoteEditor, text: string) =>
+      replaceRanges(editor, found.ranges, text),
   };
 }
 

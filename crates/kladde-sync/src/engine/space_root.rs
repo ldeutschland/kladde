@@ -3,7 +3,10 @@ use super::doc_state_keys::DocKeys;
 use crate::{Cursor, Error, Socket, account::Access};
 use kladde_store::Incoming;
 
-pub async fn space_title(socket: &mut Socket, access: &Access) -> Result<Option<String>, Error> {
+pub async fn space_root(
+    socket: &mut Socket,
+    access: &Access,
+) -> Result<Option<(String, String)>, Error> {
     let keys = DocKeys::new(access, access.space);
     let mut cursor = Cursor::default();
     let mut incoming = Incoming::default();
@@ -22,7 +25,7 @@ pub async fn space_title(socket: &mut Socket, access: &Access) -> Result<Option<
     .await;
 
     match collected {
-        Ok(()) => Ok(incoming.workspace_title()),
+        Ok(()) => Ok(incoming.root()),
         Err(Error::Uncovered) => Ok(None),
         Err(e) => Err(e),
     }

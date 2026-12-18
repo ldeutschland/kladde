@@ -213,3 +213,30 @@ fn a_file_without_readable_text_offers_nothing_to_find_in() {
             .is_none()
     );
 }
+
+#[test]
+fn control_characters_in_a_query_separate_words_instead_of_breaking_the_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("notebook"), &KEY).unwrap();
+    let space = Uuid::new_v4();
+    let body = "Nordlicht über dem Fjord im November";
+    let page = page_with_file(space, body, Uuid::new_v4(), "Foto.jpg", vec![]);
+
+    store.save(std::slice::from_ref(&page), false).unwrap();
+
+    for query in [
+        "Nordlicht\u{1}November",
+        "November\u{7f}Nordlicht",
+        "\u{0}Fjord\u{1b}",
+        "Nordlicht\u{0}",
+    ] {
+        let found = hits(&store, space, query);
+
+        assert_eq!(found.len(), 1, "{query:?}");
+        assert_eq!(found[0].doc, page.id, "{query:?}");
+    }
+
+    for query in ["\u{0}", "\u{0}\u{7}", "\u{1b}\u{7f}\u{85}"] {
+        assert!(hits(&store, space, query).is_empty(), "{query:?}");
+    }
+}

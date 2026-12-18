@@ -6,6 +6,20 @@ pub(crate) const SET_STATE: &str =
 
 pub(crate) const CLEAR_STATE: &str = "DELETE FROM private_state WHERE id=?1";
 
+const KEYS_WITH_PREFIX: &str = "SELECT id FROM private_state WHERE substr(id,1,length(?1))=?1";
+const KEYS_IN_RANGE: &str =
+    "SELECT id FROM private_state WHERE id>=?1 AND id<?2 AND substr(id,1,length(?1))=?1";
+
+fn prefix_end(prefix: &str) -> Option<String> {
+    let last = prefix.chars().last()?;
+    let next = (u32::from(last) + 1..=u32::from(char::MAX)).find_map(char::from_u32)?;
+    let mut end = prefix[..prefix.len() - last.len_utf8()].to_owned();
+
+    end.push(next);
+
+    Some(end)
+}
+
 impl Store {
     pub fn state(&self, id: &str) -> Result<Option<Vec<u8>>, Error> {
         Ok(self
@@ -31,10 +45,18 @@ impl Store {
     }
 
     pub fn state_keys(&self, prefix: &str) -> Result<Vec<String>, Error> {
+        let Some(end) = prefix_end(prefix) else {
+            return Ok(self
+                .0
+                .prepare(KEYS_WITH_PREFIX)?
+                .query_map([prefix], |r| r.get(0))?
+                .collect::<Result<_, _>>()?);
+        };
+
         Ok(self
             .0
-            .prepare("SELECT id FROM private_state WHERE substr(id,1,length(?1))=?1")?
-            .query_map([prefix], |r| r.get(0))?
+            .prepare(KEYS_IN_RANGE)?
+            .query_map(params![prefix, end], |r| r.get(0))?
             .collect::<Result<_, _>>()?)
     }
 

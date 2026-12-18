@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 pub const PROTOCOL: Range = Range { min: 1, max: 1 };
 pub const LEGACY_PROTOCOL: Range = Range { min: 1, max: 1 };
-pub const FORMAT: u8 = 1;
+pub const FORMAT: u8 = 2;
 pub const LEGACY_FORMAT: u8 = 1;
+pub const NOTEBOOK_FORMAT: u8 = 1;
+pub const DRIVE_FORMAT: u8 = 2;
 pub const PROTOCOL_HEADER: &str = "kladde-protocol";
 pub const FEATURES_HEADER: &str = "kladde-features";
 pub const FORMAT_HEADER: &str = "kladde-format";
@@ -26,9 +28,11 @@ pub enum Feature {
     Outdated,
     Formats,
     Proofs,
+    Drive,
+    EraseMany,
 }
 
-pub const ALL_FEATURES: [Feature; 9] = [
+pub const ALL_FEATURES: [Feature; 11] = [
     Feature::State,
     Feature::BlobList,
     Feature::Checkpoints,
@@ -38,6 +42,8 @@ pub const ALL_FEATURES: [Feature; 9] = [
     Feature::Outdated,
     Feature::Formats,
     Feature::Proofs,
+    Feature::Drive,
+    Feature::EraseMany,
 ];
 pub const CLIENT_FEATURES: [Feature; 4] = [
     Feature::Checkpoints,
@@ -46,7 +52,7 @@ pub const CLIENT_FEATURES: [Feature; 4] = [
     Feature::Proofs,
 ];
 pub const LEGACY_CLIENT_FEATURES: [Feature; 2] = [Feature::Checkpoints, Feature::Full];
-pub const RELAY_FEATURES: [Feature; 7] = [
+pub const RELAY_FEATURES: [Feature; 8] = [
     Feature::State,
     Feature::BlobList,
     Feature::Checkpoints,
@@ -54,6 +60,7 @@ pub const RELAY_FEATURES: [Feature; 7] = [
     Feature::Discard,
     Feature::Formats,
     Feature::Proofs,
+    Feature::EraseMany,
 ];
 pub const RELAY_REQUIRES: [Feature; 1] = [Feature::Checkpoints];
 
@@ -69,6 +76,8 @@ impl Feature {
             Feature::Outdated => "outdated",
             Feature::Formats => "formats",
             Feature::Proofs => "proofs",
+            Feature::Drive => "drive",
+            Feature::EraseMany => "erase_many",
         }
     }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { Notebook } from "../notebook/notebook";
 import { notebookLanguage, translator } from "../locale/locale";
 import { rememberTheme } from "../platform/startTheme";
+import { printInLight } from "../platform/print";
 
 function watchColorScheme(change: () => void) {
   const query = matchMedia("(prefers-color-scheme: dark)");
@@ -27,6 +28,8 @@ export function useAppearance(book: Notebook) {
     document.documentElement.dataset.theme = theme;
     rememberTheme(theme);
   }, [lang, theme]);
+
+  useEffect(printInLight, []);
 
   return { lang, theme, dark, t };
 }

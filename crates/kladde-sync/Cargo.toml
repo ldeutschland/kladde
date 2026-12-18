@@ -5,11 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-native-acceptance = ["dep:rustls"]
+native-acceptance = []
 loopback-test = []
 
 [dependencies]
-rustls = { version = "=0.23.46", optional = true, default-features = false, features = ["std","ring"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["std","aws-lc-rs"] }
+rustls-platform-verifier = "=0.7.1"
 x25519-dalek.workspace = true
 kladde-protocol.workspace = true
 kladde-crypto.workspace = true

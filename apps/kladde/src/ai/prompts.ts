@@ -1,4 +1,5 @@
 import type { ContextPage } from "./aiPages";
+import { clippedText } from "../notebook/clippedText";
 
 export interface PromptContext {
   mode: string;
@@ -173,10 +174,10 @@ export function memoryRequest(
     stripTags(current.trim()) || "(empty)",
     "</memory>",
     "<user>",
-    stripTags(question.slice(0, EXCHANGE_TEXT)),
+    stripTags(clippedText(question, EXCHANGE_TEXT)),
     "</user>",
     "<assistant>",
-    stripTags(answer.slice(0, EXCHANGE_TEXT)),
+    stripTags(clippedText(answer, EXCHANGE_TEXT)),
     "</assistant>",
     "Return the updated memory or " + NO_CHANGE + ".",
   ].join("\n");
@@ -223,7 +224,9 @@ export function memoryChanges(before: string, after: string) {
   const old = new Set(memoryLines(before));
   const next = new Set(memoryLines(after));
   const pick = (lines: string[]) =>
-    lines.slice(0, CHANGE_LIMIT).map((line) => line.slice(0, CHANGE_LENGTH));
+    lines
+      .slice(0, CHANGE_LIMIT)
+      .map((line) => clippedText(line, CHANGE_LENGTH));
 
   return {
     added: pick([...next].filter((line) => !old.has(line))),

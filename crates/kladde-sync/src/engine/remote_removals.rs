@@ -151,7 +151,8 @@ fn has_unsent_changes(
     Ok(store.queued(keys.id)?.is_some()
         || store.state(&keys.pending)?.is_some()
         || store.rows_waiting(keys.id)?
-        || store.is_listed(access.space, keys.id)?)
+        || store.is_listed(access.space, keys.id)?
+        || store.is_restored(keys.id)?)
 }
 
 fn rescue_key(access: &Access, id: Uuid) -> String {

@@ -29,12 +29,15 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
-const { Notebook } = await import("../../src/notebook/notebook");
+const { MAX_TITLE, Notebook } = await import("../../src/notebook/notebook");
 const { cleanBookName, deleteBook, deletionProblem, renameBook } =
   await import("../../src/workspace/bookActions");
 
 const REV_BYTES = 8;
 const OTHER = "other-notebook";
+const BOOKS = "📚";
+const BOOKS_PAST_LIMIT = MAX_TITLE;
+const BOOKS_KEPT = MAX_TITLE / 2 - 1;
 const t = ((key: string) =>
   key === "deleteBookFailed" ? "„{name}“ wurde nicht gelöscht." : key) as T;
 
@@ -112,6 +115,16 @@ describe("renaming", () => {
       { id: OTHER, space: OTHER, kind: "workspace", title: "Neu", rev: 3 },
     ]);
     expect(book.title).toBe("Offen");
+  });
+
+  it("never saves half an emoji when a long name is shortened", async () => {
+    const book = await openBook("Offen");
+
+    const name = "a" + BOOKS.repeat(BOOKS_PAST_LIMIT);
+
+    expect(await renameBook(book, book.id, name)).toBe(true);
+    expect(book.title).toBe("a" + BOOKS.repeat(BOOKS_KEPT));
+    expect(native.saved[0].title.isWellFormed()).toBe(true);
   });
 
   it("leaves a blank or unchanged name alone", async () => {

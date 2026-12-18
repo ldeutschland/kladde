@@ -5,7 +5,7 @@ use crate::{
     notebook::vault::Vault,
 };
 
-use kladde_store::{EmbeddedPassage, PassageSource};
+use kladde_store::{DRIVE, EmbeddedPassage, PassageSource};
 use std::{
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 const SETTLE_SECONDS: i64 = 30;
+const MAX_DRIVE_TEXT_PASSAGES: usize = 8;
 const PASS_PAUSE: Duration = Duration::from_secs(60);
 const FAILURE_PAUSE: Duration = Duration::from_secs(600);
 
@@ -73,7 +74,24 @@ fn worth_embedding(text: &str) -> Vec<(u32, String)> {
         .collect()
 }
 
-fn source_passages(source: &PassageSource) -> Vec<(u32, String)> {
+pub(super) fn drive_passages(source: &PassageSource) -> Vec<(u32, String)> {
+    let mut found: Vec<(u32, String)> = worth_embedding(&source.text)
+        .into_iter()
+        .take(MAX_DRIVE_TEXT_PASSAGES)
+        .collect();
+
+    if chunks::meaningful(&source.title) {
+        found.push((0, chunks::plain(&source.title)));
+    }
+
+    found
+}
+
+fn source_passages(source: &PassageSource, drive: bool) -> Vec<(u32, String)> {
+    if drive {
+        return drive_passages(source);
+    }
+
     let found = worth_embedding(&source.text);
 
     if !found.is_empty() || source.file.is_some() {
@@ -86,12 +104,13 @@ fn source_passages(source: &PassageSource) -> Vec<(u32, String)> {
 fn embedded_passages(
     app: &AppHandle,
     source: &PassageSource,
+    drive: bool,
     epoch: u64,
 ) -> Result<Option<Vec<EmbeddedPassage>>, String> {
     let title = chunks::shown_title(&source.title);
     let mut embedded = Vec::new();
 
-    for (start, text) in source_passages(source) {
+    for (start, text) in source_passages(source, drive) {
         if interrupted(epoch) {
             return Ok(None);
         }
@@ -114,7 +133,13 @@ fn now_seconds() -> i64 {
     elapsed.map_or(0, |time| time.as_secs() as i64)
 }
 
-fn index_next(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Result<bool, String> {
+fn index_next(
+    app: &AppHandle,
+    vault: &Vault,
+    space: Uuid,
+    drive: bool,
+    epoch: u64,
+) -> Result<bool, String> {
     let settled = now_seconds() - SETTLE_SECONDS;
     let next = vault.access(app, |store| {
         store.next_passage_source(space, INDEX_KEY, settled)
@@ -131,7 +156,7 @@ fn index_next(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Result
         return Ok(true);
     }
 
-    let Some(passages) = embedded_passages(app, &source, epoch)? else {
+    let Some(passages) = embedded_passages(app, &source, drive, epoch)? else {
         return Ok(false);
     };
 
@@ -147,8 +172,11 @@ fn index_next(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Result
 }
 
 fn index_space(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Result<(), String> {
+    let kind = vault.access(app, |store| store.root_kind(space))?;
+    let drive = kind.as_deref() == Some(DRIVE);
+
     while !interrupted(epoch) && controls::enabled(app, vault, space) {
-        if !index_next(app, vault, space, epoch)? {
+        if !index_next(app, vault, space, drive, epoch)? {
             return Ok(());
         }
     }
@@ -157,10 +185,10 @@ fn index_space(app: &AppHandle, vault: &Vault, space: Uuid, epoch: u64) -> Resul
 }
 
 fn enabled_spaces(app: &AppHandle, vault: &Vault) -> Result<Vec<Uuid>, String> {
-    let spaces = vault.access(app, |store| store.spaces())?;
+    let spaces = vault.access(app, |store| store.roots())?;
     let (enabled, disabled): (Vec<Uuid>, Vec<Uuid>) = spaces
         .into_iter()
-        .map(|(space, _)| space)
+        .map(|(space, _, _)| space)
         .partition(|space| controls::enabled(app, vault, *space));
 
     for space in disabled {

@@ -1,11 +1,11 @@
 import {
-  BasicTextStyleButton,
   FormattingToolbar,
   FormattingToolbarController,
   getFormattingToolbarItems,
 } from "@blocknote/react";
 import { Sparkles } from "lucide-react";
 import type { T } from "../locale/locale";
+import { ColorButton, HighlightButton } from "./ColorTools";
 import {
   DownloadFileButton,
   TranscribeButton,
@@ -20,7 +20,7 @@ const HIDDEN_TOOLS = new Set([
   "unnestBlockButton",
 ]);
 
-function toolbarItems() {
+function toolbarItems(t: T) {
   return getFormattingToolbarItems().flatMap((item) => {
     if (item.key === "fileDownloadButton")
       return [
@@ -28,13 +28,14 @@ function toolbarItems() {
         <DownloadFileButton key="downloadFileButton" />,
         <TranscribeButton key="transcribeButton" />,
       ];
+    if (item.key === "colorStyleButton")
+      return [
+        <HighlightButton key="highlightButton" t={t} />,
+        <ColorButton key="colorButton" t={t} />,
+      ];
     if (HIDDEN_TOOLS.has(String(item.key))) return [];
-    if (item.key !== "strikeStyleButton") return [item];
 
-    return [
-      item,
-      <BasicTextStyleButton basicTextStyle="code" key="codeStyleButton" />,
-    ];
+    return [item];
   });
 }
 
@@ -54,7 +55,7 @@ export function FormattingBar({ t, askAi }: { t: T; askAi?: () => void }) {
               <Sparkles />
             </button>
           )}
-          {toolbarItems()}
+          {toolbarItems(t)}
         </FormattingToolbar>
       )}
     />
