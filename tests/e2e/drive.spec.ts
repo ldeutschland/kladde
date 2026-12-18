@@ -164,15 +164,16 @@ test("shows the Drive as a grid, sorts it and inspects what is chosen", async ({
     /klein\.txt/,
     /mittel\.csv/,
   ]);
-  await page.getByRole("button", { name: "Sortierung" }).click();
-  await page.getByRole("option", { name: "Größe" }).click();
+  const columns = page.getByRole("group", { name: "Sortieren nach" });
+
+  await columns.getByRole("button", { name: "Größe" }).click();
   await expect(entries).toHaveText([
     /Belege/,
     /klein\.txt/,
     /mittel\.csv/,
     /gross\.pdf/,
   ]);
-  await page.getByRole("button", { name: "Aufsteigend" }).click();
+  await columns.getByRole("button", { name: "Größe" }).click();
   await expect(entries).toHaveText([
     /Belege/,
     /gross\.pdf/,
@@ -259,6 +260,44 @@ test("shows transfers with their progress and pauses them", async ({
   await expect(
     panel.getByRole("button", { name: "Alle pausieren" }),
   ).toBeVisible();
+});
+
+test("groups a folder by kind and filters it in place", async ({ page }) => {
+  const entries = page
+    .getByRole("listbox", { name: "Drive" })
+    .getByRole("option");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles(
+    ["a.pdf", "b.jpg", "c.pdf"].map((name) => ({
+      name,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.alloc(10),
+    })),
+  );
+  await expect(entries).toHaveCount(3);
+  await page.getByRole("button", { name: /^Sortieren und gruppieren/ }).click();
+  await page
+    .getByRole("radiogroup", { name: "Gruppieren nach" })
+    .getByRole("radio", { name: "Art" })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drivegrouphead")).toHaveText([
+    /Bilder\s*1/,
+    /PDFs\s*2/,
+  ]);
+  await expect(entries).toHaveText([/b\.jpg/, /a\.pdf/, /c\.pdf/]);
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Art" })
+    .getByRole("button", { name: "PDFs" })
+    .click();
+  await expect(entries).toHaveText([/a\.pdf/, /c\.pdf/]);
+  await expect(page.locator(".drivestatusbar")).toContainText(
+    "2 von 3 Objekten",
+  );
+  await page.locator(".drivestatusbar").getByRole("button").click();
+  await expect(entries).toHaveCount(3);
 });
 
 test("duplicates, copies and moves items into other folders", async ({
@@ -530,6 +569,7 @@ test("jumps by typing and selects tiles with a drawn box", async ({ page }) => {
   await entries.first().click();
   await page.keyboard.type("kiw");
   await expect(chosen).toHaveText([/Kiwi\.txt/]);
+  await page.getByRole("button", { name: "Ordnerleiste" }).click();
   await page.getByRole("button", { name: "Raster" }).click();
   const grid = page.locator(".drivegrid");
   const box = (await grid.boundingBox())!;
@@ -697,10 +737,14 @@ test("finds files by name, recognized text and labels and narrows them with chip
   await expect(rows).toHaveCount(3);
 
   await page.getByRole("button", { name: "Filter", exact: true }).click();
-  await page.getByRole("button", { name: "Bilder", exact: true }).click();
-  await expect(found).toHaveText([/IMG_0042\.jpg/]);
   await page.getByRole("button", { name: "PDFs", exact: true }).click();
+  await expect(rows).toHaveText([/Scan 12\.pdf/]);
+  await page.getByRole("button", { name: "Bilder", exact: true }).click();
+  await expect(rows).toHaveText([/Scan 12\.pdf/]);
+  await page.getByRole("button", { name: "Ganze Drive" }).click();
   await expect(found).toHaveCount(2);
+  await page.getByRole("button", { name: "PDFs", exact: true }).click();
+  await expect(found).toHaveText([/IMG_0042\.jpg/]);
   await search.fill("nirgends");
   await expect(page.getByText("Keine Treffer")).toBeVisible();
   await page.getByRole("button", { name: "Filter zurücksetzen" }).click();

@@ -4,7 +4,7 @@ import type { T, Word } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import { childPages, drivePlace, type DriveItem } from "./drive";
 import { formatBytes, formatDate } from "./driveFormat";
-import { extensionOf } from "./driveLayout";
+import { extensionOf } from "./driveKinds";
 import { DriveThumb } from "./DriveThumb";
 import { ConflictBanner } from "./ConflictBanner";
 import { useFileState } from "./useFileState";

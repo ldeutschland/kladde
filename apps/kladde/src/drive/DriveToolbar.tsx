@@ -1,7 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   CloudOff,
   CopyPlus,
   Ellipsis,
@@ -11,6 +9,7 @@ import {
   HardDrive,
   Info,
   LayoutGrid,
+  PanelLeft,
   Rows3,
   Trash2,
   Upload,
@@ -18,25 +17,20 @@ import {
 } from "lucide-react";
 import type { T, Word } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
-import { Select } from "../ui/Select";
 import { formatBytes } from "./driveFormat";
 import type { Notebook } from "../notebook/notebook";
 import { connectDrive, driveItem, folderTrail } from "./drive";
 import { bulkMenu, showMenuBelow } from "./driveMenus";
 import { DriveSections } from "./DriveSections";
 import type { DriveActions } from "./driveActions";
-import {
-  SORT_KEYS,
-  type Layout,
-  type SortKey,
-  type ViewSettings,
-} from "./driveLayout";
+import type { Layout, ViewSettings } from "./driveLayout";
 import { useDropTarget, type Dropping } from "./DriveList";
 import { DriveSearchField, type DriveSearchState } from "./DriveSearch";
 import { DRIVE_ROOT, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
 import { IndexingPill } from "./DriveIndexing";
+import { ArrangeButton } from "./DriveArrange";
 import type { NativePick, PickSource } from "./nativePicking";
 import { driveSyncState } from "./useDrive";
 import { DriveSyncIcon } from "./DriveSyncBadge";
@@ -63,13 +57,6 @@ export interface ToolbarProps {
   t: T;
   lang: string;
 }
-
-const SORT_LABELS: Record<SortKey, Word> = {
-  name: "name",
-  modified: "driveModified",
-  size: "driveSize",
-  kind: "driveKind",
-};
 
 const LAYOUT_CHOICES: [Layout, Word, typeof Rows3][] = [
   ["list", "list", Rows3],
@@ -239,44 +226,13 @@ function LayoutSwitch({ view, changeView, t }: ToolbarProps) {
   );
 }
 
-function SortControls({ view, changeView, t }: ToolbarProps) {
-  const direction = view.descending ? t("descending") : t("ascending");
-  const choices = SORT_KEYS.map((key) => ({
-    value: key,
-    label: t(SORT_LABELS[key]),
-  }));
-
-  return (
-    <>
-      <Select
-        label={t("sort")}
-        value={view.sort}
-        choices={choices}
-        className="drivesort"
-        change={(value) => {
-          const sort = SORT_KEYS.find((key) => key === value);
-
-          if (sort) changeView({ sort });
-        }}
-      />
-      <button
-        aria-label={direction}
-        title={direction}
-        onClick={() => changeView({ descending: !view.descending })}
-      >
-        {view.descending ? <ArrowDown /> : <ArrowUp />}
-      </button>
-    </>
-  );
-}
-
 function ViewControls(props: ToolbarProps) {
   const { t } = props;
 
   return (
     <div className="driveviewcontrols">
       <LayoutSwitch {...props} />
-      <SortControls {...props} />
+      <ArrangeButton view={props.view} changeView={props.changeView} t={t} />
       <button
         aria-label={t("driveInfo")}
         title={t("driveInfo") + " (⌘I)"}
@@ -301,9 +257,14 @@ function DriveTools(props: ToolbarProps) {
   return (
     <div className="drivetools">
       <ViewControls {...props} />
-      <button className="drivenewfolder" onClick={props.newFolder}>
+      <button
+        className="drivenewfolder"
+        aria-label={t("newFolder")}
+        title={t("newFolder")}
+        onClick={props.newFolder}
+      >
         <FolderPlus />
-        {t("newFolder")}
+        <span>{t("newFolder")}</span>
       </button>
       <PickButton
         label={t("driveUploadFolder")}
@@ -363,6 +324,20 @@ function SelectionTools({ actions, chosen, clearSelection, t }: ToolbarProps) {
   );
 }
 
+function TreeToggle({ view, changeView, t }: ToolbarProps) {
+  return (
+    <button
+      className="drivetreebutton"
+      aria-label={t("driveFolderTree")}
+      title={t("driveFolderTree")}
+      aria-pressed={view.tree}
+      onClick={() => changeView({ tree: !view.tree })}
+    >
+      <PanelLeft />
+    </button>
+  );
+}
+
 function DriveStatus(props: ToolbarProps) {
   const { drive, guard, t, lang } = props;
 
@@ -387,6 +362,7 @@ export function DriveToolbar(props: ToolbarProps) {
       </div>
       <div className="drivebarline drivetoolline">
         <div className="drivetoolset" inert={selecting}>
+          <TreeToggle {...props} />
           <DriveSections current={DRIVE_ROOT} open={props.open} t={props.t} />
           <DriveTools {...props} />
         </div>

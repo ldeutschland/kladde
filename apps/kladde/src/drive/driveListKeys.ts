@@ -1,8 +1,9 @@
 import type { KeyboardEvent } from "react";
-import { jumpTarget, stepped } from "./driveLayout";
+import { jumpTarget } from "./driveLayout";
 import type { ListProps } from "./DriveList";
+import { entryRows, steppedIn } from "./driveRows";
 import { NOTHING, clicked, everything } from "./driveSelection";
-import { scrollToEntry, type Windowing } from "./useWindowing";
+import { columnsIn, scrollToEntry, type Windowing } from "./useWindowing";
 
 const TYPE_PAUSE_MS = 800;
 
@@ -27,13 +28,10 @@ function shownEntry(list: HTMLElement, id: string) {
   return entriesIn(list).find((entry) => entry.dataset.id === id);
 }
 
-function columnsOf(place: KeyPlace) {
-  if (place.windowing) return place.windowing.columns;
-  const entries = entriesIn(place.list);
-  const top = entries[0]?.offsetTop;
-  const wrapped = entries.findIndex((entry) => entry.offsetTop !== top);
+function rowsOf(place: KeyPlace, props: ListProps) {
+  if (place.windowing) return place.windowing.rows;
 
-  return wrapped < 0 ? entries.length : wrapped;
+  return entryRows(props.sections, columnsIn(place.entries, props.layout));
 }
 
 function focusedId(list: HTMLElement) {
@@ -63,13 +61,7 @@ function moveFocus(
   const from = order.indexOf(
     focusedId(place.list) ?? props.selection.anchor ?? "",
   );
-  const next = stepped(
-    from,
-    e.key,
-    props.layout,
-    columnsOf(place),
-    order.length,
-  );
+  const next = steppedIn(rowsOf(place, props), from, e.key, props.layout);
 
   if (next === null) return false;
   const id = order[next];

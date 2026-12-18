@@ -4,11 +4,15 @@ import {
   DEFAULT_VIEW,
   jumpTarget,
   parsedView,
-  rowsInList,
   sortedItems,
-  stepped,
-  visibleRows,
 } from "../../src/drive/driveLayout";
+import {
+  entryRows,
+  rowOffsets,
+  rowsInList,
+  steppedIn,
+  visibleSpan,
+} from "../../src/drive/driveRows";
 import { boxBetween, touching } from "../../src/drive/useMarquee";
 
 function item(
@@ -52,7 +56,20 @@ describe("drive layout", () => {
           large: true,
         }),
       ),
-    ).toEqual({ layout: "grid", sort: "size", descending: true, large: true });
+    ).toEqual({
+      layout: "grid",
+      sort: "size",
+      descending: true,
+      large: true,
+      group: "none",
+      tree: true,
+    });
+    expect(
+      parsedView(JSON.stringify({ group: "date", tree: false })),
+    ).toMatchObject({ group: "date", tree: false });
+    expect(parsedView(JSON.stringify({ group: "colour" }))).toMatchObject({
+      group: "none",
+    });
     expect(
       parsedView(JSON.stringify({ layout: "table", sort: "evil" })),
     ).toEqual(DEFAULT_VIEW);
@@ -104,31 +121,75 @@ describe("drive layout", () => {
   });
 
   it("steps through a list by rows and through a grid in two directions", () => {
-    expect(stepped(-1, "ArrowDown", "list", 1, 5)).toBe(0);
-    expect(stepped(2, "ArrowDown", "list", 1, 5)).toBe(3);
-    expect(stepped(4, "ArrowDown", "list", 1, 5)).toBe(4);
-    expect(stepped(2, "ArrowLeft", "list", 1, 5)).toBeNull();
-    expect(stepped(1, "ArrowDown", "grid", 3, 8)).toBe(4);
-    expect(stepped(6, "ArrowDown", "grid", 3, 8)).toBe(6);
-    expect(stepped(4, "ArrowUp", "grid", 3, 8)).toBe(1);
-    expect(stepped(4, "ArrowLeft", "grid", 3, 8)).toBe(3);
-    expect(stepped(0, "ArrowLeft", "grid", 3, 8)).toBe(0);
-    expect(stepped(0, "Tab", "grid", 3, 8)).toBeNull();
-    expect(stepped(0, "ArrowDown", "grid", 3, 0)).toBeNull();
+    const list = entryRows([{ head: null, count: 5 }], 1);
+    const grid = entryRows([{ head: null, count: 8 }], 3);
+    const empty = entryRows([{ head: null, count: 0 }], 3);
+
+    expect(steppedIn(list, -1, "ArrowDown", "list")).toBe(0);
+    expect(steppedIn(list, 2, "ArrowDown", "list")).toBe(3);
+    expect(steppedIn(list, 4, "ArrowDown", "list")).toBe(4);
+    expect(steppedIn(list, 2, "ArrowLeft", "list")).toBeNull();
+    expect(steppedIn(grid, 1, "ArrowDown", "grid")).toBe(4);
+    expect(steppedIn(grid, 6, "ArrowDown", "grid")).toBe(6);
+    expect(steppedIn(grid, 5, "ArrowDown", "grid")).toBe(7);
+    expect(steppedIn(grid, 4, "ArrowUp", "grid")).toBe(1);
+    expect(steppedIn(grid, 4, "ArrowLeft", "grid")).toBe(3);
+    expect(steppedIn(grid, 0, "ArrowLeft", "grid")).toBe(0);
+    expect(steppedIn(grid, 0, "Tab", "grid")).toBeNull();
+    expect(steppedIn(empty, 0, "ArrowDown", "grid")).toBeNull();
+  });
+
+  it("steps over group heads into the same column of the next group", () => {
+    const head = (key: string, count: number) => ({
+      head: { key, label: key, count },
+      count,
+    });
+    const rows = entryRows([head("a", 4), head("b", 5)], 3);
+
+    expect(rows.map((row) => row.kind)).toEqual([
+      "head",
+      "items",
+      "items",
+      "head",
+      "items",
+      "items",
+    ]);
+    expect(steppedIn(rows, 1, "ArrowDown", "grid")).toBe(3);
+    expect(steppedIn(rows, 3, "ArrowDown", "grid")).toBe(4);
+    expect(steppedIn(rows, 2, "ArrowDown", "grid")).toBe(3);
+    expect(steppedIn(rows, 6, "ArrowUp", "grid")).toBe(3);
+    expect(steppedIn(rows, 3, "ArrowRight", "grid")).toBe(4);
   });
 
   it("draws only the rows in view plus a few around them", () => {
-    expect(visibleRows(0, 700, 35, 1500)).toEqual({ first: 0, last: 28 });
-    expect(visibleRows(35_000, 700, 35, 1500)).toEqual({
+    const rows = entryRows([{ head: null, count: 1500 }], 1);
+    const offsets = rowOffsets(rows, { item: 35, head: 0, gap: 0 });
+
+    expect(visibleSpan(offsets, 0, 700)).toEqual({ first: 0, last: 29 });
+    expect(visibleSpan(offsets, 35_000, 700)).toEqual({
       first: 992,
-      last: 1028,
+      last: 1029,
     });
-    expect(visibleRows(60_000, 700, 35, 1500)).toEqual({
-      first: 1500,
+    expect(visibleSpan(offsets, 60_000, 700)).toEqual({
+      first: 1491,
       last: 1500,
     });
-    expect(visibleRows(-300, 700, 35, 1500)).toEqual({ first: 0, last: 20 });
-    expect(visibleRows(0, 700, 0, 12)).toEqual({ first: 0, last: 12 });
+    expect(visibleSpan(offsets, -300, 700)).toEqual({ first: 0, last: 20 });
+    expect(visibleSpan([0], 0, 700)).toEqual({ first: 0, last: 0 });
+  });
+
+  it("places rows of different heights where they are drawn", () => {
+    const rows = entryRows(
+      [
+        { head: { key: "a", label: "A", count: 2 }, count: 2 },
+        { head: { key: "b", label: "B", count: 1 }, count: 1 },
+      ],
+      2,
+    );
+
+    expect(rowOffsets(rows, { item: 100, head: 30, gap: 10 })).toEqual([
+      0, 40, 150, 190, 300,
+    ]);
   });
 
   it("keeps drawing rows when the shown range ends up past the list", () => {

@@ -7,8 +7,8 @@ import {
   type MouseEvent,
   type RefObject,
 } from "react";
-import { Ellipsis } from "lucide-react";
-import type { T } from "../locale/locale";
+import { ArrowDown, ArrowUp, Ellipsis } from "lucide-react";
+import type { T, Word } from "../locale/locale";
 import { showContextMenu, type MenuEntry } from "../ui/ContextMenu";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
 import type { DriveItem } from "./drive";
@@ -16,7 +16,14 @@ import type { DriveActions } from "./driveActions";
 import { carriesDrive, draggedIds, startDriveDrag } from "./driveDrag";
 import { formatBytes, formatDate, relativeDay } from "./driveFormat";
 import { iconOf } from "./driveIcons";
-import type { Layout } from "./driveLayout";
+import type { Layout, SortKey } from "./driveLayout";
+import { KIND_NAMES, kindOf } from "./driveKinds";
+import {
+  entryRows,
+  type EntryRow,
+  type GroupHead,
+  type Section,
+} from "./driveRows";
 import { commandKey, plainKey, type Typed } from "./driveListKeys";
 import { clickMode, clicked, type Selection } from "./driveSelection";
 import { DriveThumb } from "./DriveThumb";
@@ -36,9 +43,18 @@ export interface Dropping {
   dropped: (transfer: DataTransfer, target: string | null) => void;
 }
 
+export interface Sorting {
+  sort: SortKey;
+  descending: boolean;
+  choose: (sort: SortKey) => void;
+}
+
 export interface ListProps {
   space: string;
   items: DriveItem[];
+  sections: Section[];
+  folderCounts?: ReadonlyMap<string, number>;
+  sorting?: Sorting;
   states: ReadonlyMap<string, FileSync>;
   conflicts?: ReadonlySet<string>;
   layout: Layout;
@@ -137,6 +153,22 @@ function pinned(item: DriveItem, props: ListProps) {
   return !props.actions.keepsAll && props.actions.pinState(item.id) !== null;
 }
 
+function folderSize(count: number, t: T) {
+  if (!count) return t("driveFolderEmptyShort");
+
+  return count === 1
+    ? t("driveItemCountOne")
+    : t("driveItemCount").replace("{count}", String(count));
+}
+
+function sizeText(item: DriveItem, props: ListProps) {
+  if (item.kind === "file") return formatBytes(item.size, props.lang);
+
+  if (!props.folderCounts) return "—";
+
+  return folderSize(props.folderCounts.get(item.id) ?? 0, props.t);
+}
+
 function RowCells({ item, state, props }: Cells) {
   const Icon = iconOf(item);
   const { lang, t } = props;
@@ -150,20 +182,19 @@ function RowCells({ item, state, props }: Cells) {
         <PinMark pinned={pinned(item, props)} t={t} />
         <ConflictMark conflict={props.conflicts?.has(item.id)} t={t} />
       </span>
+      <span className="drivemeta">{t(KIND_NAMES[kindOf(item)])}</span>
       <span className="drivemeta">{formatDate(item.modified, lang)}</span>
-      <span className="drivemeta">
-        {item.kind === "file" ? formatBytes(item.size, lang) : "—"}
-      </span>
+      <span className="drivemeta">{sizeText(item, props)}</span>
     </>
   );
 }
 
-function phoneDetail(item: DriveItem, lang: string) {
-  const day = relativeDay(item.modified, Date.now(), lang);
+function phoneDetail(item: DriveItem, props: ListProps) {
+  const day = relativeDay(item.modified, Date.now(), props.lang);
+  const size =
+    props.folderCounts || item.kind === "file" ? sizeText(item, props) : "";
 
-  if (item.kind !== "file") return day;
-
-  return [formatBytes(item.size, lang), day].filter(Boolean).join(" · ");
+  return [size, day].filter(Boolean).join(" · ");
 }
 
 function PhoneRowCells({ item, state, props }: Cells) {
@@ -172,7 +203,7 @@ function PhoneRowCells({ item, state, props }: Cells) {
       <DriveThumb space={props.space} item={item} className="drivephonethumb" />
       <span className="drivephonetext">
         <span className="drivephonename">{item.name}</span>
-        <small>{phoneDetail(item, props.lang)}</small>
+        <small>{phoneDetail(item, props)}</small>
       </span>
       <SyncMark state={state} t={props.t} />
       <PinMark pinned={pinned(item, props)} t={props.t} />
@@ -527,25 +558,27 @@ interface EntriesProps {
   entriesRef: RefObject<HTMLDivElement | null>;
 }
 
-function spacers(windowing: Windowing, count: number) {
-  if (!windowing?.rowHeight) return { before: 0, after: 0 };
-  const { span, rowHeight, columns, gap } = windowing;
-  const rows = Math.ceil(count / columns);
-  const before = span.first * rowHeight - (span.first > 0 ? gap : 0);
-  const after = (rows - span.last) * rowHeight - (rows > span.last ? gap : 0);
+const COLUMNS: [SortKey, Word][] = [
+  ["name", "name"],
+  ["kind", "driveKind"],
+  ["modified", "driveModified"],
+  ["size", "driveSize"],
+];
+
+function spacers(windowing: Windowing) {
+  if (!windowing) return { before: 0, after: 0 };
+  const { span, offsets, rows, gap } = windowing;
+  const total = offsets[rows.length] - gap;
+  const before = span.first > 0 ? offsets[span.first] - gap : 0;
+  const after = span.last < rows.length ? total - offsets[span.last] : 0;
 
   return { before: Math.max(0, before), after: Math.max(0, after) };
 }
 
-function shownStart(windowing: Windowing) {
-  return windowing ? windowing.span.first * windowing.columns : 0;
-}
+function shownRows(sections: Section[], windowing: Windowing): EntryRow[] {
+  if (!windowing) return entryRows(sections, 1);
 
-function shownItems(items: DriveItem[], windowing: Windowing) {
-  if (!windowing) return items;
-  const { span, columns } = windowing;
-
-  return items.slice(span.first * columns, span.last * columns);
+  return windowing.rows.slice(windowing.span.first, windowing.span.last);
 }
 
 function tabStop(selection: Selection, order: string[]) {
@@ -554,6 +587,21 @@ function tabStop(selection: Selection, order: string[]) {
   );
 
   return chosen ?? order[0] ?? null;
+}
+
+function GroupHeadRow({ head }: { head: GroupHead }) {
+  return (
+    <div className="drivegrouphead" aria-hidden="true">
+      <span>{head.label}</span>
+      <small>{head.count}</small>
+    </div>
+  );
+}
+
+function Spacer({ height }: { height: number }) {
+  if (height <= 0) return null;
+
+  return <div className="drivespacer" style={{ height }} aria-hidden="true" />;
 }
 
 function Entries({
@@ -565,15 +613,23 @@ function Entries({
   swiping,
 }: EntriesProps & { swiping: Swiping }) {
   const grid = props.layout === "grid";
-  const { before, after } = spacers(windowing, props.items.length);
-  const { box } = marquee;
+  const { before, after } = spacers(windowing);
   const stop = tabStop(props.selection, order);
-  const start = shownStart(windowing);
-  const placeOf = (item: DriveItem, index: number) => ({
-    stop: item.id === stop,
-    position: start + index + 1,
-    count: props.items.length,
-  });
+  const entry = (index: number) => {
+    const item = props.items[index];
+    const place = {
+      stop: item.id === stop,
+      position: index + 1,
+      count: props.items.length,
+    };
+    const shown = { item, props, swiping, place };
+
+    return props.mobile && !grid ? (
+      <PhoneEntry key={item.id} {...shown} />
+    ) : (
+      <DriveEntry key={item.id} {...shown} order={order} />
+    );
+  };
 
   return (
     <div
@@ -581,62 +637,72 @@ function Entries({
       className={grid ? "drivegrid" : "driveentries"}
       data-large={(grid && props.large) || undefined}
     >
-      {before > 0 && (
-        <div
-          className="drivespacer"
-          style={{ height: before }}
-          aria-hidden="true"
-        />
+      <Spacer height={before} />
+      {shownRows(props.sections, windowing).flatMap((row) =>
+        row.kind === "head"
+          ? [<GroupHeadRow key={"head:" + row.head.key} head={row.head} />]
+          : Array.from({ length: row.end - row.start }, (_, at) =>
+              entry(row.start + at),
+            ),
       )}
-      {shownItems(props.items, windowing).map((item, index) =>
-        props.mobile && !grid ? (
-          <PhoneEntry
-            key={item.id}
-            item={item}
-            props={props}
-            swiping={swiping}
-            place={placeOf(item, index)}
-          />
-        ) : (
-          <DriveEntry
-            key={item.id}
-            item={item}
-            order={order}
-            props={props}
-            swiping={swiping}
-            place={placeOf(item, index)}
-          />
-        ),
+      <Spacer height={after} />
+      {marquee.box && (
+        <div className="drivemarquee" style={marquee.box} aria-hidden="true" />
       )}
-      {after > 0 && (
-        <div
-          className="drivespacer"
-          style={{ height: after }}
-          aria-hidden="true"
-        />
-      )}
-      {box && <div className="drivemarquee" style={box} aria-hidden="true" />}
     </div>
   );
 }
 
-export function DriveList(props: ListProps) {
-  const { items, t } = props;
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const entriesRef = useRef<HTMLDivElement | null>(null);
-  const typed = useRef<Typed>({ text: "", at: 0 });
-  const order = items.map((item) => item.id);
-  const windowing = useWindowing(
-    entriesRef,
-    items.length,
-    props.layout,
-    props.large,
-  );
-  const marquee = useMarquee(entriesRef, props.selection, props.select);
-  const [open, setOpen] = useState<OpenRow | null>(null);
-  const resize = props.resize;
-  const pinching = !!props.mobile && props.layout === "grid";
+function SortColumn({
+  column,
+  word,
+  sorting,
+  t,
+}: {
+  column: SortKey;
+  word: Word;
+  sorting: Sorting;
+  t: T;
+}) {
+  const active = sorting.sort === column;
+  const Arrow = sorting.descending ? ArrowDown : ArrowUp;
+  const direction = t(sorting.descending ? "descending" : "ascending");
 
+  return (
+    <button
+      aria-pressed={active}
+      aria-label={active ? t(word) + ", " + direction : undefined}
+      title={t("driveSortByColumn").replace("{column}", t(word))}
+      onClick={() => sorting.choose(column)}
+    >
+      {t(word)}
+      {active && <Arrow aria-hidden="true" />}
+    </button>
+  );
+}
+
+function ColumnHead({ sorting, t }: { sorting: Sorting; t: T }) {
+  return (
+    <div className="drivecolumns" role="group" aria-label={t("driveSortBy")}>
+      {COLUMNS.map(([column, word]) => (
+        <SortColumn
+          key={column}
+          column={column}
+          word={word}
+          sorting={sorting}
+          t={t}
+        />
+      ))}
+      <span />
+    </div>
+  );
+}
+
+function usePinching(
+  listRef: RefObject<HTMLDivElement | null>,
+  pinching: boolean,
+  resize: (large: boolean) => void,
+) {
   useEffect(() => {
     const list = listRef.current;
 
@@ -652,7 +718,26 @@ export function DriveList(props: ListProps) {
     list.addEventListener("gestureend", ended);
 
     return () => list.removeEventListener("gestureend", ended);
-  }, [pinching, resize]);
+  }, [listRef, pinching, resize]);
+}
+
+export function DriveList(props: ListProps) {
+  const { items, t } = props;
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const entriesRef = useRef<HTMLDivElement | null>(null);
+  const typed = useRef<Typed>({ text: "", at: 0 });
+  const order = items.map((item) => item.id);
+  const windowing = useWindowing(
+    entriesRef,
+    props.sections,
+    props.layout,
+    props.large,
+  );
+  const marquee = useMarquee(entriesRef, props.selection, props.select);
+  const [open, setOpen] = useState<OpenRow | null>(null);
+  const grid = props.layout === "grid";
+
+  usePinching(listRef, !!props.mobile && grid, props.resize);
 
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     const list = listRef.current;
@@ -667,10 +752,12 @@ export function DriveList(props: ListProps) {
 
     if (handled) e.preventDefault();
   };
-  const grid = props.layout === "grid";
 
   return (
-    <>
+    <div className="drivelistframe">
+      {!grid && !props.mobile && props.sorting && (
+        <ColumnHead sorting={props.sorting} t={t} />
+      )}
       <div
         ref={listRef}
         className={grid ? "drivegridbox" : "drivelist"}
@@ -681,13 +768,6 @@ export function DriveList(props: ListProps) {
         onKeyDown={keys}
         {...(grid && !props.mobile ? marquee.handlers : {})}
       >
-        {!grid && (
-          <div className="drivehead" aria-hidden="true">
-            <span>{t("name")}</span>
-            <span>{t("driveModified")}</span>
-            <span>{t("driveSize")}</span>
-          </div>
-        )}
         <Entries
           props={props}
           order={order}
@@ -697,6 +777,6 @@ export function DriveList(props: ListProps) {
           swiping={{ open, setOpen }}
         />
       </div>
-    </>
+    </div>
   );
 }

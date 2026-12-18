@@ -3,7 +3,7 @@ import type { T, Word } from "../locale/locale";
 import type { MenuEntry } from "../workspace/nativeMenus";
 import type { DriveItem } from "./drive";
 import type { DriveActions } from "./driveActions";
-import type { Layout, SortKey, ViewSettings } from "./driveLayout";
+import type { GroupKey, Layout, SortKey, ViewSettings } from "./driveLayout";
 import { usePublishedMenus, type DriveMenus } from "./phoneMenus";
 
 type Sheet = "add" | "more" | null;
@@ -23,6 +23,8 @@ interface PhoneDrive {
   setSelecting: (on: boolean) => void;
   chosen: DriveItem[];
   actions: DriveActions;
+  filtering: boolean;
+  toggleFilters: () => void;
   t: T;
 }
 
@@ -36,6 +38,12 @@ const SORTS: [SortKey, Word, string][] = [
   ["modified", "driveModified", "clock"],
   ["size", "driveSize", "chart.bar"],
   ["kind", "driveKind", "doc"],
+];
+
+const GROUPS: [GroupKey, Word, string][] = [
+  ["none", "driveGroupNone", "list.bullet.rectangle"],
+  ["kind", "driveGroupByKind", "square.stack"],
+  ["date", "driveGroupByDate", "calendar"],
 ];
 
 export interface AddSources {
@@ -176,7 +184,35 @@ function moreEntries(phone: PhoneDrive): MenuEntry[] {
       ),
   }));
 
-  return [selectEntry(phone), ...layouts, ...sorts, ...gestureEntries(phone)];
+  return [
+    selectEntry(phone),
+    ...layouts,
+    ...sorts,
+    ...groupEntries(phone),
+    ...gestureEntries(phone),
+  ];
+}
+
+function groupEntries(phone: PhoneDrive): MenuEntry[] {
+  const { view, changeView, t } = phone;
+  const filters: MenuEntry = {
+    id: phone.filtering ? "hideFilters" : "showFilters",
+    title: t(phone.filtering ? "driveHideFilters" : "driveShowFilters"),
+    symbol: "line.3.horizontal.decrease.circle",
+    group: 3,
+    checked: phone.filtering,
+    run: phone.toggleFilters,
+  };
+  const groups = GROUPS.map(([group, word, symbol]) => ({
+    id: "group" + group[0].toUpperCase() + group.slice(1),
+    title: t(word),
+    symbol,
+    group: 3,
+    checked: view.group === group,
+    run: () => changeView({ group }),
+  }));
+
+  return [...groups, filters];
 }
 
 function gestureEntries(phone: PhoneDrive): MenuEntry[] {

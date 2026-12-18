@@ -9,13 +9,12 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { HardDrive, X } from "lucide-react";
+import { HardDrive, SearchX, X } from "lucide-react";
 import type { T } from "../locale/locale";
 import { treeParent, type Notebook } from "../notebook/notebook";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
 import {
   DRIVE_OFF,
-  childPages,
   createFolder,
   driveItem,
   isInTrash,
@@ -34,6 +33,10 @@ import { ToastArea, useToast } from "../workspace/Toasts";
 import type { Toast } from "../workspace/types";
 import { useStickyBar } from "./useStickyBar";
 import { useBulkSync } from "./useBulkSync";
+import { DriveTree } from "./DriveTree";
+import { DriveStatusBar } from "./DriveStatusBar";
+import { driveListing, sortChoice, type Listing } from "./driveListing";
+import { NO_FILTERS, isFiltering } from "./searching";
 import { DriveSyncing } from "./DriveSyncing";
 import { useVersionUpload } from "./useVersionUpload";
 import { PHOTO_TYPES, useUploadInto } from "./useUploadInto";
@@ -41,12 +44,7 @@ import { useFocusOnArrival } from "./useFocusOnArrival";
 import { useHeads } from "./useHeads";
 import { VersionsPanel } from "./VersionsPanel";
 import { DriveInspector } from "./DriveInspector";
-import {
-  recalledView,
-  rememberView,
-  sortedItems,
-  type ViewSettings,
-} from "./driveLayout";
+import { recalledView, rememberView, type ViewSettings } from "./driveLayout";
 import { DriveList, type Dropping } from "./DriveList";
 import { DrivePreview } from "./DrivePreview";
 import { MoveSheet } from "./MoveSheet";
@@ -185,19 +183,6 @@ function shownFolder(drive: Notebook, folder: string | null) {
   const page = folder ? drive.pages.get(folder) : undefined;
 
   return page?.kind === "folder" && !page.archived ? page.id : null;
-}
-
-function childrenOf(
-  drive: Notebook,
-  folder: string | null,
-  view: ViewSettings,
-  lang: string,
-) {
-  const items = childPages(drive, folder).flatMap(
-    (page) => driveItem(page) ?? [],
-  );
-
-  return sortedItems(items, view, lang);
 }
 
 function parentStep(drive: Notebook, folder: string | null) {
@@ -427,7 +412,17 @@ function DriveView({
   const guard = useGuard(setProblem);
   const settings = useViewSettings();
   const folder = shownFolder(drive, props.folder);
-  const items = childrenOf(drive, folder, settings.view, lang);
+  const search = useDriveSearch(drive, folder, t("drive"));
+  const listFilters = search.active ? NO_FILTERS : search.filters;
+  const listing = driveListing(
+    drive,
+    folder,
+    settings.view,
+    listFilters,
+    lang,
+    t,
+  );
+  const items = listing.items;
   const { selection, select } = useFolderSelection(
     folder,
     items.map((item) => item.id),
@@ -481,7 +476,6 @@ function DriveView({
       );
     });
   const drop = useViewDrop((transfer) => importing.dropped(transfer, folder));
-  const search = useDriveSearch(drive, folder, t("drive"));
   const filters = search.filtering && (
     <DriveFilterBar search={search} folder={folder} t={t} />
   );
@@ -546,6 +540,9 @@ function DriveView({
     setSelecting: phoneState.setSelecting,
     chosen,
     actions,
+    filtering: search.filtering,
+    toggleFilters: () =>
+      search.filtering ? search.reset() : search.setFiltering(true),
     t,
   });
 
@@ -556,6 +553,7 @@ function DriveView({
       data-view={props.view ?? step}
       tabIndex={-1}
       data-drop={drop.dropping || undefined}
+      data-tree={(!props.mobile && settings.view.tree) || undefined}
       onKeyDown={(e) => !shown && viewKeys(e, keys)}
       {...drop.handlers}
     >
@@ -605,34 +603,40 @@ function DriveView({
       {props.mobile && filters}
       {props.mobile && problemNote}
       <Adopted adopted={adopted} t={t} />
-      {search.active ? (
-        <DriveSearchResults
-          search={search}
-          drive={drive}
-          openItem={actions.open}
-          open={props.open}
-          t={t}
-          lang={lang}
-        />
-      ) : (
-        <DriveBody
-          drive={drive}
-          folder={folder}
-          items={items}
-          settings={settings}
-          selection={selection}
-          select={select}
-          actions={actions}
-          receive={importing.dropped}
-          mobile={props.mobile}
-          selecting={phoneState.selecting}
-          hold={phoneState.setHeld}
-          notebook={props.notebook}
-          openPage={props.open}
-          t={t}
-          lang={lang}
-        />
-      )}
+      <DriveBody
+        drive={drive}
+        folder={folder}
+        listing={listing}
+        results={
+          search.active && (
+            <DriveSearchResults
+              search={search}
+              drive={drive}
+              openItem={actions.open}
+              open={props.open}
+              actions={actions}
+              t={t}
+              lang={lang}
+            />
+          )
+        }
+        resetFilters={
+          isFiltering(listFilters) ? () => search.setFilters(NO_FILTERS) : null
+        }
+        open={props.open}
+        settings={settings}
+        selection={selection}
+        select={select}
+        actions={actions}
+        receive={importing.dropped}
+        mobile={props.mobile}
+        selecting={phoneState.selecting}
+        hold={phoneState.setHeld}
+        notebook={props.notebook}
+        openPage={props.open}
+        t={t}
+        lang={lang}
+      />
       {phoneState.selecting && !props.nativeChrome && (
         <DriveToolBar
           entries={phone.menus.tools}
@@ -733,7 +737,10 @@ function DriveView({
 interface BodyProps {
   drive: Notebook;
   folder: string | null;
-  items: DriveItem[];
+  listing: Listing;
+  results: ReactNode;
+  resetFilters: (() => void) | null;
+  open: (step: string) => void;
   settings: ReturnType<typeof useViewSettings>;
   selection: Selection;
   select: (next: Selection) => void;
@@ -748,34 +755,90 @@ interface BodyProps {
   lang: string;
 }
 
-function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
+function DriveTreePane(props: BodyProps) {
+  if (props.mobile || !props.settings.view.tree) return null;
+
+  return (
+    <DriveTree
+      drive={props.drive}
+      folder={props.folder}
+      open={props.open}
+      actions={props.actions}
+      receive={props.receive}
+      t={props.t}
+      lang={props.lang}
+    />
+  );
+}
+
+function DriveContents({
+  props,
+  chosen,
+}: {
+  props: BodyProps;
+  chosen: DriveItem[];
+}) {
+  const { drive, listing, settings, selection } = props;
   const { view, changeView } = settings;
-  const states = useFileStates(drive, items);
-  const conflicts = useHeads(drive, items);
+  const states = useFileStates(drive, listing.items);
+  const conflicts = useHeads(drive, listing.items);
+
+  if (!listing.items.length)
+    return listing.total ? (
+      <DriveNoMatch reset={props.resetFilters} t={props.t} />
+    ) : (
+      <DriveEmpty t={props.t} root={!props.folder} mobile={props.mobile} />
+    );
+
+  return (
+    <>
+      <DriveList
+        {...props}
+        space={drive.id}
+        items={listing.items}
+        sections={listing.sections}
+        folderCounts={listing.folderCounts}
+        sorting={{
+          sort: view.sort,
+          descending: view.descending,
+          choose: (sort) => changeView(sortChoice(view, sort)),
+        }}
+        states={states}
+        conflicts={conflicts}
+        layout={view.layout}
+        large={view.large}
+        selection={selection}
+        resize={(large) => changeView({ large })}
+      />
+      {!props.mobile && (
+        <DriveStatusBar
+          listing={listing}
+          chosen={chosen}
+          resetFilters={props.resetFilters}
+          t={props.t}
+          lang={props.lang}
+        />
+      )}
+    </>
+  );
+}
+
+function DriveBody(props: BodyProps) {
+  const { drive, listing, settings, selection } = props;
+  const chosen = listing.items.filter((item) =>
+    selection.ids.includes(item.id),
+  );
 
   return (
     <div className="drivebody">
+      <DriveTreePane {...props} />
       <div className="drivemain">
-        {items.length ? (
-          <DriveList
-            {...props}
-            space={drive.id}
-            items={items}
-            states={states}
-            conflicts={conflicts}
-            layout={view.layout}
-            large={view.large}
-            selection={selection}
-            resize={(large) => changeView({ large })}
-          />
-        ) : (
-          <DriveEmpty t={props.t} root={!props.folder} mobile={props.mobile} />
-        )}
+        {props.results || <DriveContents props={props} chosen={chosen} />}
       </div>
-      {settings.inspecting && !props.mobile && (
+      {settings.inspecting && !props.results && !props.mobile && (
         <DriveInspector
           drive={drive}
-          chosen={items.filter((item) => selection.ids.includes(item.id))}
+          chosen={chosen}
           t={props.t}
           lang={props.lang}
           close={settings.inspect}
@@ -784,6 +847,16 @@ function DriveBody({ drive, items, settings, selection, ...props }: BodyProps) {
           openPage={props.openPage}
         />
       )}
+    </div>
+  );
+}
+
+function DriveNoMatch({ reset, t }: { reset: (() => void) | null; t: T }) {
+  return (
+    <div className="driveempty">
+      <SearchX />
+      <p>{t("driveNoHits")}</p>
+      {reset && <button onClick={reset}>{t("driveResetFilters")}</button>}
     </div>
   );
 }

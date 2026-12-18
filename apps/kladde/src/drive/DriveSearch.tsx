@@ -6,7 +6,13 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { FolderOpen, Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  Ellipsis,
+  FolderOpen,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { Highlight } from "../search/Highlight";
 import type { T, Word } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
@@ -25,24 +31,16 @@ import {
   type DriveResults,
 } from "./searching";
 import { DriveThumb } from "./DriveThumb";
+import type { DriveActions } from "./driveActions";
+import { itemMenu, showMenuBelow } from "./driveMenus";
+import { KIND_GROUPS } from "./driveKinds";
+import { showContextMenu } from "../ui/ContextMenu";
 import { driveStep } from "./driveSteps";
 
 const SEARCH_DELAY_MS = 150;
 const SHOWN_FAMILIES = FAMILIES.filter(
   (family) => family !== "text" && family !== "archive",
 );
-const FAMILY_WORDS: Record<(typeof FAMILIES)[number], Word> = {
-  image: "driveImages",
-  pdf: "drivePdfs",
-  document: "driveDocuments",
-  spreadsheet: "driveSpreadsheets",
-  presentation: "drivePresentations",
-  audio: "driveAudio",
-  video: "driveVideos",
-  text: "driveTexts",
-  archive: "driveArchives",
-  folder: "driveFolders",
-};
 const DATE_WORDS: Record<(typeof DATE_RANGES)[number], Word> = {
   today: "driveToday",
   week: "driveLastWeek",
@@ -109,7 +107,7 @@ function useResults(
   root: string,
 ) {
   const wanted = query.trim();
-  const active = wanted !== "" || isFiltering(filters);
+  const active = wanted !== "" || (filters.everywhere && isFiltering(filters));
   const key = JSON.stringify([wanted, filters, folder]);
   const [paging, setPaging] = useState({ key, offset: 0 });
   const [shown, setShown] = useState<Shown | null>(null);
@@ -281,7 +279,7 @@ export function DriveFilterBar({
         {SHOWN_FAMILIES.map((family) => (
           <Chip
             key={family}
-            label={t(FAMILY_WORDS[family])}
+            label={t(KIND_GROUPS[family])}
             pressed={filters.families.includes(family)}
             toggle={() =>
               change({ families: toggled(filters.families, family) })
@@ -308,13 +306,18 @@ export function DriveFilterBar({
             toggle={() => change({ size: filters.size === size ? null : size })}
           />
         ))}
-        {folder && (
-          <Chip
-            label={t("driveEverywhere")}
-            pressed={filters.everywhere}
-            toggle={() => change({ everywhere: !filters.everywhere })}
-          />
-        )}
+      </FilterGroup>
+      <FilterGroup label={t("driveLocation")}>
+        <Chip
+          label={t(folder ? "driveThisFolder" : "driveTopLevel")}
+          pressed={!filters.everywhere}
+          toggle={() => change({ everywhere: false })}
+        />
+        <Chip
+          label={t("driveEverywhere")}
+          pressed={filters.everywhere}
+          toggle={() => change({ everywhere: true })}
+        />
       </FilterGroup>
     </div>
   );
@@ -336,6 +339,7 @@ function ResultRow({
   query,
   openItem,
   showFolder,
+  actions,
   t,
   lang,
 }: {
@@ -344,6 +348,7 @@ function ResultRow({
   query: string;
   openItem: (item: DriveItem) => void;
   showFolder: (item: DriveItem) => void;
+  actions: DriveActions;
   t: T;
   lang: string;
 }) {
@@ -351,7 +356,11 @@ function ResultRow({
   const match = shownMatch(found, query, t);
 
   return (
-    <div className="driverow drivefoundrow" role="listitem">
+    <div
+      className="driverow drivefoundrow"
+      role="listitem"
+      onContextMenu={(e) => showContextMenu(e, itemMenu(item, actions, t))}
+    >
       <button className="drivename" onClick={() => openItem(item)}>
         <DriveThumb space={space} item={item} className="drivefoundthumb" />
         <span className="drivefoundtext">
@@ -369,6 +378,15 @@ function ResultRow({
         >
           <FolderOpen />
         </button>
+        <button
+          aria-label={t("driveItemActions").replace("{name}", item.name)}
+          title={t("driveItemActions").replace("{name}", item.name)}
+          onClick={(e) =>
+            showMenuBelow(e.currentTarget, itemMenu(item, actions, t))
+          }
+        >
+          <Ellipsis />
+        </button>
       </span>
     </div>
   );
@@ -379,6 +397,7 @@ export function DriveSearchResults({
   drive,
   openItem,
   open,
+  actions,
   t,
   lang,
 }: {
@@ -386,6 +405,7 @@ export function DriveSearchResults({
   drive: Notebook;
   openItem: (item: DriveItem) => void;
   open: (step: string) => void;
+  actions: DriveActions;
   t: T;
   lang: string;
 }) {
@@ -423,6 +443,7 @@ export function DriveSearchResults({
               query={search.query}
               openItem={openItem}
               showFolder={(item) => open(driveStep(item.parent))}
+              actions={actions}
               t={t}
               lang={lang}
             />
