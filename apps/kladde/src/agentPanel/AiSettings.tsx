@@ -359,12 +359,6 @@ function EnabledSettings({
   );
 }
 
-function introWord(policy: Policy, local: LocalStatus | null) {
-  const prefersDevice = policy.enabled ? onDevice(policy) : localOffered(local);
-
-  return prefersDevice ? "aiIntroLocal" : "aiIntro";
-}
-
 export function AiSettings({
   book,
   policy,
@@ -405,7 +399,11 @@ export function AiSettings({
           t={t}
         />
       )}
-      <p className="muted">{t(introWord(policy, local))}</p>
+      {!policy.enabled && (
+        <p className="muted">
+          {t(localOffered(local) ? "aiIntroLocal" : "aiIntro")}
+        </p>
+      )}
       {settings.note && <p role="status">{settings.note}</p>}
     </div>
   );

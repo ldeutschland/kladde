@@ -484,13 +484,13 @@ const copy = {
   askAiShort: ["KI fragen", "Ask AI"],
   aiHello: ["Wie kann ich helfen?", "How can I help?"],
   aiIntro: [
-    "Die KI liest, sucht, schreibt und ordnet in diesem Notizbuch. Sie ist ausgeschaltet, bis du sie einschaltest. Geteilte Inhalte gehen im Klartext an den KI-Anbieter, den du wählst.",
-    "The AI reads, searches, writes and organises in this notebook. It stays off until you turn it on. Shared content is sent in plaintext to the AI provider you choose.",
+    "Die KI liest, sucht, schreibt und ordnet in diesem Notizbuch. Geteilte Inhalte gehen im Klartext an den KI-Anbieter, den du wählst.",
+    "The AI reads, searches, writes and organises in this notebook. Shared content is sent in plaintext to the AI provider you choose.",
   ],
   aiEnable: ["KI aktivieren", "Turn on AI"],
   aiIntroLocal: [
-    "Die KI sucht, liest und entwirft in diesem Notizbuch, direkt auf deinem Gerät mit Gemma 4. Dafür lädst du einmalig ein Modell herunter (2,6 oder 3,7 GB). Danach verlassen deine Inhalte das Gerät nicht. Sie ist ausgeschaltet, bis du sie einschaltest.",
-    "The AI searches, reads and drafts in this notebook, right on your device with Gemma 4. You download a model once (2.6 or 3.7 GB). After that your content never leaves the device. It stays off until you turn it on.",
+    "Die KI sucht, liest und entwirft in diesem Notizbuch, direkt auf deinem Gerät mit Gemma 4. Dafür lädst du einmalig ein Modell herunter (2,6 oder 3,7 GB). Danach verlassen deine Inhalte das Gerät nicht.",
+    "The AI searches, reads and drafts in this notebook, right on your device with Gemma 4. You download a model once (2.6 or 3.7 GB). After that your content never leaves the device.",
   ],
   aiLocalPrivacyDetail: [
     "Die KI läuft mit Gemma 4 auf diesem Gerät. Das Modell lädst du einmalig von Hugging Face herunter. Hugging Face sieht dabei deine IP-Adresse, aber keine Inhalte. Was du der KI gibst und welche Seiten sie liest, bleibt auf dem Gerät. Von der KI ausgeschlossene Seiten bleiben ausgeschlossen. Du kannst die KI jederzeit wieder ausschalten.",

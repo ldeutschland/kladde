@@ -8,7 +8,8 @@ export function useWebSearch(
   setPolicy: (policy: Policy) => void,
 ) {
   const [saving, setSaving] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(false);
   const enabled = useRef(policy.web_search),
     streaming = useRef(false);
 
@@ -31,6 +32,7 @@ export function useWebSearch(
       await savePolicy(book.id, next);
       enabled.current = next.web_search;
       setPolicy(next);
+      setNotice(next.web_search);
       setError("");
     } catch (problem) {
       enabled.current = policy.web_search;
@@ -40,7 +42,16 @@ export function useWebSearch(
     }
   }
 
-  return { saving, error, setError, enabled, streaming, toggle };
+  return {
+    saving,
+    error,
+    setError,
+    notice,
+    hideNotice: () => setNotice(false),
+    enabled,
+    streaming,
+    toggle,
+  };
 }
 
 export type WebSearch = ReturnType<typeof useWebSearch>;

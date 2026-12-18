@@ -1,11 +1,20 @@
-import { useState } from "react";
-import { Brain, Check, Undo2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Brain, Check, ChevronRight, Undo2 } from "lucide-react";
 import { AgentRun } from "../ai/AgentRun";
 import { blockReview } from "../ai/blockReview";
 import { draftFacts } from "../ai/draftFacts";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Item, MemoryMark } from "./types";
+
+export function DetailsSummary({ children }: { children: ReactNode }) {
+  return (
+    <summary>
+      <ChevronRight />
+      <span className="grow">{children}</span>
+    </summary>
+  );
+}
 
 export function AppliedChanges({
   item,
@@ -29,10 +38,10 @@ export function AppliedChanges({
   return (
     <section className="aichanges" data-undone={item.undone || undefined}>
       <details className="sharedpages">
-        <summary>
+        <DetailsSummary>
           {t(item.undone ? "changesUndone" : "changesApplied")} ·{" "}
           {changes.length}
-        </summary>
+        </DetailsSummary>
         {changes.map((change) => {
           const page = book.pages.get(change.id);
 
@@ -109,6 +118,7 @@ export function Review({
                   }}
                 />
                 <span className="grow">{d.page.title || t("untitled")}</span>
+                <ChevronRight className="trail" />
               </summary>
               {draftFacts(run, d).map((fact) => (
                 <div className="blockchange" key={fact.key}>
