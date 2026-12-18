@@ -23,6 +23,7 @@ import { SettingsPanel, type SettingsActions } from "./SettingsPanel";
 import { BooksPanel } from "./BooksPanel";
 import type { BooksPanelActions } from "./useBookManager";
 import { Support } from "./Support";
+import { ShortcutList } from "./ShortcutList";
 import type { Search } from "./useSearch";
 import type { Sync } from "./useSyncStatus";
 import type { Modal } from "./types";
@@ -133,6 +134,7 @@ const SETTINGS_PAGE_TITLES = {
   privacy: "privacyPolicy",
   licenses: "licenses",
   support: "support",
+  shortcuts: "shortcuts",
   sync: "sync",
   semantic: "semanticSearch",
   drive: "drive",
@@ -158,6 +160,7 @@ function AppPage({ page, state, actions }: SettingsPageProps) {
   if (page === "privacy") return <PrivacyPolicy lang={state.lang} />;
   if (page === "licenses") return <Licenses t={t} />;
   if (page === "support") return <Support t={t} notify={actions.notify} />;
+  if (page === "shortcuts") return <ShortcutList t={t} />;
 
   return <WebClipper t={t} mobile={state.mobile} />;
 }

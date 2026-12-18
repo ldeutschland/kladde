@@ -18,6 +18,7 @@ export type Modal =
   | "privacy"
   | "licenses"
   | "support"
+  | "shortcuts"
   | "books"
   | null;
 

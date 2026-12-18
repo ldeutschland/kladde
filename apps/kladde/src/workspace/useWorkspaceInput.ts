@@ -10,12 +10,22 @@ import { usePhoneChrome } from "./usePhoneChrome";
 import { useDriveMenus, type DriveMenus } from "../drive/phoneMenus";
 import { useShortcuts } from "./useShortcuts";
 import { useStepGestures } from "./useStepGestures";
+import type { Modal } from "./types";
 import type { WorkspaceActions } from "./workspaceActions";
 import type { WorkspaceModel } from "./useWorkspaceModel";
 import { quickActionsFor } from "./useWorkspaceViews";
 import { pageMenuActionsFor } from "./WorkspacePopups";
 
 type MenuEntries = Record<MenuName, MenuEntry[]>;
+
+const PANEL_KEYS = new Map<string, Modal>([
+  ["k", "search"],
+  ["p", "search"],
+  [",", "settings"],
+  ["/", "shortcuts"],
+  ["?", "shortcuts"],
+]);
+const PANELS = new Set(PANEL_KEYS.values());
 
 export function useWorkspaceInput(
   model: WorkspaceModel,
@@ -29,6 +39,7 @@ export function useWorkspaceInput(
     newTab: () => actions.openTab(null),
     drive: () => void navigation.open(DRIVE_ROOT),
     run: (key) => runShortcut(model, actions, key),
+    toggle: (key) => togglePanel(model, actions, key),
   });
   useStepGestures(mobile, {
     can: (direction) =>
@@ -107,12 +118,37 @@ function runMenuPick(entries: MenuEntries, action: ChromeAction) {
   return true;
 }
 
+function openPanel(
+  model: WorkspaceModel,
+  actions: WorkspaceActions,
+  panel: Modal,
+) {
+  if (panel === "search") actions.showSearch();
+  else model.overlays.setModal(panel);
+}
+
+function togglePanel(
+  model: WorkspaceModel,
+  actions: WorkspaceActions,
+  key: string,
+) {
+  const panel = PANEL_KEYS.get(key);
+  const shown = model.overlays.modal;
+
+  if (!panel) return false;
+  if (shown && !PANELS.has(shown)) return true;
+  if (shown === "search") model.search.setReturnTo(null);
+  if (shown === panel) model.overlays.setModal(null);
+  else openPanel(model, actions, panel);
+
+  return true;
+}
+
 function runShortcut(
   model: WorkspaceModel,
   actions: WorkspaceActions,
   key: string,
 ) {
-  if (key === "p" || key === "k") actions.showSearch();
   if (key === "f") actions.findInPage();
   if (key === "n") actions.create();
   if (key === "[") model.navigation.nav(-1);

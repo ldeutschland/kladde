@@ -6,6 +6,7 @@ import {
   Cloud,
   DatabaseBackup,
   HardDrive,
+  Keyboard,
   LifeBuoy,
   Monitor,
   Moon,
@@ -44,6 +45,7 @@ export interface SettingsActions {
   privacy: () => void;
   licenses: () => void;
   support: () => void;
+  shortcuts: () => void;
   books: () => void;
   newBook: () => void;
   open: (target: string | null) => Promise<void>;
@@ -180,6 +182,14 @@ function AppSettings({
     <>
       <h3>{t("app")}</h3>
       <section className="settinggroup">
+        {!mobile && (
+          <button aria-keyshortcuts="Meta+?" onClick={actions.shortcuts}>
+            <Keyboard />
+            {t("shortcuts")}
+            <kbd aria-hidden="true">⌘?</kbd>
+            <ChevronRight className="trail" />
+          </button>
+        )}
         {(mobile || BROWSER_EXTENSION) && (
           <button onClick={actions.clipper}>
             <Scissors />

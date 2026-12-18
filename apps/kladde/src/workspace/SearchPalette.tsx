@@ -4,6 +4,7 @@ import {
   Clock,
   FilePlus,
   HardDrive,
+  Keyboard,
   Layers,
   NotebookText,
   Search,
@@ -34,6 +35,7 @@ import {
   toggledMode,
 } from "../search/semantic";
 import { wantsNewTab } from "./PageButton";
+import { commandHeld } from "./useShortcuts";
 import {
   resultKey,
   type Search as SearchState,
@@ -84,6 +86,7 @@ export interface PaletteActions {
   createPage: () => void;
   createDatabase: () => void;
   settings: () => void;
+  shortcuts: () => void;
   close: () => void;
 }
 
@@ -282,24 +285,51 @@ function SearchStatus({
   );
 }
 
+function quickActionsFor(actions: PaletteActions, mobile: boolean) {
+  const all = [
+    ["newPage", FilePlus, actions.createPage, "n"],
+    ["newDb", Table2, actions.createDatabase, ""],
+    ["settings", Settings, actions.settings, ","],
+    ["shortcuts", Keyboard, actions.shortcuts, "?"],
+  ] as const;
+
+  return all.filter(([word]) => !mobile || word !== "shortcuts");
+}
+
+function quickActionKey(
+  e: KeyboardEvent<HTMLDivElement>,
+  actions: PaletteActions,
+  mobile: boolean,
+) {
+  if (!commandHeld(e.nativeEvent) || e.nativeEvent.isComposing) return false;
+  const pressed = e.key.toLowerCase();
+  const chosen = quickActionsFor(actions, mobile).find(
+    ([, , , key]) => key !== "" && key === pressed,
+  );
+
+  if (!chosen) return false;
+  e.preventDefault();
+  chosen[2]();
+
+  return true;
+}
+
 function SearchActions({
   query,
   t,
+  mobile,
   actions,
 }: {
   query: string;
   t: T;
+  mobile: boolean;
   actions: PaletteActions;
 }) {
   const lowerQuery = query.trim().toLowerCase();
   const askable = useAiOn() && !!lowerQuery;
-  const quickActions = (
-    [
-      ["newPage", FilePlus, actions.createPage],
-      ["newDb", Table2, actions.createDatabase],
-      ["settings", Settings, actions.settings],
-    ] as const
-  ).filter(([word]) => t(word).toLowerCase().includes(lowerQuery));
+  const quickActions = quickActionsFor(actions, mobile).filter(([word]) =>
+    t(word).toLowerCase().includes(lowerQuery),
+  );
 
   return (
     <>
@@ -312,10 +342,17 @@ function SearchActions({
           </span>
         </button>
       )}
-      {quickActions.map(([word, Icon, action]) => (
-        <button key={word} onClick={action}>
+      {quickActions.map(([word, Icon, action, keys]) => (
+        <button
+          key={word}
+          aria-keyshortcuts={keys ? "Meta+" + keys : undefined}
+          onClick={action}
+        >
           <Icon />
           <span className="grow">{t(word)}</span>
+          {!mobile && keys && (
+            <kbd aria-hidden="true">⌘{keys.toUpperCase()}</kbd>
+          )}
         </button>
       ))}
     </>
@@ -448,6 +485,10 @@ function PaletteHints({ t }: { t: T }) {
         <kbd>esc</kbd>
         {t("close")}
       </span>
+      <span>
+        <kbd>⌘?</kbd>
+        {t("shortcuts")}
+      </span>
     </footer>
   );
 }
@@ -494,7 +535,7 @@ export function SearchPalette({
         ref={restoreScroll}
         className="palettebody"
         tabIndex={resumed ? -1 : undefined}
-        onKeyDown={listKeys}
+        onKeyDown={(e) => quickActionKey(e, actions, mobile) || listKeys(e)}
         onScroll={(e) => (scrolled.current = e.currentTarget.scrollTop)}
       >
         <div className="searchrow">
@@ -565,7 +606,12 @@ export function SearchPalette({
             t={t}
           />
           {search.scope !== "drive" && (
-            <SearchActions query={query} t={t} actions={actions} />
+            <SearchActions
+              query={query}
+              t={t}
+              mobile={mobile}
+              actions={actions}
+            />
           )}
         </div>
         {!mobile && <PaletteHints t={t} />}

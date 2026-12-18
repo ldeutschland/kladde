@@ -1,7 +1,11 @@
 import { useEffect } from "react";
 import { closeTab, cycleTab, type TabSet } from "./tabs";
 
-const SHORTCUT_KEYS = ["p", "k", "f", "n", "[", "]", "\\", "j", "l"];
+const SHORTCUT_KEYS = ["f", "n", "[", "]", "\\", "j", "l"];
+const DRIVE_KEY = "d";
+const THEME_KEY = "l";
+const OPEN_DIALOG = "[role='dialog']";
+const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
 export interface Shortcuts {
   tabs: TabSet | null;
@@ -9,13 +13,21 @@ export interface Shortcuts {
   newTab: () => void;
   drive: () => void;
   run: (key: string) => void;
+  toggle: (key: string) => boolean;
 }
 
-const DRIVE_KEY = "d";
+export function commandHeld(e: KeyboardEvent) {
+  return e.metaKey || (!APPLE && e.ctrlKey);
+}
+
+function dialogOpen() {
+  return !!document.querySelector(OPEN_DIALOG);
+}
 
 function driveShortcut(e: KeyboardEvent, key: string, shortcuts: Shortcuts) {
-  if (key !== DRIVE_KEY || !e.shiftKey || e.altKey || !shortcuts.tabs)
+  if (key !== DRIVE_KEY || !commandHeld(e) || !e.shiftKey || e.altKey)
     return false;
+  if (!shortcuts.tabs) return false;
   shortcuts.drive();
 
   return true;
@@ -32,7 +44,7 @@ function tabShortcut(e: KeyboardEvent, key: string, shortcuts: Shortcuts) {
     return true;
   }
 
-  if (e.shiftKey || e.altKey) return false;
+  if (!commandHeld(e) || e.shiftKey || e.altKey) return false;
 
   if (key === "t") {
     shortcuts.newTab();
@@ -46,21 +58,25 @@ function tabShortcut(e: KeyboardEvent, key: string, shortcuts: Shortcuts) {
   return true;
 }
 
-function handledElsewhere(e: KeyboardEvent, key: string) {
-  const inEditor =
-    e.target instanceof Element && !!e.target.closest(".bn-editor");
+function plainShortcut(e: KeyboardEvent, key: string) {
+  if (!commandHeld(e) || !SHORTCUT_KEYS.includes(key)) return false;
 
-  if (key === "k" && inEditor) return true;
-  if (key === "j" && inEditor && !e.shiftKey) return true;
-
-  return key === "l" && !e.shiftKey;
+  return key !== THEME_KEY || e.shiftKey;
 }
 
 export function useShortcuts(shortcuts: Shortcuts) {
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (!e.metaKey && !e.ctrlKey) return;
+      if (e.defaultPrevented || e.isComposing) return;
       const key = e.key.toLowerCase();
+
+      if (commandHeld(e) && shortcuts.toggle(key)) {
+        e.preventDefault();
+
+        return;
+      }
+
+      if (dialogOpen()) return;
 
       if (tabShortcut(e, key, shortcuts) || driveShortcut(e, key, shortcuts)) {
         e.preventDefault();
@@ -68,7 +84,7 @@ export function useShortcuts(shortcuts: Shortcuts) {
         return;
       }
 
-      if (handledElsewhere(e, key) || !SHORTCUT_KEYS.includes(key)) return;
+      if (!plainShortcut(e, key)) return;
       e.preventDefault();
       shortcuts.run(key);
     }

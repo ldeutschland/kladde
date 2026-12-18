@@ -96,6 +96,7 @@ function paletteActionsFor(workspace: WorkspaceScope): ModalActions["palette"] {
     createPage: () => leave(workspace.quick.page),
     createDatabase: () => leave(workspace.quick.database),
     settings: () => leave(() => setModal("settings")),
+    shortcuts: () => leave(() => setModal("shortcuts")),
     close: () => leave(() => setModal(null)),
   };
 }
@@ -119,6 +120,7 @@ function settingsActionsFor(
     privacy: show("privacy"),
     licenses: show("licenses"),
     support: show("support"),
+    shortcuts: show("shortcuts"),
     books: show("books"),
     newBook: () => void newWorkspace(workspace.context),
     open: workspace.navigation.open,
