@@ -41,6 +41,9 @@ pub fn folder(app: &AppHandle) -> Result<PathBuf, String> {
         .join(crate::acceptance::run_id().to_string());
     std::fs::create_dir_all(&dir).map_err(|_| UNAVAILABLE)?;
 
+    #[cfg(target_os = "ios")]
+    crate::platform::storage::exclude_from_backup(&dir);
+
     Ok(dir)
 }
 
