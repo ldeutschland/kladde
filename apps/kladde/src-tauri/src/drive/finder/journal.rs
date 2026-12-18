@@ -20,6 +20,7 @@ pub struct Item {
     pub revision: Option<Uuid>,
     pub kept: bool,
     pub uploaded: bool,
+    pub trashed: bool,
 }
 
 #[derive(Default)]
@@ -139,6 +140,21 @@ fn is_kept(folders: &HashMap<Uuid, Option<Uuid>>, pins: &BTreeSet<Uuid>, start: 
     false
 }
 
+fn item_of(entry: DriveEntry, parent: Option<Uuid>, kept: bool, marks: &Marks) -> Item {
+    Item {
+        parent,
+        kept,
+        id: entry.id,
+        name: shown_name(&entry.name),
+        folder: entry.folder,
+        size: entry.size,
+        modified: entry.modified,
+        revision: entry.revision,
+        uploaded: entry.folder || !marks.unsent.contains(&entry.id),
+        trashed: false,
+    }
+}
+
 pub fn placed(entries: Vec<DriveEntry>, marks: &Marks) -> Vec<Item> {
     let folders = rooted_folders(&entries);
 
@@ -147,17 +163,24 @@ pub fn placed(entries: Vec<DriveEntry>, marks: &Marks) -> Vec<Item> {
         .map(|entry| {
             let parent = parent_of(&entry, &folders);
             let pinned_above = parent.is_some_and(|above| is_kept(&folders, &marks.pins, above));
+            let kept = marks.pins.contains(&entry.id) || pinned_above;
+
+            item_of(entry, parent, kept, marks)
+        })
+        .collect()
+}
+
+pub fn placed_in_trash(entries: Vec<DriveEntry>, marks: &Marks) -> Vec<Item> {
+    let folders = rooted_folders(&entries);
+
+    entries
+        .into_iter()
+        .map(|entry| {
+            let parent = parent_of(&entry, &folders);
 
             Item {
-                parent,
-                id: entry.id,
-                name: shown_name(&entry.name),
-                folder: entry.folder,
-                size: entry.size,
-                modified: entry.modified,
-                revision: entry.revision,
-                kept: marks.pins.contains(&entry.id) || pinned_above,
-                uploaded: entry.folder || !marks.unsent.contains(&entry.id),
+                trashed: true,
+                ..item_of(entry, parent, false, marks)
             }
         })
         .collect()
@@ -185,7 +208,10 @@ impl Journal {
     }
 
     pub fn is_folder(&self, place: Option<Uuid>) -> bool {
-        place.is_none_or(|id| self.item(id).is_some_and(|item| item.folder))
+        place.is_none_or(|id| {
+            self.item(id)
+                .is_some_and(|item| item.folder && !item.trashed)
+        })
     }
 
     pub fn child_named(&self, parent: Option<Uuid>, name: &str, folder: bool) -> Option<&Item> {
@@ -194,7 +220,7 @@ impl Journal {
         self.items
             .values()
             .map(|(item, _)| item)
-            .filter(|item| item.parent == parent && item.folder == folder)
+            .filter(|item| item.parent == parent && item.folder == folder && !item.trashed)
             .filter(|item| item.name.to_lowercase() == wanted)
             .min_by_key(|item| item.id)
     }
@@ -259,11 +285,22 @@ impl Journal {
     }
 
     pub fn children(&self, parent: Option<Uuid>, after: Option<Uuid>) -> Listed {
+        self.listed(after, |item| {
+            item.parent == parent && (parent.is_some() || !item.trashed)
+        })
+    }
+
+    pub fn trash(&self, after: Option<Uuid>) -> Listed {
+        self.listed(after, |item| item.trashed && item.parent.is_none())
+    }
+
+    fn listed(&self, after: Option<Uuid>, wanted: impl Fn(&Item) -> bool) -> Listed {
         let found = self
             .items
             .values()
-            .filter(|(item, _)| item.parent == parent)
-            .map(|(item, _)| item.clone())
+            .map(|(item, _)| item)
+            .filter(|item| wanted(item))
+            .cloned()
             .collect();
 
         Self::page(found, after)

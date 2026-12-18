@@ -130,11 +130,21 @@ pub fn backlinks(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Vec<Uu
 
 #[tauri::command(async)]
 pub fn forget(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
-    vault.access(&app, |store| {
-        store.forget(id)?;
+    let space = vault.access(&app, |store| {
+        let space = store.get(id)?.map(|note| note.space);
 
-        store.checkpoint().map(drop)
-    })
+        store.forget(id)?;
+        store.checkpoint()?;
+
+        Ok(space)
+    })?;
+
+    if let Some(space) = space {
+        drive_sync::changed_locally(space);
+        crate::drive::finder::changed(space);
+    }
+
+    Ok(())
 }
 
 #[tauri::command(async)]

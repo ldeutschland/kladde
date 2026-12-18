@@ -55,10 +55,11 @@ export function storedParts(value: unknown): StoredParts {
 }
 
 export async function contentHash(data: Blob) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    await data.arrayBuffer(),
-  );
+  return bytesHash(await data.arrayBuffer());
+}
+
+export async function bytesHash(data: BufferSource) {
+  const digest = await crypto.subtle.digest("SHA-256", data);
 
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),

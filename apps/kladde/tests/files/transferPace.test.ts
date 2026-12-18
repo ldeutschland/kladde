@@ -3,6 +3,7 @@ import {
   NO_TRANSFERS,
   checkedOverview,
   paced,
+  samePaces,
   secondsLeft,
   transferKey,
   type FileTransfer,
@@ -72,6 +73,42 @@ describe("transfer progress", () => {
 
     expect(restarted.get(transferKey(upload(0)))?.speed).toBe(0);
     expect(paced(moving, [], 3000).size).toBe(0);
+  });
+
+  it("waits instead of guessing once a file stops moving", () => {
+    const key = transferKey(upload(0));
+    const moving = paced(paced(new Map(), [upload(0)], 0), [upload(100)], 1000);
+    const paused = paced(moving, [upload(100)], 4000);
+    const stalled = paced(paused, [upload(100)], 7000);
+    const resumed = paced(stalled, [upload(150)], 8000);
+    const fresh = paced(resumed, [upload(250)], 9000);
+
+    expect(paused.get(key)).toBe(moving.get(key));
+    expect(stalled.get(key)).toMatchObject({ speed: 0, stalled: true });
+    expect(secondsLeft(upload(100), stalled.get(key))).toBeNull();
+    expect(resumed.get(key)).toMatchObject({ speed: 0, stalled: false });
+    expect(fresh.get(key)?.speed).toBe(100);
+  });
+
+  it("starts over after a long gap instead of averaging it in", () => {
+    const key = transferKey(upload(0));
+    const moving = paced(paced(new Map(), [upload(0)], 0), [upload(100)], 1000);
+    const late = paced(moving, [upload(200)], 60_000);
+
+    expect(late.get(key)).toMatchObject({ speed: 0, done: 200, at: 60_000 });
+  });
+
+  it("does not promise a time more than a week away", () => {
+    const crawling = { at: 0, done: 0, speed: 0.001, stalled: false };
+
+    expect(secondsLeft(upload(0, 1_000_000), crawling)).toBeNull();
+  });
+
+  it("tells whether a stall check changed anything", () => {
+    const moving = paced(new Map(), [upload(0)], 0);
+
+    expect(samePaces(moving, paced(moving, [upload(0)], 1000))).toBe(true);
+    expect(samePaces(moving, paced(moving, [upload(0)], 9000))).toBe(false);
   });
 
   it("names the time left in the largest fitting unit", () => {

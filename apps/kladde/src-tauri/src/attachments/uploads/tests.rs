@@ -1,4 +1,4 @@
-use super::{RETRY_SECONDS, Uploads, lost_and_dropped};
+use super::{RETRY_SECONDS, Sending, Uploads, lost_and_dropped};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -44,4 +44,17 @@ fn a_failing_upload_pauses_and_backs_off_only_its_own_space() {
 
     assert!(!uploads.paused(often));
     assert!(uploads.paused(once));
+}
+
+#[test]
+fn a_round_takes_parts_until_a_general_failure_stops_it() {
+    let sending = Sending::new();
+
+    assert!(sending.takes_more());
+    sending.take();
+    sending.take();
+    assert!(sending.left_some(3));
+    assert!(!sending.left_some(2));
+    sending.stop();
+    assert!(!sending.takes_more());
 }

@@ -120,3 +120,46 @@ fn the_overview_reaches_the_renderer_in_the_shape_it_checks() {
 
     assert_eq!(sent, expected);
 }
+
+#[test]
+fn files_no_longer_waiting_leave_the_list_with_all_their_parts() {
+    let mut ledger = Ledger::default();
+    let (space, other_space) = (Uuid::new_v4(), Uuid::new_v4());
+    let (kept, gone, elsewhere) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (done, waiting) = (Uuid::new_v4(), Uuid::new_v4());
+
+    ledger.expect((Direction::Up, done), space, kept, PART);
+    ledger.expect((Direction::Up, waiting), space, kept, TAIL);
+    ledger.finish((Direction::Up, done));
+    ledger.expect((Direction::Up, Uuid::new_v4()), space, gone, PART);
+    ledger.expect(
+        (Direction::Up, Uuid::new_v4()),
+        other_space,
+        elsewhere,
+        PART,
+    );
+    ledger.expect((Direction::Down, Uuid::new_v4()), space, gone, PART);
+    ledger.keep_files(Direction::Up, space, &[kept].into());
+
+    assert_eq!(file(&ledger, kept).unwrap().done, PART);
+    assert!(file(&ledger, elsewhere).is_some());
+    assert!(
+        ledger
+            .overview(false)
+            .files
+            .iter()
+            .all(|file| file.doc != gone || file.direction == Direction::Down)
+    );
+}
+
+#[test]
+fn a_dropped_file_disappears_at_once() {
+    let mut ledger = Ledger::default();
+    let (space, doc) = (Uuid::new_v4(), Uuid::new_v4());
+
+    ledger.expect((Direction::Up, Uuid::new_v4()), space, doc, PART);
+    ledger.expect((Direction::Up, Uuid::new_v4()), space, doc, TAIL);
+    ledger.drop_file(Direction::Up, space, doc);
+
+    assert!(file(&ledger, doc).is_none());
+}

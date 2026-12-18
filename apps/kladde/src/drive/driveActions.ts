@@ -34,6 +34,7 @@ import {
 import { pickNative, type PickSource } from "./nativePicking";
 import { bytesBelow, keepTransferring } from "./keepTransferring";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
+import { removeItems } from "./removing";
 import { copyDriveLink } from "./driveLinkCopy";
 import type { Step } from "./driveUndo";
 import {
@@ -101,9 +102,13 @@ export async function moveAll(
 }
 
 async function trashAll(drive: Notebook, ids: string[]) {
-  const now = Date.now();
+  return removeItems(drive, movable(drive, ids));
+}
 
-  for (const id of movable(drive, ids)) await drive.trashBranch(id, now);
+function trashedNotice(context: ActionContext, step: Step, erased: number) {
+  if (!erased) return undoable(context, "driveTrashedToast", step);
+  if (step.length) return undoable(context, "driveTrashedErasedToast", step);
+  context.announce(counted(context.t, "driveErasedToast", erased));
 }
 
 export function useFileOpening(drive: Notebook, guard: Guard) {
@@ -283,9 +288,12 @@ export function useDriveActions(context: ActionContext) {
       }),
     trash: (ids) =>
       guard(async () => {
-        const step = await recordedStep(drive, ids, () => trashAll(drive, ids));
+        let erased: string[] = [];
+        const step = await recordedStep(drive, ids, async () => {
+          erased = await trashAll(drive, ids);
+        });
 
-        undoable(context, "driveTrashedToast", step);
+        trashedNotice(context, step, erased.length);
       }),
     move: (ids, target) =>
       guard(async () => {

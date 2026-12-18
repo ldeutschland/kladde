@@ -6,6 +6,7 @@ import {
   NO_TRANSFERS,
   checkedOverview,
   paced,
+  samePaces,
   type Direction,
   type Overview,
   type Paces,
@@ -21,6 +22,7 @@ export interface Transfers {
 const EVENT = "transfer-progress";
 const JOBS_EVENT = "transfer-jobs";
 const BROWSER_EVENT = "kladde-transfers";
+const STALL_CHECK_MS = 1000;
 const listeners = new Set<() => void>();
 let current: Transfers = {
   overview: NO_TRANSFERS,
@@ -41,6 +43,17 @@ function receive(value: unknown) {
     overview,
     paces: paced(current.paces, overview.files, Date.now()),
   };
+  notify();
+}
+
+function checkStalls() {
+  const { overview, paces } = current;
+
+  if (!overview.files.length) return;
+  const next = paced(paces, overview.files, Date.now());
+
+  if (samePaces(paces, next)) return;
+  current = { ...current, paces: next };
   notify();
 }
 
@@ -69,6 +82,16 @@ function attachBrowser() {
 }
 
 function attach() {
+  const checking = window.setInterval(checkStalls, STALL_CHECK_MS);
+  const detachEvents = attachEvents();
+
+  return () => {
+    window.clearInterval(checking);
+    detachEvents();
+  };
+}
+
+function attachEvents() {
   void refresh();
   void refreshJobs();
 

@@ -1,11 +1,11 @@
 use crate::{Error, Store, uuid_col};
-use rusqlite::Row;
+use rusqlite::{Row, params};
 use uuid::Uuid;
 
 const TREE: &str = "SELECT n.id,n.kind='folder',n.title,n.parent,coalesce(m.size,0),
             coalesce(m.modified,(SELECT max(l.stamp) FROM listing l WHERE l.id=n.id AND l.space=n.space),0),f.file,f.name
      FROM notes n LEFT JOIN drive_meta m ON m.doc=n.id LEFT JOIN page_files f ON f.doc=n.id
-     WHERE n.space=?1 AND n.archived=0 AND n.kind IN ('folder','file')
+     WHERE n.space=?1 AND n.archived=?2 AND n.kind IN ('folder','file')
        AND (n.kind='folder' OR (f.file IS NOT NULL AND m.doc IS NOT NULL))
      ORDER BY n.id";
 
@@ -45,10 +45,18 @@ fn entry_of(row: &Row<'_>) -> rusqlite::Result<DriveEntry> {
 
 impl Store {
     pub fn drive_tree(&self, space: Uuid) -> Result<Vec<DriveEntry>, Error> {
+        self.tree_of(space, false)
+    }
+
+    pub fn drive_trash(&self, space: Uuid) -> Result<Vec<DriveEntry>, Error> {
+        self.tree_of(space, true)
+    }
+
+    fn tree_of(&self, space: Uuid, trashed: bool) -> Result<Vec<DriveEntry>, Error> {
         let mut entries: Vec<DriveEntry> = self
             .0
             .prepare(TREE)?
-            .query_map([space.to_string()], entry_of)?
+            .query_map(params![space.to_string(), trashed], entry_of)?
             .collect::<Result<_, _>>()?;
 
         entries.dedup_by_key(|entry| entry.id);

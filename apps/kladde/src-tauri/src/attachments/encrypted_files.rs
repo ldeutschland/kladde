@@ -6,7 +6,15 @@ use kladde_store::{Hash, Store};
 use kladde_sync::account::Access;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, Sender, SyncSender, channel, sync_channel},
+    },
+};
+
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -45,6 +53,8 @@ pub struct Blob {
 }
 
 pub const FILE_PART_BYTES: usize = 8 * 1024 * 1024;
+const STORING_THREADS: usize = 2;
+const STORING_FAILED: &str = "File could not be saved";
 
 pub fn asset_key(space: Uuid, id: Uuid) -> String {
     format!("asset:{space}:{id}")
@@ -284,44 +294,118 @@ struct Storing {
     fresh: Vec<Uuid>,
 }
 
-fn store_all_parts(
-    app: &AppHandle,
-    vault: &Vault,
-    space: Uuid,
-    doc: Uuid,
-    source: &mut impl std::io::Read,
-    storing: &mut Storing,
-    reuse: Reuse,
-) -> Result<(), String> {
+type StorePart<'a> = &'a (dyn Fn(&[u8]) -> Result<Uuid, String> + Sync);
+type Piece = (usize, Zeroizing<Vec<u8>>);
+type Placed = (usize, Result<Uuid, String>);
+
+type Queue = Arc<Mutex<Receiver<Piece>>>;
+
+fn store_pieces(store: StorePart, queue: Queue, placed: Sender<Placed>, failed: &AtomicBool) {
     loop {
+        let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
+        let Some((index, part)) = next else {
+            return;
+        };
+
+        let outcome = store(&part);
+
+        if outcome.is_err() {
+            failed.store(true, Ordering::SeqCst);
+        }
+
+        if placed.send((index, outcome)).is_err() {
+            return;
+        }
+    }
+}
+
+fn read_pieces(
+    source: &mut impl std::io::Read,
+    saved: &mut Saved,
+    reuse: Reuse,
+    pieces: &SyncSender<Piece>,
+    failed: &AtomicBool,
+) -> Result<(), String> {
+    while !failed.load(Ordering::SeqCst) {
         let part = next_part(source)?;
 
         if part.is_empty() {
             return Ok(());
         }
 
-        let saved = &mut storing.saved;
-
         if saved.parts.len() == kladde_store::MAX_FILE_PARTS {
             return Err("File has too many parts".into());
         }
 
+        let index = saved.parts.len();
         let hash = hex::encode(content_hash(&part));
-        let id = match reuse(saved.parts.len(), &hash) {
-            Some(reused) => reused,
-            None => {
-                let stored = store_new(app, vault, space, doc, &part)?;
-
-                storing.fresh.push(stored);
-
-                stored
-            }
-        };
+        let reused = reuse(index, &hash);
 
         saved.size += part.len() as u64;
         saved.sha256.push(hash);
-        saved.parts.push(id);
+        saved.parts.push(reused.unwrap_or_else(Uuid::nil));
+
+        if reused.is_none() {
+            pieces.send((index, part)).map_err(|_| STORING_FAILED)?;
+        }
     }
+
+    Ok(())
+}
+
+fn settle_pieces(storing: &mut Storing, placed: Receiver<Placed>) -> Result<(), String> {
+    let mut problem = None;
+
+    for (index, outcome) in placed {
+        match outcome {
+            Ok(id) => {
+                storing.saved.parts[index] = id;
+                storing.fresh.push(id);
+            }
+            Err(found) => {
+                problem.get_or_insert(found);
+            }
+        }
+    }
+
+    problem.map_or(Ok(()), Err)
+}
+
+fn store_all_parts(
+    store: StorePart,
+    source: &mut impl std::io::Read,
+    storing: &mut Storing,
+    reuse: Reuse,
+) -> Result<(), String> {
+    let failed = AtomicBool::new(false);
+    let (pieces, queue) = sync_channel::<Piece>(0);
+    let (placed, settled) = channel::<Placed>();
+    let queue: Queue = Arc::new(Mutex::new(queue));
+
+    let read = std::thread::scope(|scope| {
+        for _ in 0..STORING_THREADS {
+            let (queue, placed) = (queue.clone(), placed.clone());
+
+            scope.spawn(|| store_pieces(store, queue, placed, &failed));
+        }
+
+        drop((queue, placed));
+        let read = read_pieces(source, &mut storing.saved, reuse, &pieces, &failed);
+
+        drop(pieces);
+
+        read
+    });
+
+    let stored = settle_pieces(storing, settled);
+
+    read.and(stored)?;
+
+    if storing.saved.parts.contains(&Uuid::nil()) {
+        return Err(STORING_FAILED.into());
+    }
+
+    Ok(())
 }
 
 pub fn store_parts_reusing(
@@ -333,8 +417,9 @@ pub fn store_parts_reusing(
     reuse: Reuse,
 ) -> Result<Saved, String> {
     let mut storing = Storing::default();
+    let store = |part: &[u8]| store_new(app, vault, space, doc, part);
 
-    match store_all_parts(app, vault, space, doc, source, &mut storing, reuse) {
+    match store_all_parts(&store, source, &mut storing, reuse) {
         Ok(()) => Ok(storing.saved),
         Err(problem) => {
             forget_parts(app, vault, space, &storing.fresh);
@@ -423,3 +508,6 @@ pub fn decoded_local(bytes: Vec<u8>, doc: Uuid, id: Uuid) -> Option<Local> {
 
     decrypt_local(&local, doc, id).is_ok().then_some(local)
 }
+
+#[cfg(test)]
+mod tests;

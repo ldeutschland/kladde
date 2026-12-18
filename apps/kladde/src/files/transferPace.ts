@@ -30,6 +30,7 @@ export interface Pace {
   at: number;
   done: number;
   speed: number;
+  stalled: boolean;
 }
 
 export type Paces = ReadonlyMap<string, Pace>;
@@ -45,6 +46,8 @@ export const NO_TRANSFERS: Overview = {
 
 const MAX_FILES = 200;
 const SMOOTHING = 0.3;
+const STALL_MS = 5000;
+const MAX_SECONDS_LEFT = 7 * 86_400;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function count(value: unknown) {
@@ -94,8 +97,20 @@ export function transferKey(file: FileTransfer) {
   return [file.direction, file.space, file.doc].join(":");
 }
 
+function startedPace(done: number, now: number): Pace {
+  return { at: now, done, speed: 0, stalled: false };
+}
+
+function idlePace(last: Pace, now: number): Pace {
+  if (last.stalled || now - last.at <= STALL_MS) return last;
+
+  return { ...last, speed: 0, stalled: true };
+}
+
 function nextPace(last: Pace | undefined, done: number, now: number): Pace {
-  if (!last || done < last.done) return { at: now, done, speed: 0 };
+  if (!last || done < last.done) return startedPace(done, now);
+  if (done === last.done) return idlePace(last, now);
+  if (last.stalled || now - last.at > STALL_MS) return startedPace(done, now);
   const seconds = (now - last.at) / 1000;
 
   if (seconds <= 0) return last;
@@ -104,7 +119,7 @@ function nextPace(last: Pace | undefined, done: number, now: number): Pace {
     ? last.speed + SMOOTHING * (current - last.speed)
     : current;
 
-  return { at: now, done, speed };
+  return { at: now, done, speed, stalled: false };
 }
 
 export function paced(
@@ -121,8 +136,16 @@ export function paced(
   );
 }
 
+export function samePaces(before: Paces, after: Paces) {
+  return (
+    before.size === after.size &&
+    [...after].every(([key, pace]) => before.get(key) === pace)
+  );
+}
+
 export function secondsLeft(file: FileTransfer, pace: Pace | undefined) {
   if (!pace?.speed || file.done >= file.total) return null;
+  const left = Math.ceil((file.total - file.done) / pace.speed);
 
-  return Math.ceil((file.total - file.done) / pace.speed);
+  return left > MAX_SECONDS_LEFT ? null : left;
 }

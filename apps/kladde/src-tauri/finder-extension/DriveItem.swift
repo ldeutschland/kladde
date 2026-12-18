@@ -14,6 +14,7 @@ final class DriveItem: NSObject, NSFileProviderItem {
     let revision: String?
     let isKept: Bool
     let isUploaded: Bool
+    let inTrash: Bool
 
     init?(_ json: Any?) {
         guard let fields = json as? [String: Any],
@@ -29,6 +30,7 @@ final class DriveItem: NSObject, NSFileProviderItem {
         self.revision = DriveItem.identifier(fields["revision"])
         self.isKept = fields["kept"] as? Bool ?? false
         self.isUploaded = fields["uploaded"] as? Bool ?? true
+        self.inTrash = fields["trashed"] as? Bool ?? false
     }
 
     static func identifier(_ value: Any?) -> String? {
@@ -45,7 +47,8 @@ final class DriveItem: NSObject, NSFileProviderItem {
     }
 
     var parentItemIdentifier: NSFileProviderItemIdentifier {
-        parent.map { NSFileProviderItemIdentifier($0) } ?? .rootContainer
+        if let parent { return NSFileProviderItemIdentifier(parent) }
+        return inTrash ? .trashContainer : .rootContainer
     }
 
     var contentType: UTType {
@@ -56,12 +59,18 @@ final class DriveItem: NSObject, NSFileProviderItem {
     }
 
     var capabilities: NSFileProviderItemCapabilities {
-        let shared: NSFileProviderItemCapabilities = [.allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting]
+        if inTrash {
+            let trashed: NSFileProviderItemCapabilities = [.allowsReading, .allowsReparenting, .allowsDeleting]
+            return isFolder ? trashed.union(.allowsContentEnumerating) : trashed
+        }
+        let shared: NSFileProviderItemCapabilities = [
+            .allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting, .allowsTrashing,
+        ]
         return isFolder ? shared.union([.allowsAddingSubItems, .allowsContentEnumerating]) : shared.union(.allowsWriting)
     }
 
     var contentPolicy: NSFileProviderContentPolicy {
-        isKept ? .downloadEagerlyAndKeepDownloaded : .downloadLazily
+        isKept && !inTrash ? .downloadEagerlyAndKeepDownloaded : .downloadLazily
     }
 
     var isUploading: Bool {
@@ -78,7 +87,7 @@ final class DriveItem: NSObject, NSFileProviderItem {
 
     var itemVersion: NSFileProviderItemVersion {
         let content = Data((revision ?? "").utf8)
-        let placement = Data("\(parent ?? "")/\(filename)/\(isKept)/\(isUploaded)".utf8)
+        let placement = Data("\(parent ?? "")/\(filename)/\(isKept)/\(isUploaded)/\(inTrash)".utf8)
         return NSFileProviderItemVersion(contentVersion: content, metadataVersion: placement)
     }
 }

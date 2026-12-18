@@ -24,7 +24,10 @@ use kladde_sync::account::Access;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -44,8 +47,8 @@ const UPLOADS_UNAVAILABLE: &str = "Uploads unavailable";
 const RETRY_SECONDS: [u64; 6] = [15, 30, 60, 120, 240, 300];
 const VERIFY_EVERY: Duration = Duration::from_secs(60 * 60);
 const TEXTS_PER_ROUND: usize = 64;
-const PARTS_PER_ROUND: usize = 8;
-const PARALLEL_UPLOADS: usize = 2;
+const ROUND_TIME: Duration = Duration::from_secs(20);
+const PARALLEL_UPLOADS: usize = 4;
 const PAUSED_KEY: &str = "transfers-paused";
 const PAUSED_MARK: &[u8] = &[1];
 
@@ -82,6 +85,18 @@ struct Job<'a> {
     app: &'a AppHandle,
     uploads: &'a Uploads,
     lease: CancellationToken,
+    client: reqwest::Client,
+}
+
+struct Sending {
+    started: Instant,
+    stopped: AtomicBool,
+    taken: AtomicUsize,
+}
+
+struct RoundSent {
+    marked: usize,
+    unfinished: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -173,11 +188,16 @@ async fn upload_asked(app: &AppHandle, uploads: &Uploads) -> bool {
         return false;
     };
 
+    let Ok(client) = kladde_sync::http() else {
+        return false;
+    };
+
     let _hold = crate::platform::app_lifecycle::Hold::new();
     let job = Job {
         app,
         uploads,
         lease: lease.clone(),
+        client,
     };
 
     tokio::select! {
@@ -230,11 +250,7 @@ async fn renewed_upload(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
         return outcome;
     }
 
-    let Ok(client) = kladde_sync::http() else {
-        return outcome;
-    };
-
-    match renew_session(&vault, job.app, &client, &used).await {
+    match renew_session(&vault, job.app, &job.client, &used).await {
         Ok(()) => upload_all(job, space).await,
         Err(_) => outcome,
     }
@@ -457,10 +473,9 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
     let app = job.app;
     let vault = app.state::<Vault>();
     let access = for_space(&vault, app, space)?;
-    let client = kladde_sync::http().map_err(|e| e.to_string())?;
     let due = job.uploads.verification_due(space);
     let checked = if due {
-        checked_parts(app, &vault, &client, &access).await?
+        checked_parts(app, &vault, &job.client, &access).await?
     } else {
         None
     };
@@ -484,38 +499,68 @@ async fn upload_all(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
     }
 
     plan_uploads(app, &access, &waiting, &derived)?;
-    let more = waiting.len() > PARTS_PER_ROUND;
-    let round = waiting.into_iter().take(PARTS_PER_ROUND).collect();
-    let outcome = upload_parts(job, &vault, &access, &client, round, drive).await;
+    let outcome = upload_parts(job, &vault, &access, waiting, drive).await;
 
     if outcome.as_ref().is_err_and(|problem| ends_job(problem)) {
         return outcome.map(|_| Round::Done);
     }
 
-    if let Err(problem) = share_texts(job, &vault, &access, &client).await
+    if let Err(problem) = share_texts(job, &vault, &access).await
         && ends_job(&problem)
     {
         return Err(problem);
     }
 
-    outcome.map(|marked| match more && marked > 0 {
+    outcome.map(|sent| match sent.unfinished && sent.marked > 0 {
         true => Round::More,
         false => Round::Done,
     })
+}
+
+impl Sending {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            stopped: AtomicBool::new(false),
+            taken: AtomicUsize::new(0),
+        }
+    }
+
+    fn takes_more(&self) -> bool {
+        self.started.elapsed() < ROUND_TIME && !self.stopped.load(Ordering::SeqCst)
+    }
+
+    fn take(&self) {
+        self.taken.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    fn left_some(&self, waiting: usize) -> bool {
+        self.taken.load(Ordering::SeqCst) < waiting
+    }
 }
 
 async fn upload_parts(
     job: &Job<'_>,
     vault: &Vault,
     access: &Access,
-    client: &reqwest::Client,
     waiting: Waiting,
     drive: bool,
-) -> Result<usize, String> {
-    use futures_util::StreamExt;
+) -> Result<RoundSent, String> {
+    use futures_util::{StreamExt, future::ready};
 
+    let count = waiting.len();
+    let sending = Sending::new();
     let mut uploads = futures_util::stream::iter(waiting)
-        .map(|(part, doc)| async move { (doc, upload_one(job, vault, access, client, part).await) })
+        .take_while(|_| ready(sending.takes_more()))
+        .map(|(part, doc)| {
+            sending.take();
+
+            async move { (doc, upload_one(job, vault, access, part).await) }
+        })
         .buffer_unordered(PARALLEL_UPLOADS);
     let mut marked = 0;
     let mut problem = None;
@@ -523,16 +568,24 @@ async fn upload_parts(
     while let Some((doc, result)) = uploads.next().await {
         match (result, doc) {
             (Ok(Sent::Marked), _) => marked += 1,
-            (Ok(Sent::Skipped), _) => {}
+            (Ok(Sent::Skipped), Some(doc)) => {
+                transfers::drop_file(Direction::Up, access.space, doc)
+            }
+            (Ok(Sent::Skipped), None) => {}
             (Err(found), _) if ends_job(&found) => return Err(found),
             (Err(found), Some(doc)) if drive && fails_one_file(&found) => {
                 fail_file(job, vault, doc, &found);
             }
-            (Err(found), _) => problem = Some(found),
+            (Err(found), _) => {
+                sending.stop();
+                problem = Some(found);
+            }
         }
     }
 
-    problem.map_or(Ok(marked), Err)
+    let unfinished = sending.left_some(count);
+
+    problem.map_or(Ok(RoundSent { marked, unfinished }), Err)
 }
 
 pub(super) fn derived_last(
@@ -553,6 +606,9 @@ fn plan_uploads(
     derived: &BTreeSet<Uuid>,
 ) -> Result<(), String> {
     let dir = part_files::folder(app)?;
+    let docs = waiting.iter().filter_map(|(_, doc)| *doc).collect();
+
+    transfers::keep_files(Direction::Up, access.space, &docs);
 
     for (part, doc) in waiting.iter().filter(|(part, _)| !derived.contains(part)) {
         if let (Some(doc), Some(size)) = (doc, part_files::size(&dir, *part)) {
@@ -563,12 +619,7 @@ fn plan_uploads(
     Ok(())
 }
 
-async fn share_texts(
-    job: &Job<'_>,
-    vault: &Vault,
-    access: &Access,
-    client: &reqwest::Client,
-) -> Result<(), String> {
+async fn share_texts(job: &Job<'_>, vault: &Vault, access: &Access) -> Result<(), String> {
     for _ in 0..TEXTS_PER_ROUND {
         let Some(item) = shared_texts::next_unshared(job.app, vault, access)? else {
             return Ok(());
@@ -579,7 +630,7 @@ async fn share_texts(
             .uploads
             .while_leased(&job.lease, || shared_texts::sealed_text(access, item))?;
 
-        shared_outcome(send_text(client, access, doc, file, id, body).await?)?;
+        shared_outcome(send_text(&job.client, access, doc, file, id, body).await?)?;
         shared_texts::mark_uploaded(job.app, vault, access, doc, file, id)?;
     }
 
@@ -802,7 +853,6 @@ async fn upload_one(
     job: &Job<'_>,
     vault: &Vault,
     access: &Access,
-    client: &reqwest::Client,
     part: Uuid,
 ) -> Result<Sent, String> {
     let app = job.app;
@@ -823,24 +873,39 @@ async fn upload_one(
         .while_leased(&job.lease, || seal_for_upload(access, &local))?;
     let watched = Watched::existing(Direction::Up, part);
     let url = endpoint(access, part)?;
-    let status = send_part(client, url, &access.token, body, &watched).await?;
+    let status = send_part(&job.client, url, &access.token, body, &watched).await?;
 
-    check_upload_status(client, access, &local, status).await?;
+    check_upload_status(&job.client, access, &local, status).await?;
     watched.finish();
-    let kept = vault.access(app, |store| {
-        store.keep_sent(access.space, local.doc, local.id)
-    })?;
 
-    if !kept {
+    if !note_sent(app, vault, access, &local)? {
+        crate::sync::drive_sync::changed_locally(access.space);
+
         return Ok(Sent::Skipped);
     }
 
-    vault.access(app, |store| {
-        store.set_state(&upload_marker(access, &part.to_string()), &[1])
-    })?;
     crate::drive::finder::changed(access.space);
 
     Ok(Sent::Marked)
+}
+
+fn note_sent(
+    app: &AppHandle,
+    vault: &Vault,
+    access: &Access,
+    local: &Local,
+) -> Result<bool, String> {
+    let marker = upload_marker(access, &local.id.to_string());
+
+    vault.access(app, |store| {
+        let kept = store.keep_sent(access.space, local.doc, local.id)?;
+
+        if kept {
+            store.set_state(&marker, &[1])?;
+        }
+
+        Ok(kept)
+    })
 }
 
 async fn check_upload_status(

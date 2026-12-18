@@ -13,11 +13,12 @@ import {
   type PickedFile,
 } from "./nativePicking";
 import { deviceKind } from "./deviceKind";
+import { eachAtOnce } from "./atOnce";
 import { command, rawCommand } from "../platform/native";
 import {
   FILE_ID,
   FILE_PART_BYTES,
-  contentHash,
+  bytesHash,
   type StoredParts,
 } from "../files/attachments";
 import {
@@ -39,6 +40,7 @@ export const FALLBACK_NAME = "Datei";
 const HIDDEN = /[\p{Cc}‪-‮⁦-⁩]/gu;
 const MAX_TIME_MS = 32_503_680_000_000;
 const MAX_TRAIL_DEPTH = 64;
+const PARTS_AT_ONCE = 2;
 
 export const TOO_LARGE = "File too large";
 
@@ -208,6 +210,20 @@ export async function connectDrive(drive: Notebook) {
   return Boolean(remote);
 }
 
+export async function eraseItems(drive: Notebook, ids: string[]) {
+  const trashed = [...new Set(ids)].filter(
+    (id) => drive.pages.get(id)?.archived,
+  );
+
+  if (trashed.length)
+    await drive.erase(trashed, (id) => command("forget", { id }));
+}
+
+async function discardItem(drive: Notebook, id: string) {
+  await drive.trashBranch(id, Date.now());
+  await eraseItems(drive, drive.branch(id));
+}
+
 export function createFolder(
   drive: Notebook,
   name: string,
@@ -238,14 +254,22 @@ async function reusedPart(slot: PartSlot, hash: string) {
   return reused === true ? part : null;
 }
 
-async function uploadedPart(slot: PartSlot, part: Blob) {
+async function uploadedPart(slot: PartSlot, bytes: Uint8Array) {
   const headers = { "kladde-space": slot.drive.id, "kladde-doc": slot.doc };
-  const bytes = new Uint8Array(await part.arrayBuffer());
   const id = await rawCommand<string>("drive_add_part", bytes, headers);
 
   if (typeof id !== "string" || !FILE_ID.test(id)) throw Error("Invalid file");
 
   return id;
+}
+
+async function storedPart(slot: PartSlot, part: Blob) {
+  const bytes = new Uint8Array(await part.arrayBuffer());
+  const hash = await bytesHash(bytes);
+  const id =
+    (await reusedPart(slot, hash)) ?? (await uploadedPart(slot, bytes));
+
+  return { id, hash };
 }
 
 async function storeDriveParts(
@@ -255,22 +279,18 @@ async function storeDriveParts(
   base: Revision | null,
 ) {
   if (file.size > MAX_FILE_BYTES) throw Error(TOO_LARGE);
+  const count = Math.max(1, Math.ceil(file.size / FILE_PART_BYTES));
+  const indexes = Array.from({ length: count }, (_, index) => index);
   const stored: StoredParts = { parts: [], sha256: [] };
 
-  for (
-    let offset = 0;
-    offset === 0 || offset < file.size;
-    offset += FILE_PART_BYTES
-  ) {
+  await eachAtOnce(indexes, PARTS_AT_ONCE, async (index) => {
+    const offset = index * FILE_PART_BYTES;
     const part = file.slice(offset, offset + FILE_PART_BYTES);
-    const hash = await contentHash(part);
-    const slot = { drive, doc, base, index: stored.parts.length };
+    const { id, hash } = await storedPart({ drive, doc, base, index }, part);
 
-    stored.parts.push(
-      (await reusedPart(slot, hash)) ?? (await uploadedPart(slot, part)),
-    );
-    stored.sha256.push(hash);
-  }
+    stored.parts[index] = id;
+    stored.sha256[index] = hash;
+  });
 
   return stored;
 }
@@ -335,7 +355,7 @@ export async function addFile(
   try {
     await storeRevision(drive, entry, describe(file), file, null);
   } catch (error) {
-    await drive.trashBranch(entry.id, Date.now());
+    await discardItem(drive, entry.id).catch(() => undefined);
     throw error;
   }
 
@@ -371,7 +391,7 @@ export async function addPicked(
     listRevision(drive, entry, meta, revision.id);
     await drive.flush();
   } catch (error) {
-    await drive.trashBranch(entry.id, Date.now());
+    await discardItem(drive, entry.id).catch(() => undefined);
     throw error;
   }
 

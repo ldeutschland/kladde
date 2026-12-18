@@ -2086,6 +2086,14 @@ const copy = {
     "{count} in den Papierkorb gelegt",
     "Moved {count} to the trash",
   ],
+  driveTrashedErasedToast: [
+    "{count} in den Papierkorb gelegt, nicht fertig hochgeladene Dateien endgültig gelöscht",
+    "Moved {count} to the trash; files that had not finished uploading were deleted",
+  ],
+  driveErasedToast: [
+    "{count} nicht fertig hochgeladen und daher endgültig gelöscht",
+    "Deleted {count} that had not finished uploading",
+  ],
   driveMovedToast: ["{count} verschoben", "Moved {count}"],
   driveCopiedToast: ["{count} kopiert", "Copied {count}"],
   driveRestoredToast: ["{count} wiederhergestellt", "Restored {count}"],

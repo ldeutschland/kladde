@@ -1,4 +1,4 @@
-use super::{Expired, Item, Journal, Marks, PAGE, placed, shown_name};
+use super::{Expired, Item, Journal, Marks, PAGE, placed, placed_in_trash, shown_name};
 use kladde_store::DriveEntry;
 use uuid::Uuid;
 
@@ -291,4 +291,103 @@ fn a_finished_upload_is_reported_as_a_change() {
 
     assert_eq!(changes.updated.len(), 1);
     assert!(changes.updated[0].uploaded);
+}
+
+fn with_trash(live: &[DriveEntry], trashed: &[DriveEntry]) -> Journal {
+    let mut journal = Journal::default();
+    let mut items = items(live);
+
+    items.extend(placed_in_trash(trashed.to_vec(), &Marks::default()));
+    journal.absorb(items);
+
+    journal
+}
+
+#[test]
+fn a_trashed_item_sits_in_the_trash_and_keeps_its_folder_inside_it() {
+    let lone = file("weg.txt", None);
+    let trashed_folder = folder(None);
+    let inside = file("drin.txt", Some(trashed_folder.id));
+    let live_folder = folder(None);
+    let left_behind = file("raus.txt", Some(live_folder.id));
+    let journal = with_trash(
+        std::slice::from_ref(&live_folder),
+        &[
+            lone.clone(),
+            trashed_folder.clone(),
+            inside.clone(),
+            left_behind.clone(),
+        ],
+    );
+    let trash: Vec<Uuid> = journal
+        .trash(None)
+        .items
+        .iter()
+        .map(|item| item.id)
+        .collect();
+
+    assert!(journal.item(lone.id).unwrap().trashed);
+    assert_eq!(
+        journal.item(inside.id).unwrap().parent,
+        Some(trashed_folder.id)
+    );
+    assert_eq!(journal.item(left_behind.id).unwrap().parent, None);
+    assert_eq!(trash.len(), 3);
+    assert!(trash.contains(&lone.id) && trash.contains(&trashed_folder.id));
+    assert!(trash.contains(&left_behind.id) && !trash.contains(&inside.id));
+}
+
+#[test]
+fn the_root_lists_no_trashed_item() {
+    let live = file("da.txt", None);
+    let gone = file("weg.txt", None);
+    let journal = with_trash(std::slice::from_ref(&live), std::slice::from_ref(&gone));
+    let root: Vec<Uuid> = journal
+        .children(None, None)
+        .items
+        .iter()
+        .map(|item| item.id)
+        .collect();
+
+    assert_eq!(root, [live.id]);
+    assert_eq!(journal.everything(None).items.len(), 2);
+}
+
+#[test]
+fn nothing_lands_in_a_trashed_folder_and_trashed_twins_do_not_count() {
+    let trashed_folder = folder(None);
+    let gone = file("Brief.txt", None);
+    let journal = with_trash(&[], &[trashed_folder.clone(), gone]);
+
+    assert!(!journal.is_folder(Some(trashed_folder.id)));
+    assert!(journal.child_named(None, "brief.txt", false).is_none());
+}
+
+#[test]
+fn a_trashed_item_is_kept_out_of_offline_copies_and_counts_as_uploaded() {
+    let gone = file("weg.txt", None);
+    let marks = Marks {
+        pins: [gone.id].into(),
+        unsent: Default::default(),
+    };
+
+    let item = placed_in_trash(vec![gone], &marks).pop().unwrap();
+
+    assert!(item.trashed && !item.kept && item.uploaded);
+}
+
+#[test]
+fn moving_an_item_into_the_trash_is_an_update_not_a_deletion() {
+    let entry = file("a.txt", None);
+    let mut journal = Journal::default();
+
+    journal.absorb(items(std::slice::from_ref(&entry)));
+    let anchor = journal.anchor();
+
+    journal.absorb(placed_in_trash(vec![entry.clone()], &Marks::default()));
+    let changes = journal.changes(&anchor).unwrap();
+
+    assert!(changes.deleted.is_empty());
+    assert_eq!(changes.updated.len(), 1);
+    assert!(changes.updated[0].trashed);
 }

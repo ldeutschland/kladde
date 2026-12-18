@@ -40,6 +40,7 @@ pub struct Edit {
     pub file: Option<Uuid>,
     pub modified: i64,
     pub used: bool,
+    pub trashed: bool,
 }
 
 fn named(name: &str) -> Result<String, String> {
@@ -167,8 +168,55 @@ fn content_of(edit: &Edit, item: &Item) -> Result<Option<Picked>, String> {
     picked(file, &item.name, edit.modified).map(Some)
 }
 
+fn discard_content(edit: &Edit) -> Result<(), String> {
+    if let Some(file) = edit.file {
+        exchange::discard_incoming(&root()?, file);
+    }
+
+    Ok(())
+}
+
+async fn trash(app: &AppHandle, item: Item) -> Result<Item, String> {
+    if item.trashed {
+        return Ok(item);
+    }
+
+    requests::ask(app, Change::Trash { id: item.id }).await?;
+
+    settled(app, Some(item.id))
+}
+
+async fn restore(app: &AppHandle, edit: &Edit, item: Item) -> Result<Item, String> {
+    if !edit.moved {
+        return Ok(item);
+    }
+
+    folder_exists(edit.parent)?;
+    let name = edit.name.as_deref().map(named).transpose()?;
+    let change = Change::Restore {
+        id: edit.id,
+        parent: edit.parent,
+        name,
+    };
+
+    asked(app, change, None).await
+}
+
 pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
     let item = known(edit.id)?;
+
+    if edit.trashed || item.trashed {
+        discard_content(&edit)?;
+    }
+
+    if edit.trashed {
+        return trash(app, item).await;
+    }
+
+    if item.trashed {
+        return restore(app, &edit, item).await;
+    }
+
     let name = edit.name.as_deref().map(named).transpose()?;
     let name = name.filter(|name| *name != item.name);
     let moved = edit.moved && edit.parent != item.parent;
@@ -199,11 +247,16 @@ pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
 }
 
 pub async fn delete(app: &AppHandle, id: Uuid) -> Result<(), String> {
-    if known(id).is_err() {
+    let Ok(item) = known(id) else {
         return Ok(());
-    }
+    };
 
-    requests::ask(app, Change::Trash { id }).await?;
+    let change = match item.trashed {
+        true => Change::Erase { id },
+        false => Change::Trash { id },
+    };
+
+    requests::ask(app, change).await?;
     refresh(app);
 
     Ok(())

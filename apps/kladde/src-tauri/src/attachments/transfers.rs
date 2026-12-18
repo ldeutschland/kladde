@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -112,6 +112,17 @@ impl Ledger {
 
     pub(super) fn abandon_all(&mut self, direction: Direction) {
         self.parts.retain(|(moving, _), _| *moving != direction);
+    }
+
+    pub(super) fn keep_files(&mut self, direction: Direction, space: Uuid, docs: &BTreeSet<Uuid>) {
+        self.parts.retain(|(moving, _), part| {
+            *moving != direction || part.space != space || docs.contains(&part.doc)
+        });
+    }
+
+    pub(super) fn drop_file(&mut self, direction: Direction, space: Uuid, doc: Uuid) {
+        self.parts
+            .retain(|key, part| file_of(key, part) != (direction, space, doc));
     }
 
     fn files_parts(&self, file: File) -> impl Iterator<Item = &Part> {
@@ -283,6 +294,14 @@ pub fn advance(direction: Direction, part: Uuid, bytes: usize) {
 
 pub fn abandon_all(direction: Direction) {
     record(true, |ledger| ledger.abandon_all(direction));
+}
+
+pub fn keep_files(direction: Direction, space: Uuid, docs: &BTreeSet<Uuid>) {
+    record(true, |ledger| ledger.keep_files(direction, space, docs));
+}
+
+pub fn drop_file(direction: Direction, space: Uuid, doc: Uuid) {
+    record(true, |ledger| ledger.drop_file(direction, space, doc));
 }
 
 pub struct Expected {

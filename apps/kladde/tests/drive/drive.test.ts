@@ -127,7 +127,7 @@ describe("drive", () => {
     expect(native.parts.size).toBe(0);
   });
 
-  it("moves a file whose upload failed to the trash instead of leaving it empty", async () => {
+  it("erases a file whose upload failed instead of leaving it empty", async () => {
     const book = await drive();
 
     native.failUploads = true;
@@ -140,8 +140,7 @@ describe("drive", () => {
       (page) => page.title === "kaputt.txt",
     );
 
-    expect(listed).toHaveLength(1);
-    expect(listed[0].archived).toBeTruthy();
+    expect(listed).toHaveLength(0);
   });
 
   it("builds a replaced file on its current revision", async () => {

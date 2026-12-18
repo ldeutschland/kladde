@@ -15,6 +15,7 @@ final class DriveEnumerator: NSObject, NSFileProviderEnumerator {
     private func listing(after page: NSFileProviderPage) throws -> [String: Any] {
         let after: Any = DriveItem.identifier(String(data: page.rawValue, encoding: .utf8)) ?? NSNull()
         if container == .workingSet { return ["op": "everything", "after": after] }
+        if container == .trashContainer { return ["op": "trash", "after": after] }
         return ["op": "children", "parent": try place(container), "after": after]
     }
 
@@ -23,7 +24,6 @@ final class DriveEnumerator: NSObject, NSFileProviderEnumerator {
     }
 
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
-        guard container != .trashContainer else { return observer.finishEnumerating(upTo: nil) }
         work.async {
             do {
                 let reply = try AppLink.request(self.listing(after: page))

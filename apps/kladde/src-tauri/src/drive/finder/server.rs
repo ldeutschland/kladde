@@ -44,6 +44,9 @@ enum Ask {
     Everything {
         after: Option<Uuid>,
     },
+    Trash {
+        after: Option<Uuid>,
+    },
     Anchor,
     Changes {
         anchor: String,
@@ -70,6 +73,8 @@ enum Ask {
         file: Option<Uuid>,
         modified: i64,
         used: bool,
+        #[serde(default)]
+        trashed: bool,
     },
     Delete {
         id: Uuid,
@@ -99,6 +104,7 @@ fn listed(ask: &Ask) -> Option<Value> {
                 answered("page", Ok(journal.children(*parent, *after)))
             }
             Ask::Everything { after } => answered("page", Ok(journal.everything(*after))),
+            Ask::Trash { after } => answered("page", Ok(journal.trash(*after))),
             Ask::Anchor => answered("anchor", Ok(journal.anchor())),
             Ask::Changes { anchor } => answered(
                 "changes",
@@ -147,6 +153,7 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
             file,
             modified,
             used,
+            trashed,
         } => {
             let edit = Edit {
                 id,
@@ -156,6 +163,7 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
                 file,
                 modified,
                 used,
+                trashed,
             };
 
             answered("item", changes::update(app, edit).await)

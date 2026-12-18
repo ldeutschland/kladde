@@ -111,7 +111,9 @@ function progressText(
     .replace("{total}", formatBytes(file.total, lang));
   const left = secondsLeft(file, pace);
 
-  if (paused || !pace?.speed) return amount;
+  if (paused) return amount;
+  if (pace?.stalled) return [amount, t("transferQueued")].join(" · ");
+  if (!pace?.speed) return amount;
   const speed = formatBytes(pace.speed, lang) + "/s";
   const time =
     left === null

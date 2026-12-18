@@ -89,13 +89,15 @@ fn refresh(app: &AppHandle) {
             },
         };
 
-        Ok((store.drive_tree(space)?, marks))
+        Ok((store.drive_tree(space)?, store.drive_trash(space)?, marks))
     });
-    let Ok((entries, marks)) = read else {
+    let Ok((entries, trashed, marks)) = read else {
         return;
     };
 
-    let items = journal::placed(entries, &marks);
+    let mut items = journal::placed(entries, &marks);
+
+    items.extend(journal::placed_in_trash(trashed, &marks));
     let absorbed = with_running(|running| {
         running.space = space;
 

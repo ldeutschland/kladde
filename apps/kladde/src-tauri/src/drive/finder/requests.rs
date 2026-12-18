@@ -42,6 +42,14 @@ pub enum Change {
     Trash {
         id: Uuid,
     },
+    Restore {
+        id: Uuid,
+        parent: Option<Uuid>,
+        name: Option<String>,
+    },
+    Erase {
+        id: Uuid,
+    },
 }
 
 #[derive(Clone, Serialize)]

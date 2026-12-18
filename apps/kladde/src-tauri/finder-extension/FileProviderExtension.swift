@@ -105,12 +105,14 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     }
 
     private func edit(_ item: NSFileProviderItem, fields: NSFileProviderItemFields, contents: URL?) throws -> [String: Any] {
+        let moved = fields.contains(.parentItemIdentifier)
+        let trashed = moved && item.parentItemIdentifier == .trashContainer
         var body: [String: Any] = [
-            "op": "update", "id": try place(item.itemIdentifier), "moved": fields.contains(.parentItemIdentifier),
+            "op": "update", "id": try place(item.itemIdentifier), "moved": moved && !trashed, "trashed": trashed,
             "parent": NSNull(), "modified": modifiedTime(item), "used": fields.contains(.lastUsedDate),
         ]
         if fields.contains(.filename) { body["name"] = item.filename }
-        if fields.contains(.parentItemIdentifier) { body["parent"] = try place(item.parentItemIdentifier) }
+        if moved && !trashed { body["parent"] = try place(item.parentItemIdentifier) }
         if fields.contains(.contents), let contents { body["file"] = try handed(contents) }
         return body
     }

@@ -1,9 +1,11 @@
 import type { Notebook } from "../notebook/notebook";
 import { addFile, addPicked, createFolder } from "./drive";
+import { eachAtOnce } from "./atOnce";
 import { discardPicked, type PickedFile } from "./nativePicking";
 
 export const MAX_IMPORT_FILES = 10_000;
 export const MAX_IMPORT_DEPTH = 32;
+const FILES_AT_ONCE = 3;
 const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$/i;
 
 export const TOO_MANY = "Too many files";
@@ -119,10 +121,14 @@ export async function importInto(
 ) {
   const made = new Map<string, string>();
 
-  for (const [index, { folders, file }] of incoming.entries()) {
+  await eachAtOnce(incoming, FILES_AT_ONCE, async (item, index) => {
     left(incoming.length - index);
-    await addFile(drive, file, folderFor(drive, made, folders, parent));
-  }
+    await addFile(
+      drive,
+      item.file,
+      folderFor(drive, made, item.folders, parent),
+    );
+  });
 }
 
 export async function importPicked(
@@ -132,20 +138,22 @@ export async function importPicked(
   left: (count: number) => void,
 ) {
   const made = new Map<string, string>();
-  let next = 0;
+  const added = new Set<string>();
 
   try {
-    for (const item of picked) {
-      left(picked.length - next);
+    await eachAtOnce(picked, FILES_AT_ONCE, async (item, index) => {
+      left(picked.length - index);
       await addPicked(
         drive,
         item,
         folderFor(drive, made, item.folders, parent),
       );
-      next += 1;
-    }
+      added.add(item.token);
+    });
   } finally {
-    await discardPicked(picked.slice(next).map((item) => item.token)).catch(
+    const unused = picked.filter((item) => !added.has(item.token));
+
+    await discardPicked(unused.map((item) => item.token)).catch(
       () => undefined,
     );
   }

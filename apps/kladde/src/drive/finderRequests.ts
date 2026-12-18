@@ -7,10 +7,13 @@ import {
   addPicked,
   addPickedVersion,
   createFolder,
+  eraseItems,
   moveItem,
   renameItem,
 } from "./drive";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
+import { removeItems } from "./removing";
+import { restorePage } from "../workspace/commands";
 import { checkedPicked, type PickedFile } from "./nativePicking";
 
 export const NOT_FOUND = "notFound";
@@ -37,7 +40,14 @@ export type FinderChange =
       parent: string | null;
       picked: PickedFile | null;
     }
-  | { action: "trash"; id: string };
+  | { action: "trash"; id: string }
+  | {
+      action: "restore";
+      id: string;
+      parent: string | null;
+      name: string | null;
+    }
+  | { action: "erase"; id: string };
 
 export type FinderRequest = FinderChange & { request: number };
 
@@ -99,6 +109,15 @@ function checkedChange(raw: Record<string, unknown>): FinderChange {
       return checkedUpdate(raw);
     case "trash":
       return { action: "trash", id: itemId(raw.id) };
+    case "restore":
+      return {
+        action: "restore",
+        id: itemId(raw.id),
+        parent: place(raw.parent),
+        name: raw.name == null ? null : text(raw.name),
+      };
+    case "erase":
+      return { action: "erase", id: itemId(raw.id) };
     default:
       throw Error(INVALID);
   }
@@ -165,7 +184,64 @@ async function trashed(drive: Notebook, id: string) {
 
   if (!page || page.archived) return id;
   changeable(drive, id);
-  await drive.trashBranch(id, Date.now());
+  await removeItems(drive, [id]);
+
+  return id;
+}
+
+function trashedItem(drive: Notebook, id: string) {
+  const page = drive.pages.get(id);
+  const listed = page?.kind === "folder" || page?.kind === "file";
+
+  if (!page || !page.archived || !listed) throw Error(NOT_FOUND);
+
+  return page;
+}
+
+async function restored(
+  drive: Notebook,
+  change: Extract<FinderChange, { action: "restore" }>,
+) {
+  const parent = liveFolder(drive, change.parent);
+
+  trashedItem(drive, change.id);
+  await restorePage(drive, change.id);
+  if (drive.pages.get(change.id)?.parent !== parent)
+    moveItem(drive, change.id, parent);
+  if (change.name !== null) await renameItem(drive, change.id, change.name);
+  await drive.flush();
+
+  return change.id;
+}
+
+function trashedChildren(drive: Notebook) {
+  const children = new Map<string, string[]>();
+
+  for (const page of drive.pages.values()) {
+    if (!page.archived || !page.parent) continue;
+    const known = children.get(page.parent) ?? [];
+
+    known.push(page.id);
+    children.set(page.parent, known);
+  }
+
+  return children;
+}
+
+function trashedBelow(drive: Notebook, root: string) {
+  const children = trashedChildren(drive);
+  const found = new Set([root]);
+
+  for (const id of found)
+    for (const child of children.get(id) ?? []) found.add(child);
+
+  return [...found];
+}
+
+async function erased(drive: Notebook, id: string) {
+  if (!drive.pages.get(id)) return id;
+  trashedItem(drive, id);
+  await eraseItems(drive, trashedBelow(drive, id));
 
   return id;
 }
@@ -189,6 +265,10 @@ async function applied(drive: Notebook, change: FinderChange) {
       return updated(drive, change);
     case "trash":
       return trashed(drive, change.id);
+    case "restore":
+      return restored(drive, change);
+    case "erase":
+      return erased(drive, change.id);
   }
 }
 

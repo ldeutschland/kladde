@@ -217,3 +217,27 @@ fn a_folder_carries_the_time_it_was_last_placed() {
 
     assert_eq!(drive.entry(folder).unwrap().modified, NOW_MS);
 }
+
+#[test]
+fn the_trash_lists_trashed_folders_and_files_only() {
+    let mut drive = Drive::open();
+    let kept = drive.folder("Bleibt", None);
+    let gone = drive.folder("Alt", None);
+    let (inside, _) = drive.file("drin.txt", Some(gone));
+
+    drive.trash(gone);
+    drive.trash(inside);
+
+    let trashed: Vec<Uuid> = drive
+        .store
+        .drive_trash(drive.space)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect();
+    let live: Vec<Uuid> = drive.tree().into_iter().map(|entry| entry.id).collect();
+
+    assert_eq!(trashed.len(), 2);
+    assert!(trashed.contains(&gone) && trashed.contains(&inside));
+    assert_eq!(live, [kept]);
+}
