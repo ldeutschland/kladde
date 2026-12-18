@@ -156,6 +156,7 @@ impl Update {
         } else {
             None
         };
+
         let mut offsets = self.bodies(base.len(), &mut tail);
         let table = base.len() + tail.len();
         let head = self.trailer(trailer, previous);
