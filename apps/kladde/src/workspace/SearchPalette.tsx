@@ -314,6 +314,18 @@ function quickActionKey(
   return true;
 }
 
+function hideKeyboardOnEnter(
+  e: KeyboardEvent<HTMLDivElement>,
+  mobile: boolean,
+) {
+  if (!mobile || e.key !== "Enter" || e.nativeEvent.isComposing) return false;
+  if (!(e.target instanceof HTMLInputElement)) return false;
+  e.preventDefault();
+  e.target.blur();
+
+  return true;
+}
+
 function SearchActions({
   query,
   t,
@@ -535,7 +547,11 @@ export function SearchPalette({
         ref={restoreScroll}
         className="palettebody"
         tabIndex={resumed ? -1 : undefined}
-        onKeyDown={(e) => quickActionKey(e, actions, mobile) || listKeys(e)}
+        onKeyDown={(e) =>
+          quickActionKey(e, actions, mobile) ||
+          hideKeyboardOnEnter(e, mobile) ||
+          listKeys(e)
+        }
         onScroll={(e) => (scrolled.current = e.currentTarget.scrollTop)}
       >
         <div className="searchrow">
