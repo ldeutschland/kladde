@@ -12,7 +12,7 @@ use crate::{
     compat::unproven,
     request_owner, require_member,
     space_documents::MAX_LISTED,
-    space_owner, transfer_owner,
+    space_owner,
 };
 
 use axum::{
@@ -39,7 +39,7 @@ use uuid::Uuid;
 const MIN_BLOB: usize = 16;
 const SIZES_LISTED: u8 = 1;
 
-async fn owner_for_member(relay: &Shared, account: Uuid, space: Uuid) -> Result<Uuid> {
+pub(crate) async fn owner_for_member(relay: &Shared, account: Uuid, space: Uuid) -> Result<Uuid> {
     require_member(relay, account, space).await?;
 
     space_owner(relay, space).await
@@ -54,7 +54,7 @@ pub async fn put_blob(
         return Err(bad());
     }
 
-    let (account, _) = transfer_owner(&relay, request.headers()).await?;
+    let (account, _) = request_owner(&relay, request.headers()).await?;
     let owner = owner_for_member(&relay, account, space).await?;
     let declared = declared_size(request.headers())?;
 
@@ -258,6 +258,47 @@ pub async fn erase_blob(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+pub(crate) async fn erase_listed(
+    relay: &Shared,
+    owner: Uuid,
+    space: Uuid,
+    ids: Vec<Uuid>,
+) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+
+    let mut tx = relay.pool.begin().await?;
+
+    lock_account(&mut tx, owner).await?;
+    let removed =
+        query("DELETE FROM blobs WHERE space=$1 AND id=ANY($2) RETURNING id,GREATEST(size,$3)")
+            .bind(space)
+            .bind(&ids)
+            .bind(BLOB_CHARGE_FLOOR)
+            .fetch_all(&mut *tx)
+            .await?;
+    let freed: i64 = removed.iter().map(|row| row.get::<i64, _>(1)).sum();
+
+    query("UPDATE accounts SET used=GREATEST(0,used-$1),blobs=GREATEST(0,blobs-$2) WHERE id=$3")
+        .bind(freed)
+        .bind(removed.len() as i64)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    for row in &removed {
+        relay
+            .blobs
+            .erase_file(owner, row.get(0))
+            .await
+            .map_err(|_| bad())?;
+    }
+
+    Ok(())
+}
+
 async fn remove_blob_row(
     tx: &mut PgConnection,
     owner: Uuid,
@@ -410,7 +451,7 @@ pub async fn get_blob(
     headers: HeaderMap,
     Path((space, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response> {
-    let (account, _) = transfer_owner(&relay, &headers).await?;
+    let (account, _) = request_owner(&relay, &headers).await?;
     let owner = owner_for_member(&relay, account, space).await?;
 
     query("SELECT 1 FROM blobs WHERE id=$1 AND space=$2")

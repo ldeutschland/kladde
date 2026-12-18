@@ -29,9 +29,10 @@ pub enum Feature {
     Formats,
     Proofs,
     Drive,
+    EraseMany,
 }
 
-pub const ALL_FEATURES: [Feature; 10] = [
+pub const ALL_FEATURES: [Feature; 11] = [
     Feature::State,
     Feature::BlobList,
     Feature::Checkpoints,
@@ -42,6 +43,7 @@ pub const ALL_FEATURES: [Feature; 10] = [
     Feature::Formats,
     Feature::Proofs,
     Feature::Drive,
+    Feature::EraseMany,
 ];
 pub const CLIENT_FEATURES: [Feature; 4] = [
     Feature::Checkpoints,
@@ -50,7 +52,7 @@ pub const CLIENT_FEATURES: [Feature; 4] = [
     Feature::Proofs,
 ];
 pub const LEGACY_CLIENT_FEATURES: [Feature; 2] = [Feature::Checkpoints, Feature::Full];
-pub const RELAY_FEATURES: [Feature; 7] = [
+pub const RELAY_FEATURES: [Feature; 8] = [
     Feature::State,
     Feature::BlobList,
     Feature::Checkpoints,
@@ -58,6 +60,7 @@ pub const RELAY_FEATURES: [Feature; 7] = [
     Feature::Discard,
     Feature::Formats,
     Feature::Proofs,
+    Feature::EraseMany,
 ];
 pub const RELAY_REQUIRES: [Feature; 1] = [Feature::Checkpoints];
 
@@ -74,6 +77,7 @@ impl Feature {
             Feature::Formats => "formats",
             Feature::Proofs => "proofs",
             Feature::Drive => "drive",
+            Feature::EraseMany => "erase_many",
         }
     }
 

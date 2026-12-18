@@ -222,6 +222,45 @@ pub async fn purge(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+pub(crate) async fn purge_signed(
+    relay: &Shared,
+    (account, device): (Uuid, Uuid),
+    space: Uuid,
+    docs: crate::erasures::Signed,
+) -> Result<()> {
+    if docs.is_empty() {
+        return Ok(());
+    }
+
+    let (ids, proofs): (Vec<Uuid>, Vec<Vec<u8>>) = docs.into_iter().unzip();
+    let mut tx = relay.pool.begin().await?;
+    let mark = next_mark(&mut tx, space).await?;
+    let marked = query("INSERT INTO deletions(space,id,mark,device,proof) SELECT $1,d.id,$2,$3,d.proof FROM UNNEST($4::uuid[],$5::bytea[]) AS d(id,proof) ON CONFLICT DO NOTHING")
+        .bind(space)
+        .bind(mark)
+        .bind(device)
+        .bind(&ids)
+        .bind(&proofs)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    let freed = stored_bytes(&mut tx, space, &ids).await?;
+
+    query("DELETE FROM documents WHERE space=$1 AND id=ANY($2)")
+        .bind(space)
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await?;
+    adjust_usage(&mut tx, relay, account, marked as i64 * ROW_CHARGE - freed).await?;
+    tx.commit().await?;
+
+    for doc in ids {
+        announce(relay, space, device, &Server::Removed { space, doc });
+    }
+
+    Ok(())
+}
+
 const DISCARD_LIMIT: usize = 2500;
 
 #[derive(serde::Deserialize)]

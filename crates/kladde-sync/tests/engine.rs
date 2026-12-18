@@ -1727,3 +1727,36 @@ async fn a_device_signing_in_after_two_key_changes_reads_the_history_before_them
     assert_clean(&sync_latest(&phone).await);
     assert_eq!(read_text(&phone, page), "vor dem Wechsel");
 }
+
+#[tokio::test]
+#[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
+async fn many_erased_pages_leave_the_relay_in_batches() {
+    let (origin, user) = setup().await;
+    let mac = device(&origin, &user).await;
+    let phone = device(&origin, &user).await;
+    let count = kladde_protocol::account::MAX_ERASURES + 5;
+    let pages: Vec<Uuid> = (0..count).map(|_| Uuid::new_v4()).collect();
+
+    list_pages(&mac, &pages, &[]);
+
+    for id in &pages {
+        write_text(&mac, *id, "kurz");
+    }
+
+    assert_clean(&sync(&mac).await);
+    assert_clean(&sync(&phone).await);
+
+    for id in &pages {
+        erase(&mac, *id);
+    }
+
+    assert_clean(&sync(&mac).await);
+    assert!(!remote_has(&mac, pages[0]).await);
+    assert!(!remote_has(&mac, pages[count - 1]).await);
+    assert_clean(&sync(&phone).await);
+    assert!(
+        pages
+            .iter()
+            .all(|id| phone.with(|s| s.get(*id)).unwrap().is_none())
+    );
+}

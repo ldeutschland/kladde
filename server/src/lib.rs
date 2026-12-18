@@ -2,6 +2,7 @@ mod auth;
 mod blobs;
 mod closings;
 mod compat;
+mod erasures;
 mod reports;
 mod space_documents;
 mod sync_socket;
@@ -95,11 +96,6 @@ struct Shared {
     challenges: Mutex<HashMap<Uuid, (Instant, auth::challenges::Challenge)>>,
     logins: throttle::Throttle,
     clients: Option<throttle::Throttle>,
-    client_requests: Option<throttle::Throttle>,
-    account_requests: throttle::Throttle,
-    account_messages: throttle::Throttle,
-    client_transfers: Option<throttle::Throttle>,
-    account_transfers: throttle::Throttle,
     sockets: Mutex<HashMap<Uuid, sync_socket::AccountSockets>>,
     uploads: Mutex<HashMap<Uuid, u8>>,
     downloads: Mutex<HashMap<Uuid, u8>>,
@@ -211,32 +207,8 @@ fn admit_forwarded(clients: Option<&throttle::Throttle>, headers: &HeaderMap) ->
     Ok(())
 }
 
-async fn admitted_owner(
-    relay: &Shared,
-    headers: &HeaderMap,
-    clients: Option<&throttle::Throttle>,
-    accounts: &throttle::Throttle,
-) -> Result<(Uuid, Uuid)> {
-    admit_forwarded(clients, headers)?;
-    let owner = session_owner(relay, &token_hash(headers)?).await?;
-
-    if !accounts.allow(&owner.0.to_string()) {
-        return Err(throttled());
-    }
-
-    Ok(owner)
-}
-
 async fn request_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
-    let clients = relay.client_requests.as_ref();
-
-    admitted_owner(relay, headers, clients, &relay.account_requests).await
-}
-
-async fn transfer_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
-    let clients = relay.client_transfers.as_ref();
-
-    admitted_owner(relay, headers, clients, &relay.account_transfers).await
+    session_owner(relay, &token_hash(headers)?).await
 }
 
 fn parsed_quota(value: &str) -> std::result::Result<i64, &'static str> {
@@ -364,11 +336,6 @@ async fn shared_state() -> Startup<App> {
         challenges: Mutex::default(),
         logins: throttle::Throttle::logins(),
         clients: forwarded.then(throttle::Throttle::clients),
-        client_requests: forwarded.then(throttle::Throttle::client_requests),
-        account_requests: throttle::Throttle::account_requests(),
-        account_messages: throttle::Throttle::account_messages(),
-        client_transfers: forwarded.then(throttle::Throttle::client_transfers),
-        account_transfers: throttle::Throttle::account_transfers(),
         sockets: Mutex::default(),
         uploads: Mutex::default(),
         downloads: Mutex::default(),
@@ -432,6 +399,7 @@ fn sync_routes() -> Router<App> {
             delete(space_documents::purge),
         )
         .route("/v1/spaces/{space}/discard", post(space_documents::discard))
+        .route("/v1/spaces/{space}/erasures", post(erasures::erase_many))
         .route("/v1/spaces/{space}/blobs", get(blobs::list_blobs))
         .route("/v1/spaces/{space}/closings", get(closings::closings))
         .route(

@@ -58,7 +58,7 @@ pub async fn socket(
         .read_buffer_size(SOCKET_READ_BUFFER)
         .on_failed_upgrade(move |_| release_socket(&failed, account))
         .on_upgrade(move |mut ws| async move {
-            let _ = serve(&relay, &mut ws, account, hash, &peer, &history).await;
+            let _ = serve(&relay, &mut ws, hash, &peer, &history).await;
 
             close_gracefully(ws).await;
             release_socket(&relay, account);
@@ -140,16 +140,7 @@ pub(crate) async fn reply(ws: &mut WebSocket, message: &Server) -> Result<()> {
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
-async fn admit_message(
-    relay: &Shared,
-    account: Uuid,
-    hash: &[u8],
-    message: &Message,
-) -> Result<()> {
-    if !relay.account_messages.allow(&account.to_string()) {
-        return Err(throttled());
-    }
-
+async fn admit_message(relay: &Shared, hash: &[u8], message: &Message) -> Result<()> {
     if matches!(message, Message::Ping(_) | Message::Pong(_)) {
         session_owner(relay, hash).await?;
     }
@@ -160,7 +151,6 @@ async fn admit_message(
 async fn serve(
     relay: &Shared,
     ws: &mut WebSocket,
-    account: Uuid,
     hash: [u8; 32],
     peer: &Peer,
     history: &Semaphore,
@@ -185,7 +175,7 @@ async fn serve(
             return Ok(());
         };
 
-        admit_message(relay, account, &hash, &message).await?;
+        admit_message(relay, &hash, &message).await?;
         let Message::Binary(bytes) = message else {
             if matches!(message, Message::Ping(_) | Message::Pong(_)) {
                 continue;

@@ -2,8 +2,9 @@ use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use kladde_crypto::{self as c};
 use kladde_protocol::account::{
-    ChainHead, DeviceClosing, MAX_SHARED_BYTES, NewSpace, PROOF_HEADER, closing_message,
-    erase_blob_message, purge_message, remove_space_message, space_key_message,
+    ChainHead, DeviceClosing, Erasures, MAX_ERASURES, MAX_SHARED_BYTES, NewSpace, PROOF_HEADER,
+    SignedErasure, closing_message, erase_blob_message, purge_message, remove_space_message,
+    space_key_message,
 };
 
 use kladde_protocol::{self as p, Client, Server};
@@ -20,6 +21,8 @@ use tokio_tungstenite::{
 
 use uuid::Uuid;
 use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update, updates::decoder::Decode};
+
+const UPLOADS_PER_ACCOUNT: usize = 8;
 
 type Wire =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -742,18 +745,25 @@ async fn the_relay_limits_parallel_uploads_and_streams_downloads() {
     let http = reqwest::Client::new();
     let a = logged_in(&http, &base).await;
     let blob = vec![9u8; 32];
-    let (first_id, second_id) = (Uuid::new_v4(), Uuid::new_v4());
-    let (first_body, first) = put_held(&http, blob_url(&base, &a, first_id), &a, blob.len());
-    let (second_body, second) = put_held(&http, blob_url(&base, &a, second_id), &a, blob.len());
+    let ids: Vec<Uuid> = (0..UPLOADS_PER_ACCOUNT).map(|_| Uuid::new_v4()).collect();
+    let mut held: Vec<_> = ids
+        .iter()
+        .map(|id| put_held(&http, blob_url(&base, &a, *id), &a, blob.len()))
+        .collect();
 
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    assert_eq!(unfinished_uploads(&a), 2);
+    assert_eq!(unfinished_uploads(&a), UPLOADS_PER_ACCOUNT);
     assert_eq!(put_blob(&http, &base, &a, Uuid::new_v4(), &blob).await, 429);
+    let (first_body, first) = held.remove(0);
+
     first_body.send(blob.clone()).await.unwrap();
     drop(first_body);
     assert_eq!(finished(first).await, 201);
-    drop(second_body);
-    assert_ne!(finished(second).await, 201);
+
+    for (body, upload) in held {
+        drop(body);
+        assert_ne!(finished(upload).await, 201);
+    }
 
     for _ in 0..20 {
         if unfinished_uploads(&a) == 0 {
@@ -764,9 +774,9 @@ async fn the_relay_limits_parallel_uploads_and_streams_downloads() {
     }
 
     assert_eq!(unfinished_uploads(&a), 0);
-    assert_eq!(put_blob(&http, &base, &a, second_id, &blob).await, 201);
+    assert_eq!(put_blob(&http, &base, &a, ids[1], &blob).await, 201);
     let downloaded = http
-        .get(blob_url(&base, &a, first_id))
+        .get(blob_url(&base, &a, ids[0]))
         .bearer_auth(&a.token)
         .send()
         .await
@@ -1275,4 +1285,72 @@ async fn a_key_change_takes_over_more_heads_than_one_device_may_share() {
     rekey(&http, &origin, &user, password, PASSWORD, &c::key())
         .await
         .unwrap();
+}
+
+async fn erase_many(
+    http: &reqwest::Client,
+    base: &str,
+    a: &Access,
+    space: Uuid,
+    erasures: &Erasures,
+) -> u16 {
+    status_of(
+        http.post(format!("{base}v1/spaces/{space}/erasures"))
+            .bearer_auth(&a.token)
+            .headers(current_headers())
+            .json(erasures),
+    )
+    .await
+}
+
+fn signed(a: &Access, id: Uuid, message: &[u8]) -> SignedErasure {
+    SignedErasure {
+        id,
+        proof: proof(a, message),
+    }
+}
+
+#[tokio::test]
+#[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
+async fn the_relay_erases_signed_documents_and_parts_in_one_request() {
+    let http = reqwest::Client::new();
+    let (base, a, phone, space) = notebook_on_two_devices(&http).await;
+    let (_wire, page) = pushed_page(&base, &phone).await;
+    let file = Uuid::new_v4();
+    let doc = signed(&a, page, &purge_message(a.account, space, page).unwrap());
+    let part = signed(
+        &a,
+        file,
+        &erase_blob_message(a.account, space, file).unwrap(),
+    );
+    let swapped = Erasures {
+        docs: vec![SignedErasure {
+            id: page,
+            proof: part.proof.clone(),
+        }],
+        blobs: Vec::new(),
+    };
+
+    let too_many = Erasures {
+        docs: vec![doc.clone(); MAX_ERASURES + 1],
+        blobs: Vec::new(),
+    };
+
+    let both = Erasures {
+        docs: vec![doc],
+        blobs: vec![part],
+    };
+
+    assert_eq!(
+        put_into(&http, &base, &a, space, file, &[9u8; 64]).await,
+        201
+    );
+    assert_eq!(erase_many(&http, &base, &a, space, &swapped).await, 401);
+    assert_eq!(erase_many(&http, &base, &a, space, &too_many).await, 400);
+    assert_eq!(docs_in(&http, &base, &a, space).await, Ok(vec![page]));
+    assert!(stored_file(&a, file));
+    assert_eq!(erase_many(&http, &base, &a, space, &both).await, 204);
+    assert_eq!(docs_in(&http, &base, &a, space).await, Ok(Vec::new()));
+    assert!(!stored_file(&a, file));
+    assert_eq!(erase_many(&http, &base, &a, space, &both).await, 204);
 }
