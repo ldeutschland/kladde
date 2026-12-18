@@ -1,4 +1,5 @@
 import { FILE_ID } from "../files/attachments";
+import { clippedText } from "../notebook/clippedText";
 import type { Notebook } from "../notebook/notebook";
 import { command } from "../platform/native";
 import { driveItem, drivePlace, isInTrash, type DriveItem } from "./drive";
@@ -180,7 +181,7 @@ export async function searchDrive(
 ): Promise<DriveResults> {
   const answer = await command<unknown>("drive_search", {
     space: drive.id,
-    query: query.slice(0, MAX_QUERY_CHARS),
+    query: clippedText(query, MAX_QUERY_CHARS),
     filter: filterArgs(filters, folder, new Date()),
     offset,
   });
