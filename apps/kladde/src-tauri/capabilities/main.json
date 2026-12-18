@@ -28,6 +28,7 @@
     "allow-save",
     "allow-search",
     "allow-search-content",
+    "allow-drive-indexing",
     "allow-semantic-search",
     "allow-semantic-status",
     "allow-semantic-set",

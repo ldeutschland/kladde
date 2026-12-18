@@ -105,6 +105,27 @@ pub fn forget(app: &AppHandle) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
+pub struct IndexProgress {
+    done: u32,
+    total: u32,
+}
+
+pub fn index_progress(app: &AppHandle, vault: &Vault, space: Uuid) -> Option<IndexProgress> {
+    if paused() || !indexer::working_on(space) {
+        return None;
+    }
+
+    let progress = vault
+        .read(app, |store| store.passage_progress(space, INDEX_KEY))
+        .ok()?;
+
+    Some(IndexProgress {
+        done: progress.done,
+        total: progress.total,
+    })
+}
+
+#[derive(Serialize)]
 pub struct SemanticStatus {
     supported: bool,
     enabled: bool,

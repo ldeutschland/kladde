@@ -1219,3 +1219,59 @@
 button.drivesync[data-problem] {
   color: var(--red);
 }
+.drivesyncing {
+  display: grid;
+  place-items: center;
+}
+.drivesyncingbox {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(380px, 100%);
+  padding: 28px 24px 24px;
+  border-radius: 14px;
+  background: var(--grouped);
+  text-align: center;
+}
+.drivesyncingbox svg.lucide {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+.drivesyncingbox h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.drivesyncingbox progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.drivesyncingbox p {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.drivesyncingbox small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.driveindexing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: var(--hover);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.drivebar .driveindexing svg.lucide,
+.driveindexing svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}

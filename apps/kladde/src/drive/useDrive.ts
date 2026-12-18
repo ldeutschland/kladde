@@ -19,14 +19,29 @@ interface ChangedDoc {
   id?: unknown;
 }
 
+const NOTIFY_MS = 50;
+
 let opening: Promise<OpenedDrive> | null = null;
 let changes = 0;
+let notifying: ReturnType<typeof setTimeout> | null = null;
+let applying = 0;
 const watchers = new Set<() => void>();
+const appliers = new Set<() => void>();
 
 function changed(drive: Notebook) {
   changes += 1;
-  drive.notify();
-  for (const watcher of watchers) watcher();
+  notifying ??= setTimeout(() => {
+    notifying = null;
+    drive.notify();
+    for (const watcher of watchers) watcher();
+  }, NOTIFY_MS);
+}
+
+function countApplying(delta: 1 | -1) {
+  const busy = applying > 0;
+
+  applying += delta;
+  if (busy !== applying > 0) appliers.forEach((listener) => listener());
 }
 
 function changedFile(drive: Notebook, payload: ChangedDoc | null) {
@@ -43,10 +58,14 @@ function follow(drive: Notebook) {
     const id = changedFile(drive, payload);
 
     if (!id) return;
+    countApplying(1);
     void applyRemote(drive, id)
       .then(() => changed(drive))
       .catch(() => undefined)
-      .then(() => noteDocChange(id));
+      .then(() => {
+        countApplying(-1);
+        noteDocChange(id);
+      });
   });
   void listen<ChangedDoc>("drive-card", ({ payload }) => {
     const id = changedFile(drive, payload);
@@ -79,6 +98,17 @@ export function useDriveChanges() {
       return () => watchers.delete(watcher);
     },
     () => changes,
+  );
+}
+
+export function useApplyingRemote() {
+  return useSyncExternalStore(
+    (listener) => {
+      appliers.add(listener);
+
+      return () => appliers.delete(listener);
+    },
+    () => applying > 0,
   );
 }
 

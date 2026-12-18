@@ -1,5 +1,5 @@
 use super::Local;
-use super::batches::sync_docs;
+use super::batches::{announce_pulls, sync_docs};
 use super::closings::ensure_chains;
 use super::deletions::push_deletions;
 use super::doc_exchange::exchange_doc;
@@ -221,6 +221,7 @@ async fn sync_all(
     let orphans = orphans_of(local, access, tombstoned.iter().copied())?;
     let listings = wanted_listings(local, access, |id| !orphans.contains(id))?;
 
+    announce_pulls(local, access, &listings, &remote, &outbox)?;
     sync_listings(local, &mut link, &listings, &remote, &outbox, report).await?;
 
     if listings_current(local, access, &listings, &remote)? {
@@ -239,6 +240,7 @@ async fn sync_all(
             && !held.contains(id)
             && !orphans.contains(id)
     });
+    announce_pulls(local, access, &docs, &remote, &outbox)?;
 
     sync_docs(local, &mut link, &docs, &remote, &outbox, report).await
 }
@@ -262,6 +264,7 @@ async fn sync_some(
     let listings = wanted_listings(local, access, |id| docs.contains(id))?;
 
     docs.retain(|id| !listings.contains(id));
+    announce_pulls(local, access, listings.iter().chain(&docs), remote, &outbox)?;
     let revived = sync_listings(local, &mut link, &listings, remote, &outbox, report).await?;
 
     if listings_current(local, access, &listings, remote)? {

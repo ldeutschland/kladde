@@ -383,6 +383,7 @@ fn build_tauri() {
         "save",
         "search",
         "search_content",
+        "drive_indexing",
         "semantic_search",
         "semantic_status",
         "semantic_set",

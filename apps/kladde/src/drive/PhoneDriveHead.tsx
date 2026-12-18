@@ -8,6 +8,7 @@ import { DRIVE_OFFLINE, DRIVE_RECENT, DRIVE_ROOT } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersCapsule } from "./TransfersPanel";
 import { DriveSyncNote } from "./DriveSyncBadge";
+import { IndexingPill } from "./DriveIndexing";
 
 const SEGMENTS: [string, "all" | "driveRecent" | "offline"][] = [
   [DRIVE_ROOT, "all"],
@@ -84,6 +85,11 @@ export function PhoneDriveHead(props: HeadProps) {
       <div className="drivephonestatus">
         <DriveSyncNote drive={drive.id} t={t} guard={guard} />
         <TransfersCapsule drive={drive} guard={guard} t={t} lang={lang} />
+        <IndexingPill
+          space={drive.id}
+          className="drivecapsule driveindexing"
+          t={t}
+        />
       </div>
       {segmented && <DriveSegments {...props} />}
     </header>

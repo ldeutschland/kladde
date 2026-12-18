@@ -762,3 +762,64 @@ async fn an_entry_of_another_kind_does_not_take_the_page_entries_with_it() {
     assert_eq!(cursor.seq, 2);
     assert_eq!(local.with(|s| s.get(id)).unwrap().unwrap().title, "zwei");
 }
+
+struct Announcing {
+    device: Device,
+    announced: Mutex<Vec<usize>>,
+}
+
+impl Local for Announcing {
+    fn with<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T, kladde_store::Error>,
+    ) -> Result<T, Error> {
+        self.device.with(work)
+    }
+
+    fn pulling(&self, docs: usize) {
+        self.announced.lock().unwrap().push(docs);
+    }
+}
+
+fn store_seq(local: &impl Local, access: &Access, id: Uuid, seq: i64) {
+    let keys = DocKeys::new(access, id);
+    let cursor = Cursor {
+        seq,
+        epoch: 1,
+        ..Cursor::default()
+    };
+
+    local
+        .with(|s| s.set_state(&keys.head, &p::encode(&cursor).unwrap()))
+        .unwrap();
+}
+
+#[test]
+fn only_documents_that_need_a_pull_are_announced() {
+    let (device, _dir) = empty_device();
+    let local = Announcing {
+        device,
+        announced: Mutex::new(Vec::new()),
+    };
+
+    let a = access(Uuid::new_v4(), Uuid::new_v4());
+    let [behind, current, outgoing, unknown, gone] = [(); 5].map(|()| Uuid::new_v4());
+    let remote = BTreeMap::from([(behind, 7), (current, 3), (outgoing, 9), (unknown, 2)]);
+    let outbox = BTreeSet::from([outgoing]);
+
+    store_seq(&local, &a, behind, 4);
+    store_seq(&local, &a, current, 3);
+    store_seq(&local, &a, gone, 5);
+
+    super::batches::announce_pulls(
+        &local,
+        &a,
+        &[behind, current, outgoing, unknown, gone],
+        &remote,
+        &outbox,
+    )
+    .unwrap();
+    super::batches::announce_pulls(&local, &a, &[current], &remote, &outbox).unwrap();
+
+    assert_eq!(*local.announced.lock().unwrap(), vec![3]);
+}

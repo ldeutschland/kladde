@@ -50,6 +50,8 @@ pub trait Local {
     ) -> Result<T, Error>;
 
     fn changed(&self, _id: Uuid) {}
+
+    fn pulling(&self, _docs: usize) {}
 }
 
 pub fn local_error(error: kladde_store::Error) -> Error {

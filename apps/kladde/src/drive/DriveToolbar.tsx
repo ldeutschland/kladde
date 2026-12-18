@@ -36,6 +36,7 @@ import { DriveSearchField, type DriveSearchState } from "./DriveSearch";
 import { DRIVE_ROOT, driveStep } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
+import { IndexingPill } from "./DriveIndexing";
 import type { NativePick, PickSource } from "./nativePicking";
 import { driveSyncState } from "./useDrive";
 import { DriveSyncIcon } from "./DriveSyncBadge";
@@ -368,6 +369,7 @@ function DriveStatus(props: ToolbarProps) {
   return (
     <div className="drivestatus">
       <SyncState {...props} />
+      <IndexingPill space={drive.id} className="driveindexing" t={t} />
       <TransfersButton drive={drive} guard={guard} t={t} lang={lang} />
     </div>
   );

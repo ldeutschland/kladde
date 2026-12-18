@@ -54,6 +54,11 @@ impl engine::Local for Device<'_> {
         let _ = self.app.emit("sync-doc", synced);
 
         crate::drive::finder::changed(self.space);
+        drive_sync::pulled(self.app, self.space);
+    }
+
+    fn pulling(&self, docs: usize) {
+        drive_sync::pulling(self.app, self.space, docs);
     }
 }
 

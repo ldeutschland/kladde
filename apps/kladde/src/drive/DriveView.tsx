@@ -5,6 +5,7 @@ import {
   type Dispatch,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
 } from "react";
@@ -32,6 +33,8 @@ import type { Direction } from "./driveUndo";
 import { ToastArea, useToast } from "../workspace/Toasts";
 import type { Toast } from "../workspace/types";
 import { useStickyBar } from "./useStickyBar";
+import { useBulkSync } from "./useBulkSync";
+import { DriveSyncing } from "./DriveSyncing";
 import { useVersionUpload } from "./useVersionUpload";
 import { PHOTO_TYPES, useUploadInto } from "./useUploadInto";
 import { useFocusOnArrival } from "./useFocusOnArrival";
@@ -289,6 +292,45 @@ function useReveals(drive: Notebook, actions: DriveActions) {
   );
 }
 
+function DriveSection({
+  drive,
+  adopted,
+  ...props
+}: DriveProps & { drive: Notebook; adopted: number }) {
+  if (props.step === DRIVE_TRASH)
+    return <DriveTrash {...props} drive={drive} />;
+  if (props.step === DRIVE_RECENT)
+    return <DriveRecent {...props} drive={drive} />;
+  if (props.step === DRIVE_OFFLINE)
+    return <DriveOffline {...props} drive={drive} />;
+
+  return <DriveView {...props} drive={drive} adopted={adopted} />;
+}
+
+function SyncGate({
+  drive,
+  props,
+  children,
+}: {
+  drive: Notebook;
+  props: DriveProps;
+  children: ReactNode;
+}) {
+  const sync = useBulkSync(drive.id);
+
+  if (!sync.blocked) return children;
+
+  return (
+    <DriveSyncing
+      sync={sync}
+      step={props.step}
+      t={props.t}
+      lang={props.lang}
+      viewRef={props.viewRef}
+    />
+  );
+}
+
 export function DriveArea(props: DriveProps) {
   const { drive, adopted, error } = useDrive();
 
@@ -302,14 +344,12 @@ export function DriveArea(props: DriveProps) {
       </article>
     );
   if (!drive) return <article className="driveview" aria-busy="true" />;
-  if (props.step === DRIVE_TRASH)
-    return <DriveTrash {...props} drive={drive} />;
-  if (props.step === DRIVE_RECENT)
-    return <DriveRecent {...props} drive={drive} />;
-  if (props.step === DRIVE_OFFLINE)
-    return <DriveOffline {...props} drive={drive} />;
 
-  return <DriveView {...props} drive={drive} adopted={adopted} />;
+  return (
+    <SyncGate drive={drive} props={props}>
+      <DriveSection {...props} drive={drive} adopted={adopted} />
+    </SyncGate>
+  );
 }
 
 function useViewDrop(receive: (transfer: DataTransfer) => void) {

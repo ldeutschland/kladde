@@ -142,6 +142,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         notebook::pages::save,
         notebook::pages::search,
         attachments::search_index::search_content,
+        attachments::search_index::drive_indexing,
         local_ai::semantic::search::semantic_search,
         local_ai::semantic::controls::semantic_status,
         local_ai::semantic::controls::semantic_set,

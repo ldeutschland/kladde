@@ -7,6 +7,7 @@ use super::{
 
 use crate::{
     drive::derive::{self, Found},
+    local_ai::semantic::controls::{IndexProgress, index_progress},
     notebook::vault::Vault,
     platform::app_lifecycle::may_derive,
     sync::stored_account::for_space,
@@ -362,5 +363,25 @@ pub fn search_content(
             hits: store.search_content(space, &query, parent)?,
             pending: store.pending_attachments(space)?,
         })
+    })
+}
+
+#[derive(Serialize)]
+pub struct DriveIndexing {
+    files: usize,
+    meaning: Option<IndexProgress>,
+}
+
+#[tauri::command(async)]
+pub fn drive_indexing(
+    app: AppHandle,
+    vault: State<Vault>,
+    space: Uuid,
+) -> Result<DriveIndexing, String> {
+    let files = vault.read(&app, |store| store.processing_files(space))?;
+
+    Ok(DriveIndexing {
+        files: files.len(),
+        meaning: index_progress(&app, &vault, space),
     })
 }

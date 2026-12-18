@@ -68,6 +68,28 @@ async fn push_queued_by_pulls(
     Ok(())
 }
 
+pub(super) fn announce_pulls<'a>(
+    local: &impl Local,
+    access: &Access,
+    ids: impl IntoIterator<Item = &'a Uuid>,
+    remote: &BTreeMap<Uuid, i64>,
+    outbox: &BTreeSet<Uuid>,
+) -> Result<(), Error> {
+    let mut pulls = 0;
+
+    for &id in ids {
+        if needed_step(local, access, id, remote.get(&id).copied(), outbox)? == NeededStep::Pull {
+            pulls += 1;
+        }
+    }
+
+    if pulls > 0 {
+        local.pulling(pulls);
+    }
+
+    Ok(())
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) enum NeededStep {
     Nothing,

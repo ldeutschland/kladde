@@ -1912,6 +1912,30 @@ const copy = {
   ],
   transfersStopAdding: ["Hinzufügen stoppen", "Stop adding"],
   driveAddingShort: ["Hinzufügen · {count}", "Adding · {count}"],
+  driveSyncingTitle: ["Synchronisieren …", "Syncing …"],
+  driveSyncingProgress: [
+    "{done} von {total} Änderungen geladen",
+    "{done} of {total} changes loaded",
+  ],
+  driveSyncingFinishing: ["Wird abgeschlossen …", "Finishing …"],
+  driveSyncingHint: [
+    "Viele Änderungen von deinen anderen Geräten kommen gerade an. Die Drive ist gleich wieder bereit.",
+    "Many changes are arriving from your other devices. The Drive will be ready in a moment.",
+  ],
+  driveIndexingShort: ["Indexieren · {what}", "Indexing · {what}"],
+  driveIndexingPercent: ["Indexieren · {percent} %", "Indexing · {percent}%"],
+  driveIndexingFileOne: [
+    "1 Datei wird für die Suche aufbereitet",
+    "Preparing 1 file for search",
+  ],
+  driveIndexingFiles: [
+    "{count} Dateien werden für die Suche aufbereitet",
+    "Preparing {count} files for search",
+  ],
+  driveIndexingMeaning: [
+    "Bedeutungssuche wird aufgebaut: {percent} %",
+    "Building meaning search: {percent}%",
+  ],
   drivePreparingShort: ["Wird vorbereitet …", "Preparing …"],
   driveAllFiles: ["Alle Dateien", "All files"],
   driveSections: ["Bereiche der Drive", "Drive sections"],

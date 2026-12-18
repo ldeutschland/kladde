@@ -27,6 +27,7 @@ interface SimulatedBooks {
 const SYNC_BOOKS = "kladde-test-sync-books";
 const TRANSFERS = "kladde-test-transfers";
 const DRIVE_SYNC = "kladde-test-drive-sync";
+const DRIVE_INDEXING = "kladde-test-drive-indexing";
 const TRANSFER_JOBS = "kladde-test-transfer-jobs";
 const PINS = "kladde-test-pins";
 const OFFLINE = "kladde-test-offline";
@@ -274,8 +275,16 @@ function simulatedDriveSync() {
     stopped: null,
     waiting: 0,
     at: null,
+    pulled: 0,
+    pulling: 0,
     ...stored,
   };
+}
+
+function simulatedIndexing() {
+  const stored = JSON.parse(localStorage.getItem(DRIVE_INDEXING) ?? "{}");
+
+  return { files: 0, meaning: null, ...stored };
 }
 
 function simulatedTransfers() {
@@ -1099,6 +1108,9 @@ export async function mock<T>(
       break;
     case "transfers":
       result = simulatedTransfers();
+      break;
+    case "drive_indexing":
+      result = simulatedIndexing();
       break;
     case "drive_sync_status":
       result = simulatedDriveSync();

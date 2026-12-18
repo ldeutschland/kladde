@@ -45,6 +45,7 @@ const STATUS_EVENT: &str = "drive-sync";
 const SYNC_PREFIX: &str = "sync:";
 const UNKNOWN_PROBLEM: &str = "unknown";
 const OFFLINE: &str = "offline";
+const PROGRESS_STEP: usize = 10;
 
 static WAKE: Notify = Notify::const_new();
 static RETRY: Notify = Notify::const_new();
@@ -65,6 +66,8 @@ pub struct DriveSyncStatus {
     stopped: Option<String>,
     waiting: usize,
     at: Option<i64>,
+    pulled: usize,
+    pulling: usize,
 }
 
 impl DriveSyncStatus {
@@ -75,7 +78,20 @@ impl DriveSyncStatus {
             stopped: None,
             waiting: 0,
             at: None,
+            pulled: 0,
+            pulling: 0,
         }
+    }
+
+    fn restart_progress(&mut self) {
+        self.pulled = 0;
+        self.pulling = 0;
+    }
+
+    fn count_pulled(&mut self) -> bool {
+        self.pulled += 1;
+
+        self.pulled.is_multiple_of(PROGRESS_STEP) || self.pulled == self.pulling
     }
 }
 
@@ -104,12 +120,22 @@ fn unix_millis() -> i64 {
 }
 
 fn publish(app: &AppHandle, change: impl FnOnce(&mut DriveSyncStatus)) {
+    publish_if(app, |status| {
+        change(status);
+
+        true
+    });
+}
+
+fn publish_if(app: &AppHandle, change: impl FnOnce(&mut DriveSyncStatus) -> bool) {
     let snapshot = {
         let Ok(mut status) = STATUS.lock() else {
             return;
         };
 
-        change(&mut status);
+        if !change(&mut status) {
+            return;
+        }
 
         status.clone()
     };
@@ -139,7 +165,22 @@ fn stopped_code(outcome: &Result<Report, String>) -> Option<String> {
 
 pub(super) fn syncing(app: &AppHandle, space: Uuid) {
     if follows(space) {
-        publish(app, |status| status.syncing = true);
+        publish(app, |status| {
+            status.syncing = true;
+            status.restart_progress();
+        });
+    }
+}
+
+pub(super) fn pulling(app: &AppHandle, space: Uuid, docs: usize) {
+    if follows(space) {
+        publish(app, |status| status.pulling += docs);
+    }
+}
+
+pub(super) fn pulled(app: &AppHandle, space: Uuid) {
+    if follows(space) {
+        publish_if(app, DriveSyncStatus::count_pulled);
     }
 }
 
@@ -154,6 +195,7 @@ pub(super) fn finished(app: &AppHandle, space: Uuid, outcome: &Result<Report, St
     publish(app, |status| {
         status.syncing = false;
         status.waiting = waiting;
+        status.restart_progress();
 
         if stopped.is_none() {
             status.at = Some(unix_millis());
@@ -168,6 +210,7 @@ pub fn went_offline(app: &AppHandle) {
         publish(app, |status| {
             status.syncing = false;
             status.stopped = Some(OFFLINE.to_owned());
+            status.restart_progress();
         });
     }
 }

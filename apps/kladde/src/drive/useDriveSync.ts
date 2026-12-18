@@ -77,8 +77,12 @@ function useLongSyncing(syncing: boolean) {
   return long;
 }
 
+export function useDriveSyncReport() {
+  return useSyncExternalStore(subscribe, () => current);
+}
+
 export function useDriveSync(drive: string) {
-  const report = useSyncExternalStore(subscribe, () => current);
+  const report = useDriveSyncReport();
   const long = useLongSyncing(report.space === drive && report.syncing);
 
   return driveStatus(long ? report : { ...report, syncing: false }, drive);

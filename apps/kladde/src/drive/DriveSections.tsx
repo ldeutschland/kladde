@@ -4,6 +4,7 @@ import type { T, Word } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
 import type { Guard } from "./guard";
 import { TransfersButton } from "./TransfersPanel";
+import { IndexingPill } from "./DriveIndexing";
 import {
   DRIVE_OFFLINE,
   DRIVE_RECENT,
@@ -74,6 +75,7 @@ export function SectionBar(props: SectionBarProps) {
         {props.children}
         {props.sections && (
           <div className="drivestatus">
+            <IndexingPill space={drive.id} className="driveindexing" t={t} />
             <TransfersButton drive={drive} guard={guard} t={t} lang={lang} />
           </div>
         )}
