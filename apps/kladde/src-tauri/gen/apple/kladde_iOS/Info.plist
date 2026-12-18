@@ -31,7 +31,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Kladde verwendet die Kamera, wenn du ein Foto aufnimmst, um es in eine Notiz einzufügen.</string>
+	<string>Kladde verwendet die Kamera, wenn du ein Foto aufnimmst, um es in eine Notiz einzufügen, oder ein Dokument in die Drive scannst.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Kladde nimmt Audionotizen auf, wenn du eine Aufnahme startest.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
