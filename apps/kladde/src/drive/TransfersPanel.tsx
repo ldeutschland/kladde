@@ -64,6 +64,7 @@ const HOLD_WORDS: Record<NonNullable<TransferJob["hold"]>, Word> = {
   wifi: "transferHoldWifi",
   device: "transferHoldDevice",
   power: "transferHoldPower",
+  processing: "transferHoldProcessing",
 };
 
 function rowsOf({ overview, jobs }: Transfers): Row[] {

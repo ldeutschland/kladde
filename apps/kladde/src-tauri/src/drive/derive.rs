@@ -5,7 +5,7 @@ use crate::{
         file_reading::{DerivedError, derived_bytes, local_revision_bytes, parts_of},
         part_files, search_index,
         text_and_previews::{self, Extraction},
-        uploads::start_upload,
+        uploads::start_upload_soon,
     },
     notebook::vault::Vault,
     sync::stored_account::for_space,
@@ -321,7 +321,7 @@ fn settled(
     let _ = app.emit(CARD_CHANGED, ChangedCard { space, id });
 
     if for_space(vault, app, space).is_ok() {
-        start_upload(app, space);
+        start_upload_soon(app, space);
         crate::sync::drive_sync::changed_locally(space);
     }
 

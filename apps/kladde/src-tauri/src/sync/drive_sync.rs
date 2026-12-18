@@ -47,7 +47,7 @@ const UNKNOWN_PROBLEM: &str = "unknown";
 const OFFLINE: &str = "offline";
 
 static WAKE: Notify = Notify::const_new();
-static PUSH: AtomicBool = AtomicBool::new(false);
+static RETRY: Notify = Notify::const_new();
 static RECHECK: AtomicBool = AtomicBool::new(false);
 static FOLLOWED: Mutex<Option<Uuid>> = Mutex::new(None);
 static LIVE: AtomicBool = AtomicBool::new(false);
@@ -192,6 +192,7 @@ pub fn start(app: AppHandle) {
 pub fn wake() {
     RECHECK.store(true, Ordering::SeqCst);
     WAKE.notify_one();
+    RETRY.notify_one();
 }
 
 pub fn notice_drive() {
@@ -202,7 +203,6 @@ pub fn notice_drive() {
 
 pub fn changed_locally(space: Uuid) {
     if follows(space) {
-        PUSH.store(true, Ordering::SeqCst);
         WAKE.notify_one();
     }
 }
@@ -261,7 +261,7 @@ async fn follow(app: AppHandle) {
 }
 
 async fn pause(duration: Duration) {
-    let _ = tokio::time::timeout(duration, WAKE.notified()).await;
+    let _ = tokio::time::timeout(duration, RETRY.notified()).await;
 }
 
 fn retry_delay(failures: usize) -> Duration {
@@ -273,7 +273,6 @@ fn retry_delay(failures: usize) -> Duration {
 
 async fn follow_space(app: &AppHandle, space: Uuid, failures: &mut usize) -> Result<(), ()> {
     RECHECK.store(false, Ordering::SeqCst);
-    PUSH.store(false, Ordering::SeqCst);
     let listening = watched(app, space).await;
 
     push(app, space, true).await?;
@@ -303,7 +302,6 @@ async fn follow_space(app: &AppHandle, space: Uuid, failures: &mut usize) -> Res
 
                 let full = RECHECK.swap(false, Ordering::SeqCst);
 
-                PUSH.store(false, Ordering::SeqCst);
                 push(app, space, full).await?;
             }
             () = tokio::time::sleep_until(full_at) => {

@@ -66,9 +66,9 @@ function fakeDrive(pages: Page[]) {
       for (const inside of branch(id))
         listed.set(inside, { ...(listed.get(inside) as Page), archived });
     },
-    erase: async (ids: string[], remove: (id: string) => Promise<unknown>) => {
+    eraseMany: async (ids: string[]) => {
       for (const id of ids) {
-        await remove(id);
+        native.forgotten.push(id);
         listed.delete(id);
         erased.push(id);
       }

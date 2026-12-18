@@ -1,7 +1,7 @@
 use super::{
     encrypted_files::{Local, is_intact},
     text_and_previews::image_labels,
-    uploads::{ACCESS_CHANGED, Uploads, derived_last},
+    uploads::{ACCESS_CHANGED, Uploads, upload_order},
 };
 
 use kladde_crypto as c;
@@ -98,20 +98,31 @@ fn an_attachment_of_another_page_is_not_intact_here() {
 }
 
 #[test]
-fn derived_blobs_upload_after_the_file_contents() {
-    let (card, first, second, legacy) = (
+fn a_file_uploads_its_contents_then_its_card_and_small_files_go_first() {
+    let (card, first, second, small) = (
         Uuid::new_v4(),
         Uuid::new_v4(),
         Uuid::new_v4(),
         Uuid::new_v4(),
     );
-    let doc = Some(Uuid::new_v4());
-    let waiting = vec![(card, doc), (first, doc), (legacy, None), (second, doc)];
-    let ordered = derived_last(waiting, &std::collections::BTreeSet::from([card]));
+    let (big_doc, small_doc) = (Uuid::new_v4(), Uuid::new_v4());
+    let sizes = std::collections::BTreeMap::from([(big_doc, 900), (small_doc, 10)]);
+    let waiting = vec![
+        (card, Some(big_doc)),
+        (first, Some(big_doc)),
+        (small, Some(small_doc)),
+        (second, Some(big_doc)),
+    ];
+    let ordered = upload_order(waiting, &sizes, &std::collections::BTreeSet::from([card]));
 
     assert_eq!(
         ordered,
-        vec![(first, doc), (legacy, None), (second, doc), (card, doc)]
+        vec![
+            (small, Some(small_doc)),
+            (first, Some(big_doc)),
+            (second, Some(big_doc)),
+            (card, Some(big_doc)),
+        ]
     );
 }
 

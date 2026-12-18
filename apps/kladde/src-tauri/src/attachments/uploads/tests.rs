@@ -1,4 +1,6 @@
-use super::{RETRY_SECONDS, Sending, Uploads, lost_and_dropped};
+use super::{Holding, Placement, RETRY_SECONDS, Sending, Uploads, lost_and_dropped};
+use crate::attachments::network::{Hold, Network, Rules};
+use std::collections::BTreeSet;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -57,4 +59,41 @@ fn a_round_takes_parts_until_a_general_failure_stops_it() {
     assert!(!sending.left_some(2));
     sending.stop();
     assert!(!sending.takes_more());
+}
+
+fn online(expensive: bool) -> Network {
+    Network {
+        online: true,
+        expensive,
+        constrained: false,
+    }
+}
+
+#[test]
+fn a_file_waits_while_it_is_processed_and_a_stopped_one_is_left_out() {
+    let (stopped, busy, ready) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let holding = Holding {
+        stopped: BTreeSet::from([stopped]),
+        processing: BTreeSet::from([busy, stopped]),
+        rules: Rules::default(),
+        network: online(false),
+    };
+
+    assert_eq!(holding.placement(stopped, 1), Placement::Skip);
+    assert_eq!(
+        holding.placement(busy, 1),
+        Placement::Hold(Hold::Processing)
+    );
+    assert_eq!(holding.placement(ready, 1), Placement::Upload);
+
+    let cellular = Holding {
+        network: online(true),
+        rules: Rules {
+            cellular: false,
+            low_data: true,
+        },
+        ..holding
+    };
+
+    assert_eq!(cellular.placement(ready, 1), Placement::Hold(Hold::Wifi));
 }

@@ -4,7 +4,9 @@ import type { T } from "../../src/locale/locale";
 import { fixedAiId } from "../../src/ai/fixedAiPages";
 
 vi.mock("../../src/platform/native", () => ({
-  command: vi.fn(async () => undefined),
+  command: vi.fn(async (name: string, args?: Record<string, unknown>) =>
+    name === "forget_notes" ? args?.ids : undefined,
+  ),
 }));
 
 const { command } = await import("../../src/platform/native");
@@ -62,8 +64,8 @@ function ids(pages: Page[]) {
 function forgotten() {
   return vi
     .mocked(command)
-    .mock.calls.filter(([name]) => name === "forget")
-    .map(([, args]) => String(args?.id));
+    .mock.calls.filter(([name]) => name === "forget_notes")
+    .flatMap(([, args]) => (args?.ids as string[]).map(String));
 }
 
 async function notebookWithTrash() {

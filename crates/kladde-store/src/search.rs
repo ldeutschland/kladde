@@ -54,6 +54,11 @@ pub struct ExtractedText {
 pub(crate) const EXCERPT_LEAD: u32 = 60;
 pub(crate) const EXCERPT_WINDOW: u32 = 240;
 const DROP_WORDS: &str = "DELETE FROM words WHERE rowid=?1 AND id=?2";
+const MAX_NEXT_ATTACHMENTS: usize = 64;
+const NEXT_ATTACHMENTS: &str = "SELECT n.space,f.doc,f.file,f.name FROM page_files f JOIN notes n ON n.id=f.doc
+     WHERE f.status='pending' AND f.retry_at<=unixepoch() AND n.archived=0 ORDER BY n.kind='file',f.retry_at,f.rowid LIMIT ?1";
+const PROCESSING_FILES: &str = "SELECT f.doc FROM page_files f JOIN notes n ON n.id=f.doc
+     WHERE n.space=?1 AND n.kind='file' AND n.archived=0 AND f.status='pending' AND f.retry_at<=unixepoch()";
 const ADD_WORDS: &str = "INSERT INTO words(rowid,id,space,title,body) VALUES(?1,?2,?3,?4,?5)";
 
 fn word_row(id: Uuid) -> i64 {
@@ -536,11 +541,30 @@ impl Store {
     }
 
     pub fn next_attachment(&self) -> Result<Option<AttachmentJob>, Error> {
-        Ok(self.0.query_row(
-            "SELECT n.space,f.doc,f.file,f.name FROM page_files f JOIN notes n ON n.id=f.doc
-             WHERE f.status='pending' AND f.retry_at<=unixepoch() AND n.archived=0 ORDER BY n.kind='file',f.retry_at,f.rowid LIMIT 1",
-            [], |r| Ok(AttachmentJob { space:uuid_col(r,0)?, doc:uuid_col(r,1)?, file:uuid_col(r,2)?, name:r.get(3)? })
-        ).optional()?)
+        Ok(self.next_attachments(1)?.pop())
+    }
+
+    pub fn next_attachments(&self, limit: usize) -> Result<Vec<AttachmentJob>, Error> {
+        Ok(self
+            .0
+            .prepare(NEXT_ATTACHMENTS)?
+            .query_map([limit.min(MAX_NEXT_ATTACHMENTS) as i64], |r| {
+                Ok(AttachmentJob {
+                    space: uuid_col(r, 0)?,
+                    doc: uuid_col(r, 1)?,
+                    file: uuid_col(r, 2)?,
+                    name: r.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn processing_files(&self, space: Uuid) -> Result<BTreeSet<Uuid>, Error> {
+        Ok(self
+            .0
+            .prepare(PROCESSING_FILES)?
+            .query_map([space.to_string()], |r| uuid_col(r, 0))?
+            .collect::<Result<_, _>>()?)
     }
 
     pub fn next_unshared_text(

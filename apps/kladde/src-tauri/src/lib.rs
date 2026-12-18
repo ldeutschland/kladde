@@ -171,6 +171,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         sync::shared_versions::shared_version,
         sync::shared_versions::drop_shared_version,
         notebook::pages::forget,
+        notebook::pages::forget_notes,
         notebook::pages::erased_notes,
         ai::ai_policy,
         ai::ai_settings,

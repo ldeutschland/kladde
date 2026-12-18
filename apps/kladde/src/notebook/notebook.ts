@@ -182,6 +182,44 @@ export function treeParent(pages: PageLookup, page: Page) {
 }
 
 export const MAX_TITLE = 200;
+const FORGET_BATCH = 256;
+const NOT_ERASED = "Not every page could be erased";
+
+type Gone = (id: string) => void;
+type Remover = (order: string[], gone: Gone) => Promise<void>;
+
+export type ManyRemoved = (ids: string[]) => Promise<string[]>;
+
+function oneByOne(remove: (id: string) => Promise<unknown>): Remover {
+  return async (order, gone) => {
+    for (const id of order) {
+      await remove(id);
+      gone(id);
+    }
+  };
+}
+
+function inBatches(removeMany: ManyRemoved): Remover {
+  return async (order, gone) => {
+    for (let start = 0; start < order.length; start += FORGET_BATCH) {
+      const batch = order.slice(start, start + FORGET_BATCH);
+      const asked = new Set(batch);
+      const done = (await removeMany(batch)).filter((id) => asked.has(id));
+
+      done.forEach(gone);
+      if (done.length < batch.length) throw Error(NOT_ERASED);
+    }
+  };
+}
+
+export async function forgetNotes(ids: string[]) {
+  const forgotten = await command<unknown>("forget_notes", { ids });
+
+  return Array.isArray(forgotten)
+    ? forgotten.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
 const THROTTLED_EDIT_INTERVAL_MS = 5000;
 const MODIFIED = "Notebook was modified";
 const REFUSED = "Invalid notebook data";
@@ -446,16 +484,9 @@ export class Notebook {
   async trashBranch(id: string, archived: number | null) {
     await this.pages.whole();
     const branch = this.branch(id).flatMap((t) => this.pages.get(t) ?? []);
-    const rows = this.ownedRows(branch);
     const updated = Date.now();
 
-    this.pages.setAll(
-      branch
-        .filter((p) => rows.has(p.id))
-        .map((p) => ({ ...p, archived, updated })),
-    );
-    for (const page of branch)
-      if (!rows.has(page.id)) await this.change(page.id, { archived });
+    this.pages.setAll(branch.map((p) => ({ ...p, archived, updated })));
     await this.flush();
   }
   record(e: Entry): Stored {
@@ -498,18 +529,17 @@ export class Notebook {
   private async removeAll(
     ids: string[],
     kept: Map<string, Page>,
-    remove: (id: string) => Promise<unknown>,
+    removeInOrder: Remover,
   ) {
     const rows = this.ownedRows([...kept.values()]);
     const erased = new Set<string>();
+    const order = childrenFirst(ids, kept).filter((id) => !rows.has(id));
 
     try {
-      for (const id of childrenFirst(ids, kept)) {
-        if (rows.has(id)) continue;
-        await remove(id);
+      await removeInOrder(order, (id) => {
         erased.add(id);
         if (kept.get(id)?.kind === "database") this.pages.forgetOwner(id);
-      }
+      });
     } catch (error) {
       const gone = (p: Page) =>
         erased.has(p.id) || (rows.has(p.id) && erased.has(p.parent ?? ""));
@@ -520,6 +550,12 @@ export class Notebook {
     }
   }
   async erase(ids: string[], remove: (id: string) => Promise<unknown>) {
+    await this.eraseWith(ids, oneByOne(remove));
+  }
+  async eraseMany(ids: string[], removeMany: ManyRemoved = forgetNotes) {
+    await this.eraseWith(ids, inBatches(removeMany));
+  }
+  private async eraseWith(ids: string[], removeInOrder: Remover) {
     await this.pages.whole();
     const listed = ids.flatMap((id) => this.pages.get(id) ?? []);
     const kept = new Map(listed.map((page) => [page.id, page]));
@@ -528,7 +564,7 @@ export class Notebook {
     await this.flush();
     this.unlist(ids);
     await this.flush();
-    await this.removeAll(ids, kept, remove);
+    await this.removeAll(ids, kept, removeInOrder);
     await this.flush();
   }
   private take() {

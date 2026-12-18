@@ -53,6 +53,15 @@ describe("transfer jobs", () => {
     });
   });
 
+  it("keeps uploads that wait for their processing", () => {
+    expect(
+      checkedJobs({ jobs: [queued({ hold: "processing" })], more: 0 }),
+    ).toEqual({
+      jobs: [queued({ hold: "processing" })],
+      more: 0,
+    });
+  });
+
   it("shortens errors and refuses broken lists", () => {
     const long = checkedJobs({
       jobs: [queued({ state: "failed", error: "x".repeat(500) })],

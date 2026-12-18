@@ -1,7 +1,6 @@
 import { Notebook, type Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
-import { command } from "../platform/native";
 import { saveFile } from "../files/attachments";
 import { download } from "../files/download";
 import { isFixedAiPage } from "../ai/fixedAiPages";
@@ -88,7 +87,7 @@ async function eraseBranches(book: Notebook, roots: string[]) {
     .flatMap((root) => book.branch(root))
     .filter((id) => !isFixedAiPage(book, id));
 
-  await book.erase(erasable, (doomed) => command("forget", { id: doomed }));
+  await book.eraseMany(erasable);
 }
 
 export async function exportPage(book: Notebook, t: T, target: Page) {

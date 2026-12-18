@@ -29,6 +29,7 @@ pub enum Hold {
     Wifi,
     Device,
     Power,
+    Processing,
 }
 
 impl Default for Rules {

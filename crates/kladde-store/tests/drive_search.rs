@@ -768,3 +768,52 @@ fn a_renamed_drive_file_is_embedded_again() {
     assert_eq!(renamed.title, "Mietvertrag.pdf");
     assert_eq!(renamed.text, "Kündigung zum Monatsende");
 }
+
+#[test]
+fn a_new_file_is_processing_until_it_is_finished_or_put_off() {
+    let mut drive = Drive::open();
+    let (done, done_revision) = drive.file(photo("fertig.jpg"), None);
+    let (later, later_revision) = drive.file(photo("spaeter.jpg"), None);
+    let (trashed, _) = drive.file(photo("weg.jpg"), None);
+    let (busy, _) = drive.file(photo("dran.jpg"), None);
+
+    drive.folder("Ordner", None);
+    drive.change(trashed, |note| note.archived = true);
+    drive.finish(done, done_revision, "ready", "", "");
+    drive
+        .store
+        .defer_drive_file(&drive.job(later, later_revision), 300)
+        .unwrap();
+
+    let processing = drive.store.processing_files(drive.space).unwrap();
+
+    assert_eq!(processing.into_iter().collect::<Vec<_>>(), [busy]);
+    assert!(
+        drive
+            .store
+            .processing_files(Uuid::new_v4())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn due_jobs_come_in_order_and_never_more_than_asked() {
+    let mut drive = Drive::open();
+    let first = drive.file(pdf("eins.pdf"), None);
+    let second = drive.file(pdf("zwei.pdf"), None);
+    let third = drive.file(pdf("drei.pdf"), None);
+    let keys = |jobs: Vec<AttachmentJob>| -> Vec<(Uuid, Uuid)> {
+        jobs.into_iter().map(|job| (job.doc, job.file)).collect()
+    };
+
+    assert_eq!(
+        keys(drive.store.next_attachments(2).unwrap()),
+        [first, second]
+    );
+    assert_eq!(
+        keys(drive.store.next_attachments(10).unwrap()),
+        [first, second, third]
+    );
+    assert_eq!(pending(&drive), Some(first));
+}

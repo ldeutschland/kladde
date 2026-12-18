@@ -215,8 +215,7 @@ export async function eraseItems(drive: Notebook, ids: string[]) {
     (id) => drive.pages.get(id)?.archived,
   );
 
-  if (trashed.length)
-    await drive.erase(trashed, (id) => command("forget", { id }));
+  if (trashed.length) await drive.eraseMany(trashed);
 }
 
 async function discardItem(drive: Notebook, id: string) {

@@ -2,7 +2,7 @@ import type { Direction } from "./transferPace";
 
 export type JobState = "queued" | "paused" | "failed";
 
-export type JobHold = "network" | "wifi" | "device" | "power";
+export type JobHold = "network" | "wifi" | "device" | "power" | "processing";
 
 export interface TransferJob {
   space: string;
@@ -25,7 +25,13 @@ const MAX_JOBS = 200;
 const MAX_ERROR = 200;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const STATES: readonly JobState[] = ["queued", "paused", "failed"];
-const HOLDS: readonly JobHold[] = ["network", "wifi", "device", "power"];
+const HOLDS: readonly JobHold[] = [
+  "network",
+  "wifi",
+  "device",
+  "power",
+  "processing",
+];
 
 function isId(value: unknown): value is string {
   return typeof value === "string" && ID.test(value);

@@ -412,6 +412,7 @@ fn build_tauri() {
         "shared_version",
         "drop_shared_version",
         "forget",
+        "forget_notes",
         "erased_notes",
         "ai_policy",
         "ai_settings",

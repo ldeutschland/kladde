@@ -62,13 +62,14 @@ fn file_state(
         return Ok(state_of(&local, None));
     };
 
-    let mut uploaded = Vec::with_capacity(parts.len());
+    let sent = upload_marker(access, "");
+    let mut uploaded = Vec::with_capacity(parts.len() + 1);
 
     for id in &parts {
-        let marker = upload_marker(access, &id.to_string());
-
-        uploaded.push(store.state(&marker)?.is_some());
+        uploaded.push(store.state(&format!("{sent}{id}"))?.is_some());
     }
+
+    uploaded.push(!store.has_unsent_derived(shown.doc, &sent)?);
 
     Ok(state_of(&local, Some(&uploaded)))
 }

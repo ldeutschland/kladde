@@ -763,6 +763,27 @@ function lastMark() {
   return Math.max(0, ...Object.values(rowMarks()).map((m) => m.mark));
 }
 
+const LISTING_KINDS = new Set(["workspace", "drive", "index"]);
+
+function listedPages(note: Stored) {
+  const doc = new Y.Doc();
+
+  Y.applyUpdate(doc, Uint8Array.from(note.data));
+
+  return doc.getMap<{ parent?: unknown; archived?: unknown }>("pages");
+}
+
+function settleListings(data: Record<string, Stored>, saved: Stored[]) {
+  for (const note of saved.filter((n) => LISTING_KINDS.has(n.kind)))
+    listedPages(note).forEach((page, id) => {
+      const listed = data[id];
+
+      if (!listed || LISTING_KINDS.has(listed.kind)) return;
+      listed.archived = Boolean(page.archived);
+      listed.parent = typeof page.parent === "string" ? page.parent : null;
+    });
+}
+
 function markRows(rows: Stored[]) {
   const marks = rowMarks();
   let mark = lastMark();
@@ -886,6 +907,7 @@ export async function mock<T>(
         data[n.id] = { ...n, rev: n.rev + 1 };
       }
 
+      settleListings(data, args.notes as Stored[]);
       markRows(
         (args.notes as Stored[]).filter((n) => n.kind === "row" && n.parent),
       );
@@ -1231,6 +1253,22 @@ export async function mock<T>(
       localStorage.setItem("kladde-test-notes", JSON.stringify(data));
       localStorage.setItem(VERSIONS, JSON.stringify(history));
       break;
+    case "forget_notes": {
+      const ids = (args.ids as unknown[]).map(String);
+      const gone = new Set(ids);
+
+      markRows(Object.values(data).filter((n) => gone.has(n.id)));
+
+      for (const id of ids) {
+        delete data[id];
+        delete history[id];
+      }
+
+      localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+      localStorage.setItem(VERSIONS, JSON.stringify(history));
+      result = ids;
+      break;
+    }
     case "ai_policy":
       result = JSON.parse(
         localStorage.getItem("kladde-test-ai-" + args.space) ?? "null",

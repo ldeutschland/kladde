@@ -1919,6 +1919,7 @@ const copy = {
     "Wartet, bis der Stromsparmodus aus ist",
     "Waiting until Low Power Mode is off",
   ],
+  transferHoldProcessing: ["Wird verarbeitet …", "Processing …"],
   transferHoldDevice: [
     "Speicher auf diesem Gerät voll",
     "Storage on this device is full",

@@ -57,6 +57,7 @@
     "allow-shared-version",
     "allow-drop-shared-version",
     "allow-forget",
+    "allow-forget-notes",
     "allow-erased-notes",
     "allow-ai-policy",
     "allow-ai-settings",

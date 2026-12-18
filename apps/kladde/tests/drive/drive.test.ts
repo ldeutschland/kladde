@@ -15,6 +15,7 @@ vi.mock("../../src/platform/native", () => ({
   command: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
     native.calls.push([name, args]);
     if (name === "load_state") return new ArrayBuffer(0);
+    if (name === "forget_notes") return args.ids;
 
     return native.answers.get(name);
   }),

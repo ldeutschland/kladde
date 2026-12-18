@@ -1,9 +1,11 @@
 use crate::{attachments::search_index, notebook::vault::Vault, sync::drive_sync};
-use kladde_store::Note;
+use kladde_store::{Note, Store};
+use std::collections::BTreeSet;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 const MAX_ERASED_LOOKUP: usize = 16;
+const MAX_FORGOTTEN: usize = 256;
 const TOO_MANY_NOTES: &str = "Too many notes to check";
 
 #[tauri::command(async)]
@@ -131,7 +133,7 @@ pub fn backlinks(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<Vec<Uu
 #[tauri::command(async)]
 pub fn forget(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), String> {
     let space = vault.access(&app, |store| {
-        let space = store.get(id)?.map(|note| note.space);
+        let space = space_of(store, id)?;
 
         store.forget(id)?;
         store.checkpoint()?;
@@ -139,12 +141,60 @@ pub fn forget(app: AppHandle, vault: State<Vault>, id: Uuid) -> Result<(), Strin
         Ok(space)
     })?;
 
-    if let Some(space) = space {
+    announce_forgotten(space);
+
+    Ok(())
+}
+
+fn space_of(store: &Store, id: Uuid) -> Result<Option<Uuid>, kladde_store::Error> {
+    Ok(store.revision(id)?.map(|(space, _, _)| space))
+}
+
+fn announce_forgotten(spaces: impl IntoIterator<Item = Uuid>) {
+    for space in spaces {
         drive_sync::changed_locally(space);
         crate::drive::finder::changed(space);
     }
+}
 
-    Ok(())
+fn forget_in_order(
+    store: &mut Store,
+    ids: &[Uuid],
+) -> Result<(Vec<Uuid>, BTreeSet<Uuid>), kladde_store::Error> {
+    let mut forgotten = Vec::new();
+    let mut spaces = BTreeSet::new();
+
+    for id in ids {
+        let space = space_of(store, *id)?;
+
+        if store.forget(*id).is_err() {
+            break;
+        }
+
+        forgotten.push(*id);
+        spaces.extend(space);
+    }
+
+    store.checkpoint()?;
+
+    Ok((forgotten, spaces))
+}
+
+#[tauri::command(async)]
+pub fn forget_notes(
+    app: AppHandle,
+    vault: State<Vault>,
+    ids: Vec<Uuid>,
+) -> Result<Vec<Uuid>, String> {
+    if ids.len() > MAX_FORGOTTEN {
+        return Err(TOO_MANY_NOTES.into());
+    }
+
+    let (forgotten, spaces) = vault.access(&app, |store| forget_in_order(store, &ids))?;
+
+    announce_forgotten(spaces);
+
+    Ok(forgotten)
 }
 
 #[tauri::command(async)]

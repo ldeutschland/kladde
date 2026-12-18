@@ -716,3 +716,42 @@ fn a_replacement_must_be_a_new_card_that_takes_no_content_part() {
         Some(old.blob)
     );
 }
+
+#[test]
+fn a_file_with_an_unsent_card_still_waits_for_upload() {
+    let mut drive = drive();
+    let card = card_of(&drive);
+    let sent = "sent:";
+
+    drive
+        .store
+        .keep_part(drive.space, drive.file, card.blob.id, &PART_KEY)
+        .unwrap();
+    drive
+        .store
+        .record_derived(drive.space, drive.file, &[card])
+        .unwrap();
+
+    assert!(drive.store.has_unsent_derived(drive.file, sent).unwrap());
+    assert!(
+        drive
+            .store
+            .unsent_files(drive.space, sent)
+            .unwrap()
+            .contains(&drive.file)
+    );
+
+    drive
+        .store
+        .set_state(&format!("{sent}{}", card.blob.id), &[1])
+        .unwrap();
+
+    assert!(!drive.store.has_unsent_derived(drive.file, sent).unwrap());
+    assert!(
+        !drive
+            .store
+            .unsent_files(drive.space, sent)
+            .unwrap()
+            .contains(&drive.file)
+    );
+}

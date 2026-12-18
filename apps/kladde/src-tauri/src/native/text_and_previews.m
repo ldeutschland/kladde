@@ -133,10 +133,18 @@ void kladde_pdf_close(void *opened) {
     }
 }
 
-static int atUtilityPriority(int (^work)(void)) {
+static qos_class_t workPriority(void) {
+#if TARGET_OS_OSX
+    return QOS_CLASS_USER_INITIATED;
+#else
+    return QOS_CLASS_UTILITY;
+#endif
+}
+
+static int atWorkPriority(int (^work)(void)) {
     __block int status = -1;
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    dispatch_async(dispatch_get_global_queue(workPriority(), 0), ^{
         status = work();
         dispatch_semaphore_signal(finished);
     });
@@ -665,7 +673,7 @@ static int extractImage(NSData *data, NSMutableString *output, size_t capacity) 
 }
 
 int kladde_recognize(const uint8_t *bytes, size_t length, bool pdf, uint8_t *buffer, size_t capacity, size_t *written) {
-    return atUtilityPriority(^int {
+    return atWorkPriority(^int {
         @autoreleasepool {
             @try {
                 NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
@@ -702,7 +710,7 @@ static NSString *rankedLabels(CGImageRef image, float minimum, size_t limit) {
 size_t kladde_image_labels(const uint8_t *bytes, size_t length, float minimum, size_t limit, uint8_t *buffer,
                            size_t capacity) {
     if (capacity > INT_MAX) return 0;
-    return (size_t)MAX(0, atUtilityPriority(^int {
+    return (size_t)MAX(0, atWorkPriority(^int {
         @autoreleasepool {
             @try {
                 NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
