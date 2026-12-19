@@ -4,6 +4,7 @@ import { treeParent, type Entry, type Notebook } from "../notebook/notebook";
 import { exportFile } from "../files/attachments";
 import { useAsk } from "../ui/dialog";
 import { copyItems, movedName, nameKey, takenNames } from "./copying";
+import { forgetCopied, rememberCopied, useCopied } from "./driveClipboard";
 import { exportFolder } from "./exporting";
 import {
   NO_ROOM,
@@ -57,6 +58,7 @@ export interface DriveActions {
   levelUp: (ids: string[]) => LevelUp | null;
   duplicate: (ids: string[]) => void;
   copy: (ids: string[]) => void;
+  stopCopying: () => void;
   paste: (target: string | null, moving: boolean) => void;
   copied: number;
   exportFolder: (item: DriveItem) => void;
@@ -218,6 +220,7 @@ export type Announce = (text: string, undo?: () => void) => void;
 export interface ActionContext {
   drive: Notebook;
   folder: string | null;
+  mobile?: boolean;
   open: (step: string) => void;
   uploads: Uploads;
   t: T;
@@ -259,8 +262,8 @@ function movedNotice(context: ActionContext, step: Step, target: Target) {
 }
 
 function useClipboard(context: ActionContext, busyWith: BusyWith) {
-  const { drive, folder, t, guard } = context;
-  const [copied, setCopied] = useState<string[]>([]);
+  const { drive, folder, mobile, t, guard } = context;
+  const copied = [...useCopied(drive.id)];
   const copyInto = (ids: string[], target: string | null) =>
     busyWith(counted(t, "driveCopying", ids.length), async () => {
       const step = await recordedCreationStep(drive, () =>
@@ -271,8 +274,8 @@ function useClipboard(context: ActionContext, busyWith: BusyWith) {
     });
   const paste = (target: string | null, moving: boolean) => {
     if (!copied.length) return;
+    if (moving || mobile) forgetCopied();
     if (!moving) return copyInto(copied, target);
-    setCopied([]);
     guard(async () => {
       const step = await recordedStep(drive, copied, () =>
         moveAll(drive, copied, target),
@@ -284,7 +287,8 @@ function useClipboard(context: ActionContext, busyWith: BusyWith) {
 
   return {
     copied: copied.length,
-    copy: setCopied,
+    copy: (ids: string[]) => rememberCopied(drive.id, ids),
+    stopCopying: forgetCopied,
     duplicate: (ids: string[]) => copyInto(ids, folder),
     paste,
   };

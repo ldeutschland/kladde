@@ -139,6 +139,17 @@ function toolEntries(phone: PhoneDrive): MenuEntry[] {
       run: () => single && actions.download(chosen[0]),
     },
     {
+      id: "copy",
+      title: t("copy"),
+      symbol: "doc.on.doc",
+      group: 0,
+      disabled: none,
+      run: () => {
+        actions.copy(ids);
+        phone.setSelecting(false);
+      },
+    },
+    {
       id: "move",
       title: t("move"),
       symbol: "folder",

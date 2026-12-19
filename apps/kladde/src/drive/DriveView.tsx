@@ -58,6 +58,7 @@ import {
   watchReveals,
 } from "./driveSteps";
 import { DriveOffline } from "./DriveOffline";
+import { DrivePasteBar } from "./DrivePasteBar";
 import { DriveRecent } from "./DriveRecent";
 import { useFileStates } from "./fileStates";
 import {
@@ -444,6 +445,7 @@ function DriveView({
   const { actions, ask, asking, shown, setShown, ...more } = useDriveActions({
     drive,
     folder,
+    mobile: props.mobile,
     open: props.open,
     uploads: {
       into: upload.open,
@@ -632,6 +634,9 @@ function DriveView({
         t={t}
         lang={lang}
       />
+      {props.mobile && !phoneState.selecting && !search.active && (
+        <DrivePasteBar drive={drive} folder={folder} actions={actions} t={t} />
+      )}
       {phoneState.selecting && !props.nativeChrome && (
         <DriveToolBar
           entries={phone.menus.tools}

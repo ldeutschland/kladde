@@ -2215,6 +2215,8 @@ const copy = {
     "Moved {count} to “{name}”",
   ],
   driveCopiedToast: ["{count} kopiert", "Copied {count}"],
+  driveCopied: ["Kopiert", "Copied"],
+  drivePasteHere: ["Hier einfügen", "Paste here"],
   driveRestoredToast: ["{count} wiederhergestellt", "Restored {count}"],
   driveUndone: ["Rückgängig gemacht", "Undone"],
   driveTransfersDone: ["Übertragungen abgeschlossen", "Transfers finished"],
