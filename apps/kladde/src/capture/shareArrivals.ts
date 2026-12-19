@@ -332,6 +332,7 @@ async function fileNotebookBatch(desk: Desk, items: RoutedItem[]) {
   let count = 0;
 
   await book.flush();
+
   for (const item of items) {
     const outcome = await settle(item, () => fileInto(desk, target, item));
 
