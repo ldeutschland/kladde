@@ -538,7 +538,7 @@ open target/release/bundle/macos/Kladde.app
 | `KLADDE_MAC_DRIVE_PROVISIONING_PROFILE` | Provisioning profile of the Finder extension |
 | `KLADDE_MAC_IDENTIFIER` | Another bundle ID, for example to run a build next to an installed Kladde. Needs `APPLE_TEAM_ID` |
 | `KLADDE_ICLOUD_CONTAINER` | Offers [iCloud sync](#icloud-sync) with this CloudKit container, for example `iCloud.de.kladde.notebook`, and adds the iCloud and push entitlements. Needs `APPLE_TEAM_ID` and a provisioning profile that allows the container |
-| `KLADDE_ICLOUD_ENVIRONMENT` | `Development` or `Production` (the default): the CloudKit environment of this build |
+| `KLADDE_ICLOUD_ENVIRONMENT` | `Development` or `Production` (the default): the CloudKit environment of this build. The push environment comes from the provisioning profile, so a build with a development profile can use Production too |
 
 The Finder integration is only offered when `Kladde.app` is in `/Applications`: the sandboxed extension checks the app's signature and cannot read an app anywhere else.
 

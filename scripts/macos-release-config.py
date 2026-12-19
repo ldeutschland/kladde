@@ -49,15 +49,25 @@ def checked(pattern, value, problem):
     return value
 
 
+def listed(value):
+    return [value] if isinstance(value, str) else value or []
+
+
 def with_icloud(entitlements, profile_path, container, environment):
-    if profile_path.exists():
-        profile = plistlib.loads(profile_path.read_bytes())
-        if container not in profile["Entitlements"].get(CLOUD_CONTAINERS, []):
-            sys.exit("Provisioning profile does not allow the iCloud container " + container)
+    if not profile_path.exists():
+        sys.exit("KLADDE_ICLOUD_CONTAINER needs a provisioning profile")
+    granted = plistlib.loads(profile_path.read_bytes())["Entitlements"]
+    if container not in listed(granted.get(CLOUD_CONTAINERS)):
+        sys.exit("Provisioning profile does not allow the iCloud container " + container)
+    if environment not in listed(granted.get(CLOUD_ENVIRONMENT, environment)):
+        sys.exit("Provisioning profile does not allow the CloudKit environment " + environment)
+    push = granted.get(PUSH_ENVIRONMENT)
+    if push not in ("development", "production"):
+        sys.exit("Provisioning profile does not allow push notifications")
     entitlements[CLOUD_SERVICES] = ["CloudKit"]
     entitlements[CLOUD_CONTAINERS] = [container]
     entitlements[CLOUD_ENVIRONMENT] = environment
-    entitlements[PUSH_ENVIRONMENT] = environment.lower()
+    entitlements[PUSH_ENVIRONMENT] = push
     return entitlements
 
 
