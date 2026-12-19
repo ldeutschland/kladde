@@ -182,9 +182,15 @@ function RowCells({ item, state, props }: Cells) {
         <PinMark pinned={pinned(item, props)} t={t} />
         <ConflictMark conflict={props.conflicts?.has(item.id)} t={t} />
       </span>
-      <span className="drivemeta">{t(KIND_NAMES[kindOf(item)])}</span>
-      <span className="drivemeta">{formatDate(item.modified, lang)}</span>
-      <span className="drivemeta">{sizeText(item, props)}</span>
+      <span className="drivemeta" data-column="kind">
+        {t(KIND_NAMES[kindOf(item)])}
+      </span>
+      <span className="drivemeta" data-column="modified">
+        {formatDate(item.modified, lang)}
+      </span>
+      <span className="drivemeta" data-column="size">
+        {sizeText(item, props)}
+      </span>
     </>
   );
 }
@@ -670,6 +676,7 @@ function SortColumn({
 
   return (
     <button
+      data-column={column}
       aria-pressed={active}
       aria-label={active ? t(word) + ", " + direction : undefined}
       title={t("driveSortByColumn").replace("{column}", t(word))}
