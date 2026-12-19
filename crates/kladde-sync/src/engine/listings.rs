@@ -6,6 +6,7 @@ use super::doc_state_keys::{DocKeys, read_cursor};
 use super::marks::mark_key;
 use super::relay_link::Link;
 use super::report::Report;
+use crate::remote::Remote;
 use crate::{Error, account::Access};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -49,7 +50,7 @@ pub(super) fn wanted_listings(
 
 pub(super) async fn sync_listings(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     listings: &BTreeSet<Uuid>,
     remote: &BTreeMap<Uuid, i64>,
     outbox: &BTreeSet<Uuid>,

@@ -2,10 +2,12 @@ pub mod account;
 mod closing_lists;
 mod cursor;
 pub mod engine;
+pub mod remote;
 mod socket;
 pub mod watch;
 
 pub use cursor::{Cursor, Writing};
+pub use remote::{Channel, Remote};
 pub use socket::Socket;
 
 use futures_util::StreamExt;

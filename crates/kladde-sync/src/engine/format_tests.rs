@@ -101,7 +101,8 @@ fn writing(format: u8) -> Writing {
 #[test]
 fn a_drive_is_written_in_the_drive_format_whatever_other_devices_read() {
     let (device, access, _dir) = device_with_root(DRIVE, compat::LEGACY_FORMAT);
-    let link = Link::open(&device, &access).unwrap();
+    let relay = reqwest::Client::new();
+    let link = Link::open(&device, &relay, &access).unwrap();
 
     assert_eq!(link.writing.format, compat::DRIVE_FORMAT);
 }
@@ -109,7 +110,8 @@ fn a_drive_is_written_in_the_drive_format_whatever_other_devices_read() {
 #[test]
 fn notebooks_stay_readable_for_older_apps_when_every_device_reads_more() {
     let (device, access, _dir) = device_with_root(NOTEBOOK, compat::FORMAT);
-    let link = Link::open(&device, &access).unwrap();
+    let relay = reqwest::Client::new();
+    let link = Link::open(&device, &relay, &access).unwrap();
 
     assert_eq!(link.writing.format, compat::NOTEBOOK_FORMAT);
 }

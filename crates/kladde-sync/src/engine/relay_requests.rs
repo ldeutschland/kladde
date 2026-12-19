@@ -64,7 +64,7 @@ pub(super) async fn signed_request(
     access: &Access,
     method: Method,
     path: &str,
-    message: &[u8],
+    proof: &str,
 ) -> Result<reqwest::Response, Error> {
     let url = Origin::parse(&access.origin)?
         .0
@@ -73,18 +73,8 @@ pub(super) async fn signed_request(
     client
         .request(method, url)
         .bearer_auth(&access.token)
-        .header(PROOF_HEADER, proof(access, message))
+        .header(PROOF_HEADER, proof)
         .send()
         .await
         .map_err(|_| Error::Network)
-}
-
-pub(super) async fn signed_call(
-    client: &reqwest::Client,
-    access: &Access,
-    method: Method,
-    path: &str,
-    message: &[u8],
-) -> Result<reqwest::Response, Error> {
-    require_success(signed_request(client, access, method, path, message).await?)
 }

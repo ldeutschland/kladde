@@ -1,7 +1,6 @@
 use super::Local;
 use super::doc_state_keys::{head_prefix, read_cursor};
-use super::relay_requests::{call, require_success};
-use crate::{Error, Origin, account::Access, closing_lists::listed_heads, json_limited};
+use crate::{Error, account::Access, closing_lists::listed_heads, remote::Remote};
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use kladde_crypto as c;
 use kladde_protocol::{
@@ -10,14 +9,11 @@ use kladde_protocol::{
 };
 
 use kladde_store::Store;
-use reqwest::Method;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub(super) type CoveredHead = (Uuid, u64, [u8; 32]);
 pub(super) type Covered = Vec<CoveredHead>;
-
-const CLOSINGS_LIMIT: usize = 96 * 1024 * 1024;
 
 fn chains_prefix(access: &Access) -> String {
     format!("relay:{}:{}:chains:", access.account, access.space)
@@ -62,7 +58,7 @@ fn remembered_for(local: &impl Local, key: &str, access: &Access) -> Result<bool
 
 pub(super) async fn ensure_chains(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
 ) -> Result<(), Error> {
     if remembered_for(local, &loaded_key(access), access)? {
@@ -72,10 +68,10 @@ pub(super) async fn ensure_chains(
     if !remembered_for(local, &fresh_key(access.account), access)?
         && !remembered_for(local, &shared_key(access), access)?
     {
-        tolerate_old_relay(share_own_heads(local, client, access).await)?;
+        tolerate_old_relay(share_own_heads(local, remote, access).await)?;
     }
 
-    let closings = tolerate_old_relay(fetch_closings(client, access).await)?.unwrap_or_default();
+    let closings = tolerate_old_relay(remote.closings(access).await)?.unwrap_or_default();
 
     store_chains(local, access, &covered_by(access, &closings)?)
 }
@@ -116,7 +112,7 @@ fn mark_shared(local: &impl Local, access: &Access) -> Result<(), Error> {
 
 async fn share_own_heads(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
 ) -> Result<(), Error> {
     let heads = own_heads(local, access)?;
@@ -135,39 +131,9 @@ async fn share_own_heads(
         heads: bytes,
     };
 
-    put_closing(client, access, &closing).await?;
+    remote.put_closing(access, &closing).await?;
 
     mark_shared(local, access)
-}
-
-async fn put_closing(
-    client: &reqwest::Client,
-    access: &Access,
-    closing: &DeviceClosing,
-) -> Result<(), Error> {
-    let path = format!("v1/spaces/{}/closing", access.space);
-    let url = Origin::parse(&access.origin)?
-        .0
-        .join(&path)
-        .map_err(|_| Error::Url)?;
-    let response = client
-        .put(url)
-        .bearer_auth(&access.token)
-        .json(closing)
-        .send()
-        .await
-        .map_err(|_| Error::Network)?;
-
-    require_success(response)?;
-
-    Ok(())
-}
-
-async fn fetch_closings(client: &reqwest::Client, access: &Access) -> Result<Vec<Closing>, Error> {
-    let path = format!("v1/spaces/{}/closings", access.space);
-    let reply = call(client, access, Method::GET, &path).await?;
-
-    json_limited(reply, CLOSINGS_LIMIT).await
 }
 
 pub(super) fn covered_by(

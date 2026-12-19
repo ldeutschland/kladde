@@ -4,7 +4,8 @@ use super::doc_state_keys::{DocKeys, read_cursor};
 use super::pending_pushes::{Outcome, Pending, prepare_push, settle_push_reply};
 use super::relay_link::Link;
 use super::report::{Report, report_changed, report_newer_format, stop_for_full_storage};
-use crate::{Cursor, Error, Socket, account::Access};
+use crate::remote::{Channel, Remote};
+use crate::{Cursor, Error, account::Access};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -16,7 +17,7 @@ fn waits_again(local: &impl Local, id: Uuid) -> Result<bool, Error> {
 
 pub(super) async fn sync_docs(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     docs: &BTreeSet<Uuid>,
     remote: &BTreeMap<Uuid, i64>,
     outbox: &BTreeSet<Uuid>,
@@ -55,7 +56,7 @@ pub(super) async fn sync_docs(
 
 async fn push_queued_by_pulls(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     pulled: &[Uuid],
     report: &mut Report,
 ) -> Result<(), Error> {
@@ -133,7 +134,7 @@ pub(super) fn needed_step(
 
 async fn pull_batch(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     ids: &[Uuid],
     report: &mut Report,
 ) -> usize {
@@ -151,7 +152,7 @@ async fn pull_batch(
 
 async fn pull_each(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     ids: &[Uuid],
     report: &mut Report,
     done: &mut usize,
@@ -173,7 +174,7 @@ async fn pull_each(
 }
 
 async fn subscribe_all(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
     local: &impl Local,
     ids: &[Uuid],
@@ -193,7 +194,7 @@ async fn subscribe_all(
 
 async fn exchange_batch(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     ids: &[Uuid],
     report: &mut Report,
 ) -> Vec<Uuid> {
@@ -220,7 +221,7 @@ struct Prepared {
 
 async fn pull_and_prepare(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     ids: &[Uuid],
     report: &mut Report,
     done: &mut BTreeSet<Uuid>,
@@ -263,7 +264,7 @@ async fn pull_and_prepare(
 
 async fn push_each(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     ids: &[Uuid],
     report: &mut Report,
     done: &mut BTreeSet<Uuid>,

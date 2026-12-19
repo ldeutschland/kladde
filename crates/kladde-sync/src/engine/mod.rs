@@ -8,6 +8,7 @@ mod marks;
 mod pending_pushes;
 mod relay_features;
 mod relay_link;
+mod relay_remote;
 mod relay_requests;
 mod remote_removals;
 mod report;

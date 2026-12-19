@@ -1,10 +1,11 @@
 use super::doc_exchange::{collect_items, subscribe};
 use super::doc_state_keys::DocKeys;
-use crate::{Cursor, Error, Socket, account::Access};
+use crate::remote::Channel;
+use crate::{Cursor, Error, account::Access};
 use kladde_store::Incoming;
 
 pub async fn space_root(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
 ) -> Result<Option<(String, String)>, Error> {
     let keys = DocKeys::new(access, access.space);
