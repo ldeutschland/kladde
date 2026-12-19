@@ -151,11 +151,19 @@ AI is optional and off by default. It is switched on per notebook.
 
 ## Screenshots
 
-### Databases
+### Files in the Drive
+
+![A Drive folder with photos, a PDF and an audio file on the Mac](docs/screenshots/drive.png)
+
+### One search for pages and files
+
+![Search results from a page, a photo and a PDF in the Drive](docs/screenshots/search.png)
+
+### Database views
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/database-table.png" alt="Table view of a reading list database"></td>
+    <td><img src="docs/screenshots/database-table.png" alt="Table view of a projects database"></td>
     <td><img src="docs/screenshots/database-board.png" alt="Board view of the same database, grouped by status"></td>
   </tr>
   <tr>
@@ -168,12 +176,14 @@ AI is optional and off by default. It is switched on per notebook.
 
 ![The same page in dark mode](docs/screenshots/editor-dark.png)
 
-### iPhone
+### On the iPhone
 
 <p align="center">
-  <img src="docs/screenshots/iphone-home.png" alt="Home screen on the iPhone" width="280">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/iphone-page.png" alt="A page on the iPhone" width="280">
+  <img src="docs/screenshots/iphone-home.png" alt="Home screen on the iPhone" width="250">
+  &nbsp;
+  <img src="docs/screenshots/iphone-page.png" alt="A page on the iPhone" width="250">
+  &nbsp;
+  <img src="docs/screenshots/iphone-drive.png" alt="A Drive folder on the iPhone" width="250">
 </p>
 
 ## How the encryption works
