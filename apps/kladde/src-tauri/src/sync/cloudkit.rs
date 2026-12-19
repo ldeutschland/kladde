@@ -532,6 +532,7 @@ impl CloudDb for SwiftCloudDb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn asked() -> (String, u64) {
         match check() {
@@ -582,5 +583,224 @@ mod tests {
         ] {
             assert!(incoming_path(outside).is_err());
         }
+    }
+
+    const SWIFT: &str = include_str!("../native/cloudkit.swift");
+
+    const ASSET: &str = "/Users/a/Library/Caches/cloudkit-in/6F9619FF-8B86-D011-B42D-00C04FC964FF";
+
+    fn swift_fields(declaration: &str) -> BTreeSet<&'static str> {
+        let body = SWIFT.split(declaration).nth(1).expect("a Swift wire type");
+        let body = body.split("\n}").next().unwrap_or_default();
+
+        body.lines()
+            .filter_map(|line| line.trim().strip_prefix("var "))
+            .filter_map(|line| line.split(':').next())
+            .collect()
+    }
+
+    fn keys(sent: &serde_json::Value) -> BTreeSet<String> {
+        sent.as_object()
+            .expect("a JSON object")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    fn quoted_after<'a>(text: &'a str, marker: &str) -> Vec<&'a str> {
+        text.split(marker)
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect()
+    }
+
+    fn wire(fields: Vec<(&str, WireValue)>, tag: Option<&str>) -> WireRecord {
+        WireRecord {
+            name: "h.x".into(),
+            kind: "Head".into(),
+            tag: tag.map(Into::into),
+            fields: fields
+                .into_iter()
+                .map(|(key, value)| (key.into(), value))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn every_request_field_rust_sends_is_one_the_bridge_reads() {
+        let names = vec!["h.x".to_string()];
+        let request = Request {
+            names: Some(&names),
+            keys: Some(vec!["seq"]),
+            save: Some(vec![wire(vec![("seq", WireValue::Int(3))], Some("AAE="))]),
+            delete: Some(&names),
+            atomic: Some(true),
+            overwrite: Some(false),
+            token: Some("AAE=".into()),
+            long_lived: Some(true),
+            cellular: Some(false),
+            ..SwiftCloudDb {
+                container: "iCloud.test",
+            }
+            .request("modify", Some("s.x"))
+        };
+
+        let sent = serde_json::to_value(&request).unwrap();
+        let read = swift_fields("private struct Request: Decodable {");
+        let record = swift_fields("private struct WireRecord: Codable {");
+
+        assert!(keys(&sent).iter().all(|key| read.contains(key.as_str())));
+        assert!(
+            keys(&sent["save"][0])
+                .iter()
+                .all(|key| record.contains(key.as_str()))
+        );
+    }
+
+    #[test]
+    fn rust_reads_every_field_the_bridge_sends() {
+        let reply: serde_json::Map<String, serde_json::Value> =
+            swift_fields("private struct Reply: Encodable {")
+                .into_iter()
+                .map(|key| (key.to_string(), serde_json::Value::Null))
+                .collect();
+        let record =
+            serde_json::json!({"name": "h.x", "kind": "Head", "tag": "AAE=", "fields": {}});
+        let failure = serde_json::json!({"kind": "busy", "retry": 5, "partial": {}});
+        let values = [
+            serde_json::json!({"int": 1}),
+            serde_json::json!({"text": "t"}),
+            serde_json::json!({"bytes": "AAE="}),
+            serde_json::json!({"asset": ASSET}),
+        ];
+        let value_keys: BTreeSet<String> = values.iter().flat_map(keys).collect();
+        let as_strings = |fields: BTreeSet<&str>| -> BTreeSet<String> {
+            fields.into_iter().map(Into::into).collect()
+        };
+
+        assert!(reply.contains_key("records") && reply.contains_key("failure"));
+        assert!(serde_json::from_value::<Answer>(reply.into()).is_ok());
+        assert_eq!(
+            keys(&record),
+            as_strings(swift_fields("private struct WireRecord: Codable {"))
+        );
+        assert!(serde_json::from_value::<WireRecord>(record).is_ok());
+        assert_eq!(
+            keys(&failure),
+            as_strings(swift_fields("private struct WireFailure: Codable {"))
+        );
+        assert!(serde_json::from_value::<WireFailure>(failure).is_ok());
+        assert_eq!(
+            value_keys,
+            as_strings(swift_fields("private struct WireValue: Codable {"))
+        );
+        assert!(
+            values
+                .into_iter()
+                .all(|value| serde_json::from_value::<WireValue>(value).is_ok())
+        );
+    }
+
+    #[test]
+    fn every_failure_the_bridge_reports_keeps_its_meaning() {
+        let failure = |kind: &str, retry| WireFailure {
+            kind: kind.into(),
+            retry,
+            partial: None,
+        };
+
+        let cases = [
+            ("changed", Failure::Changed),
+            ("missing", Failure::Missing),
+            ("zoneMissing", Failure::ZoneMissing),
+            ("zoneDeleted", Failure::ZoneDeleted),
+            ("full", Failure::Full),
+            ("busy", Failure::Busy(0)),
+            ("network", Failure::Network),
+            ("account", Failure::Account),
+            ("limit", Failure::Limit),
+            ("expired", Failure::Expired),
+            ("refused", Failure::Refused),
+            ("never heard of", Failure::Refused),
+        ];
+        let partial = WireFailure {
+            kind: "partial".into(),
+            retry: None,
+            partial: Some(BTreeMap::from([("u.x.1".into(), failure("changed", None))])),
+        };
+
+        let kinds_body = SWIFT
+            .split("private func failureKind")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the Swift failure kinds");
+        let mut sent = quoted_after(kinds_body, "return \"");
+
+        sent.extend(quoted_after(SWIFT, ".fail(\""));
+        sent.extend(quoted_after(SWIFT, "WireFailure(kind: \""));
+
+        for (kind, meaning) in cases {
+            assert_eq!(failure_of(failure(kind, None)), meaning);
+        }
+
+        assert_eq!(failure_of(failure("busy", Some(30))), Failure::Busy(30));
+        assert_eq!(
+            failure_of(partial),
+            Failure::Partial(BTreeMap::from([("u.x.1".into(), Failure::Changed)]))
+        );
+        assert!(sent.len() > 10);
+
+        for kind in sent {
+            let meaning = failure_of(failure(kind, None));
+
+            assert!(kind == "refused" || meaning != Failure::Refused, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_reply_from_the_bridge_becomes_records() {
+        let sent = serde_json::json!({
+            "records": [
+                {
+                    "name": "h.x",
+                    "kind": "Head",
+                    "tag": "AAEC",
+                    "fields": {
+                        "seq": {"int": 3},
+                        "snapshot": {"text": "s"},
+                        "digest": {"bytes": "AQID"},
+                        "envelopeFile": {"asset": ASSET}
+                    }
+                },
+                null
+            ]
+        });
+        let answer: Answer = serde_json::from_value(sent).unwrap();
+        let mut records = answer.records.unwrap().into_iter();
+        let head = record_of(records.next().flatten().unwrap()).unwrap();
+
+        assert_eq!(head.tag, Some(vec![0, 1, 2]));
+        assert_eq!(head.fields["seq"], Value::Int(3));
+        assert_eq!(head.fields["snapshot"], Value::Text("s".into()));
+        assert_eq!(head.fields["digest"], Value::Bytes(vec![1, 2, 3]));
+        assert_eq!(head.fields["envelopeFile"], Value::Asset(ASSET.into()));
+        assert!(records.next().flatten().is_none());
+    }
+
+    #[test]
+    fn a_malformed_reply_from_the_bridge_is_refused() {
+        let outside = vec![("file", WireValue::Asset("/etc/passwd".into()))];
+        let not_base64 = vec![("digest", WireValue::Bytes("not base64!".into()))];
+
+        assert!(serde_json::from_str::<Answer>(r#"{"surprise": true}"#).is_err());
+        assert_eq!(record_of(wire(outside, None)).err(), Some(Failure::Refused));
+        assert_eq!(
+            record_of(wire(not_base64, None)).err(),
+            Some(Failure::Refused)
+        );
+        assert_eq!(
+            record_of(wire(Vec::new(), Some("%%"))).err(),
+            Some(Failure::Refused)
+        );
     }
 }

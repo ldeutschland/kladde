@@ -1,9 +1,29 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SYNC_OFF, statusFromError, syncDetails } from "../../src/sync/sync";
 import { readableError, usesIcloud } from "../../src/sync/accountTypes";
 import { translator } from "../../src/locale/locale";
 
 const t = translator("de");
+
+function nativeSource(path: string) {
+  return readFileSync(new URL(path, import.meta.url), "utf8");
+}
+
+function connectCodes() {
+  const source = nativeSource("../../src-tauri/src/sync/icloud_account.rs");
+
+  return [...source.matchAll(/"sync:([a-z_]+)"/g)].map((match) => match[1]);
+}
+
+function engineCodes() {
+  const source = nativeSource(
+    "../../../../crates/kladde-sync/src/engine/report.rs",
+  );
+  const body = source.split("pub fn error_code")[1].split("\n}")[0];
+
+  return [...body.matchAll(/=> "([a-z_]+)"/g)].map((match) => match[1]);
+}
 
 describe("iCloud sync states", () => {
   it("treats a device signed out of iCloud like a sign-in problem", () => {
@@ -38,5 +58,18 @@ describe("iCloud sync states", () => {
     expect(usesIcloud(["", "", "s", "d", "icloud"])).toBe(true);
     expect(usesIcloud(["https://x", "u", "s", "d", "relay"])).toBe(false);
     expect(usesIcloud(null)).toBe(false);
+  });
+
+  it("explains every sync and iCloud refusal the native side sends", () => {
+    const codes = new Set([...connectCodes(), ...engineCodes()]);
+
+    expect(codes.size).toBeGreaterThan(15);
+
+    for (const code of codes) {
+      const status = statusFromError(`sync:${code}`, SYNC_OFF);
+
+      expect(status.problem, code).not.toBe("unknown");
+      expect(readableError(`sync:${code}`, t), code).not.toMatch(/sync:/);
+    }
   });
 });

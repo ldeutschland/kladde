@@ -31,6 +31,8 @@ const LONGEST_PASSWORD: usize = 1024;
 
 const SIGNED_OUT: &str = "sync:icloud_signed_out";
 
+const SAME_PASSWORD: &str = "sync:icloud_same_password";
+
 #[derive(serde::Serialize)]
 pub struct IcloudState {
     offered: bool,
@@ -104,6 +106,13 @@ fn checked_password(password: Option<Zeroizing<String>>) -> Result<Zeroizing<Str
     Ok(password)
 }
 
+fn differs_from(old: &str, password: Option<&Zeroizing<String>>) -> Result<(), String> {
+    match password.is_some_and(|new| new.as_str() == old) {
+        true => Err(SAME_PASSWORD.into()),
+        false => Ok(()),
+    }
+}
+
 fn recovery_key(words: Option<Zeroizing<String>>) -> Result<Key, String> {
     let words = words.ok_or("sync:icloud_password")?;
 
@@ -159,13 +168,7 @@ async fn signed_in(
         "change" | "revoke" => {
             let old = input.previous.take().ok_or("sync:icloud_password")?;
 
-            if input
-                .password
-                .as_ref()
-                .is_some_and(|new| new.as_str() == old.as_str())
-            {
-                return Err("sync:icloud_same_password".into());
-            }
+            differs_from(&old, input.password.as_ref())?;
 
             rotated(remote, sync, CloudProof::Password(&old), &mut input).await
         }
@@ -226,4 +229,121 @@ pub async fn icloud_connect(
     subscribe(app.clone());
 
     Ok(auth.space)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACCOUNT_STATES: [&str; 5] = ["available", "none", "restricted", "unavailable", "unknown"];
+
+    fn secret(text: &str) -> Option<Zeroizing<String>> {
+        Some(Zeroizing::new(text.into()))
+    }
+
+    #[test]
+    fn the_new_password_must_differ_from_the_old_one() {
+        let old = "ein langer satz als passwort";
+
+        assert_eq!(
+            differs_from(old, secret(old).as_ref()),
+            Err(SAME_PASSWORD.into())
+        );
+        assert_eq!(
+            differs_from(old, secret("ein neuer langer satz").as_ref()),
+            Ok(())
+        );
+        assert_eq!(differs_from(old, None), Ok(()));
+    }
+
+    #[test]
+    fn passwords_need_12_to_1024_bytes() {
+        let short = "x".repeat(SHORTEST_PASSWORD - 1);
+        let long = "x".repeat(LONGEST_PASSWORD + 1);
+
+        assert!(checked_password(secret(&"x".repeat(SHORTEST_PASSWORD))).is_ok());
+        assert!(checked_password(secret(&"x".repeat(LONGEST_PASSWORD))).is_ok());
+        assert_eq!(
+            checked_password(secret(&short)).err(),
+            Some("sync:icloud_password_short".into())
+        );
+        assert_eq!(
+            checked_password(secret(&long)).err(),
+            Some("sync:icloud_password_short".into())
+        );
+        assert_eq!(
+            checked_password(None).err(),
+            Some("sync:icloud_password".into())
+        );
+    }
+
+    #[test]
+    fn a_recovery_phrase_opens_its_key_and_anything_else_is_refused() {
+        let key = c::key();
+        let words = c::recovery(&key).unwrap();
+
+        assert_eq!(*recovery_key(secret(&words)).unwrap(), *key);
+
+        for wrong in ["", "wort1 wort2 wort3", "abandon abandon abandon"] {
+            assert_eq!(
+                recovery_key(secret(wrong)).err(),
+                Some("sync:icloud_password".into())
+            );
+        }
+
+        assert_eq!(
+            recovery_key(None).err(),
+            Some("sync:icloud_password".into())
+        );
+    }
+
+    #[test]
+    fn connect_refusals_become_codes_the_settings_explain() {
+        let cases = [
+            (Error::Conflict, "sync:icloud_exists"),
+            (Error::Denied, "sync:icloud_missing"),
+            (Error::Auth, "sync:icloud_password"),
+            (Error::Stale, "sync:icloud_busy_keys"),
+            (Error::CloudAccount, "sync:icloud_signed_out"),
+            (Error::CloudReset, "sync:icloud_reset"),
+        ];
+
+        for (error, code) in cases {
+            assert_eq!(cloud_error(error), code);
+        }
+    }
+
+    #[test]
+    fn the_settings_form_is_read_as_it_is_sent() {
+        let sent = r#"{"action":"revoke","password":"neu und lang genug","previous":"alt und lang genug","recovery":null,"confirm":["wort3","wort16"]}"#;
+        let input: IcloudInput = serde_json::from_str(sent).unwrap();
+
+        assert_eq!(input.action, "revoke");
+        assert_eq!(
+            input.password.as_deref().map(String::as_str),
+            Some("neu und lang genug")
+        );
+        assert_eq!(
+            input.previous.as_deref().map(String::as_str),
+            Some("alt und lang genug")
+        );
+        assert!(input.recovery.is_none());
+        assert_eq!(input.confirm, Some(("wort3".into(), "wort16".into())));
+    }
+
+    #[test]
+    fn apple_account_states_use_the_names_the_settings_know() {
+        let states = [
+            (CloudStatus::Available, "available"),
+            (CloudStatus::NoAccount, "none"),
+            (CloudStatus::Restricted, "restricted"),
+            (CloudStatus::TemporarilyUnavailable, "unavailable"),
+            (CloudStatus::Unknown, "unknown"),
+        ];
+
+        for (status, name) in states {
+            assert_eq!(account_name(status), name);
+            assert!(ACCOUNT_STATES.contains(&account_name(status)));
+        }
+    }
 }
