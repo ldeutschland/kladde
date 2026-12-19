@@ -14,7 +14,7 @@ Available in the App Store in Germany only, or [build it yourself](#building-the
 
 </div>
 
-Pages, databases, files and the search index are stored encrypted on the device. Your own devices can sync through a relay you host yourself, which only ever sees encrypted data.
+Pages, databases, files and the search index are stored encrypted on the device. Your own devices can sync through a relay you host yourself or through iCloud, which only ever see encrypted data.
 
 Kladde runs on Macs with macOS 26 or later and on iPhones with iOS 26 or later, in German and English. Windows and Android are planned.
 
@@ -97,7 +97,7 @@ On the Mac, `⌘?` lists every keyboard shortcut.
 
 ### Drive
 
-The Drive stores files of any kind next to the notebooks, encrypted like everything else. It works without an account and syncs through the relay like a notebook. On the Mac it opens from the sidebar (`⌘⇧D`), on the iPhone from its own tab.
+The Drive stores files of any kind next to the notebooks, encrypted like everything else. It works without an account and syncs like a notebook, through the relay or iCloud. On the Mac it opens from the sidebar (`⌘⇧D`), on the iPhone from its own tab.
 
 - **Browse** all files, recent files, files available offline and the trash, as a list or a grid, grouped by kind or date, with a folder tree, an info panel, drag and drop and undo
 - **Search** by name, by text in PDFs, scans, images and Office files, and by what photos show, with filters for kind, date and size. Drive results also appear in `⌘K`.
@@ -146,9 +146,12 @@ AI is optional and off by default. It is switched on per notebook.
 
 ### Sync
 
-- **End-to-end encrypted sync** between your own devices through a relay you host yourself. Each device chooses which notebooks it syncs and whether it syncs the Drive. See [How the encryption works](#how-the-encryption-works) and [Self-hosting the relay server](#self-hosting-the-relay-server).
-- **iCloud sync** instead of a relay: the same end-to-end encrypted data, notebooks and the Drive, in Kladde's private CloudKit database in your iCloud account. See [iCloud sync](#icloud-sync).
-- **Devices** can be listed and removed, notebooks removed from the server, and the account deleted together with its data on the server
+Sync is optional and end-to-end encrypted (see [How the encryption works](#how-the-encryption-works)). An account syncs through one of two backends:
+
+- **Own Kladde server:** a relay you host yourself, which only stores and forwards encrypted data. See [Self-hosting the relay server](#self-hosting-the-relay-server).
+- **iCloud:** Kladde's private CloudKit database in your iCloud account, without a server of your own. Builds offer it only when they were made with an iCloud container. See [iCloud sync](#icloud-sync).
+
+Both sync notebooks, databases and the Drive. Each device chooses which notebooks it syncs and whether it syncs the Drive. Devices can be listed and removed, notebooks removed from sync, and the account deleted together with its synced data. An account cannot be moved between the relay and iCloud yet.
 
 ## Screenshots
 
