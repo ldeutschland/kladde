@@ -4,7 +4,7 @@ use super::db::{CloudDb, Failure, Modify, Record, Value};
 use super::files::{Outgoing, outgoing};
 use super::names::{
     self, AUTHOR, BASE, COUNT, COUNTER, DIGEST, ENVELOPE, ENVELOPE_FILE, HEAD, SEQ, SNAPSHOT,
-    UPDATE, digest, int, invalid, optional_int, optional_uuid, text_of,
+    UPDATE, digest, int, invalid, optional_uuid, seq_and_base, text_of,
 };
 
 use super::shared::Shared;
@@ -14,6 +14,8 @@ use kladde_protocol::{self as p, Envelope, Header, Kind, Server};
 use uuid::Uuid;
 
 const CAS_ATTEMPTS: usize = 8;
+
+const NAME_WINDOW: i64 = 200;
 
 pub const INLINE_LIMIT: usize = 16 * 1024;
 
@@ -118,10 +120,11 @@ fn position(head: Option<&Record>) -> Result<Position, Error> {
     };
 
     names::expect_kind(head, HEAD)?;
+    let (seq, base) = seq_and_base(head)?;
 
     Ok(Position {
-        seq: int(head, SEQ)?,
-        base: optional_int(head, BASE)?.unwrap_or(0),
+        seq,
+        base,
         snapshot: optional_uuid(head, SNAPSHOT)?,
     })
 }
@@ -277,6 +280,30 @@ fn stored_after<D: CloudDb>(shared: &Shared<D>, failure: Failure) -> Result<Stor
 }
 
 pub async fn update_names<D: CloudDb>(
+    shared: &Shared<D>,
+    zone: &str,
+    doc: Uuid,
+    seqs: std::ops::Range<i64>,
+) -> Result<Vec<String>, Error> {
+    let mut doomed = Vec::new();
+    let mut start = seqs.start;
+
+    while start < seqs.end {
+        let end = seqs.end.min(start.saturating_add(NAME_WINDOW));
+        let found = window_names(shared, zone, doc, start..end).await?;
+
+        if found.is_empty() {
+            break;
+        }
+
+        doomed.extend(found);
+        start = end;
+    }
+
+    Ok(doomed)
+}
+
+async fn window_names<D: CloudDb>(
     shared: &Shared<D>,
     zone: &str,
     doc: Uuid,

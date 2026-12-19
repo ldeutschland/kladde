@@ -16,6 +16,9 @@ mod state;
 #[cfg(any(test, feature = "cloud-fake"))]
 pub mod fake;
 
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
+
 #[cfg(test)]
 mod tests;
 

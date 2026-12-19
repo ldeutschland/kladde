@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [backup_stream, clip_address, clip_html, clip_message, download_names, drive_text, drive_versions, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_headers, relay_json, share_chunks, snapshot, sync_cursor, sync_keys]
+        target: [backup_stream, clip_address, clip_html, clip_message, cloud_records, download_names, drive_text, drive_versions, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_headers, relay_json, share_chunks, snapshot, sync_cursor, sync_keys]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}

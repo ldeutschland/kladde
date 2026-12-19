@@ -4,7 +4,7 @@ use super::db::{CloudDb, Record};
 use super::files::take;
 use super::names::{
     self, AUTHOR, BASE, DIGEST, ENVELOPE, ENVELOPE_FILE, HEAD, SEQ, UPDATE, asset, digest,
-    expect_kind, int, invalid, optional_bytes, optional_int,
+    expect_kind, invalid, optional_bytes, seq_and_base,
 };
 
 use super::shared::Shared;
@@ -14,6 +14,8 @@ use kladde_protocol::{self as p, Envelope, Server, compat};
 use uuid::Uuid;
 
 const REBASES: usize = 4;
+
+const WINDOW: i64 = 200;
 
 const ITEM_KEYS: [&str; 4] = [AUTHOR, DIGEST, ENVELOPE, ENVELOPE_FILE];
 
@@ -47,11 +49,9 @@ fn span_of(head: Option<&Record>) -> Result<Span, Error> {
     };
 
     expect_kind(head, HEAD)?;
+    let (head, base) = seq_and_base(head)?;
 
-    Ok(Span {
-        head: int(head, SEQ)?,
-        base: optional_int(head, BASE)?.unwrap_or(0),
-    })
+    Ok(Span { head, base })
 }
 
 pub async fn serve<D: CloudDb>(
@@ -146,25 +146,46 @@ async fn items_from<D: CloudDb>(
     cursor: i64,
     head: i64,
 ) -> Result<(Vec<Item>, bool), Error> {
-    let seqs: Vec<i64> = (cursor + 1..=head).collect();
-    let names: Vec<String> = seqs.iter().map(|seq| names::update(doc, *seq)).collect();
+    let mut items = Vec::new();
+    let mut next = cursor;
+
+    while next < head {
+        let end = head.min(next.saturating_add(WINDOW));
+
+        if !window_items(shared, scope, doc, next + 1..=end, &mut items).await? {
+            return Ok((items, false));
+        }
+
+        next = end;
+    }
+
+    Ok((items, true))
+}
+
+async fn window_items<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    doc: Uuid,
+    seqs: std::ops::RangeInclusive<i64>,
+    items: &mut Vec<Item>,
+) -> Result<bool, Error> {
+    let names: Vec<String> = seqs.clone().map(|seq| names::update(doc, seq)).collect();
     let found = shared
         .fetch(&scope.zone(), &names, Some(&ITEM_KEYS))
         .await?;
-    let mut items = Vec::with_capacity(found.len());
-    let mut found = seqs.into_iter().zip(found);
+    let mut found = seqs.zip(found);
 
     while let Some((seq, record)) = found.next() {
         let Some(record) = record else {
             drop_assets(found.filter_map(|(_, rest)| rest));
 
-            return Ok((items, false));
+            return Ok(false);
         };
 
         items.push(item(shared, seq, &record).await?);
     }
 
-    Ok((items, true))
+    Ok(true)
 }
 
 pub fn drop_assets(records: impl Iterator<Item = Record>) {

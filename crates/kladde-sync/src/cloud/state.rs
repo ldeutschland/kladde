@@ -2,7 +2,7 @@ use super::Scope;
 use super::account_zone::{certificate, delete_quietly};
 use super::db::{CloudDb, Failure, Record};
 use super::names::{
-    self, AUTHOR, BASE, HEAD, Name, PROOF, SEQ, TOMBSTONE, expect_kind, int, optional_int,
+    self, AUTHOR, BASE, HEAD, Name, PROOF, SEQ, TOMBSTONE, expect_kind, optional_int, seq_and_base,
 };
 
 use super::shared::Shared;
@@ -105,9 +105,8 @@ fn take_record(scan: &mut Scan, record: &Record) -> Result<(), Error> {
     match Name::parse(&record.name) {
         Name::Head(doc) => {
             expect_kind(record, HEAD)?;
-            let base = optional_int(record, BASE)?.unwrap_or(0);
 
-            scan.heads.insert(doc, (int(record, SEQ)?, base));
+            scan.heads.insert(doc, seq_and_base(record)?);
         }
         Name::Tombstone(doc) => {
             expect_kind(record, TOMBSTONE)?;

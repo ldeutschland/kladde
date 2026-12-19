@@ -533,3 +533,46 @@ async fn drive_parts_are_stored_once_and_read_back_only_when_intact() {
     );
     assert!(other.stored_bytes(&access).await.is_err());
 }
+
+#[tokio::test]
+async fn a_forged_head_in_icloud_is_refused_without_scanning_its_whole_range() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+
+    push_next(&mut channel, &access, &mut Cursor::default(), doc, b"real").await;
+    let zone = Scope::of(&access).zone();
+
+    cloud
+        .db
+        .tamper(&zone, &names::head(doc), names::SEQ, Value::Int(i64::MAX));
+    let subscribe = Client::Subscribe {
+        space: access.space,
+        doc,
+        last_seq: 0,
+        known_snapshot: None,
+    };
+
+    let fetches = cloud.db.calls(Op::Fetch);
+    let mut replies = Vec::new();
+
+    while let Ok(reply) = ask(&mut channel, &subscribe).await {
+        replies.push(reply);
+
+        if replies.len() > 4 {
+            break;
+        }
+    }
+
+    assert!(cloud.db.calls(Op::Fetch) - fetches < 64);
+    assert!(
+        !replies
+            .iter()
+            .any(|reply| matches!(reply, Server::Head { .. }))
+    );
+    cloud
+        .db
+        .tamper(&zone, &names::head(doc), names::BASE, Value::Int(-3));
+    assert!(remote.space_state(&access, 0).await.is_err());
+}

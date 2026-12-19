@@ -1,7 +1,7 @@
 use super::account_zone::{delete_quietly, save_removal};
 use super::db::{CloudDb, Failure, Modify, Record, Value};
 use super::names::{
-    self, AUTHOR, BASE, HEAD, PROOF, SEQ, TOMBSTONE, expect_kind, int, optional_int, text_of,
+    self, AUTHOR, BASE, HEAD, PROOF, SEQ, TOMBSTONE, expect_kind, invalid, seq_and_base, text_of,
 };
 
 use super::pushes::update_names;
@@ -145,10 +145,10 @@ async fn doc_records<D: CloudDb>(
         };
 
         expect_kind(&head, HEAD)?;
-        let first = optional_int(&head, BASE)?.unwrap_or(0).max(1);
-        let last = int(&head, SEQ)?;
+        let (last, base) = seq_and_base(&head)?;
+        let end = last.checked_add(1).ok_or_else(invalid)?;
 
-        doomed.extend(update_names(shared, zone, *doc, first..last + 1).await?);
+        doomed.extend(update_names(shared, zone, *doc, base.max(1)..end).await?);
         doomed.push(name);
     }
 

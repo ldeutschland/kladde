@@ -170,6 +170,16 @@ pub fn int(record: &Record, key: &str) -> Result<i64, Error> {
     optional_int(record, key)?.ok_or_else(invalid)
 }
 
+pub fn seq_and_base(record: &Record) -> Result<(i64, i64), Error> {
+    let seq = int(record, SEQ)?;
+    let base = optional_int(record, BASE)?.unwrap_or(0);
+
+    match (0..=seq).contains(&base) {
+        true => Ok((seq, base)),
+        false => Err(invalid()),
+    }
+}
+
 pub fn optional_bytes<'a>(
     record: &'a Record,
     key: &str,
