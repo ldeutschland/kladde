@@ -30,14 +30,26 @@ unsafe extern "C" {
     fn kladde_cloud_sweep();
 }
 
+enum Bound {
+    Unloaded,
+    Nobody,
+    Account(String),
+}
+
 struct Binding {
-    expected: Option<String>,
+    bound: Bound,
     confirmed: bool,
     generation: u64,
 }
 
+enum Check {
+    Pass,
+    Refuse,
+    Ask(String, u64),
+}
+
 static BINDING: Mutex<Binding> = Mutex::new(Binding {
-    expected: None,
+    bound: Bound::Unloaded,
     confirmed: false,
     generation: 0,
 });
@@ -49,7 +61,7 @@ fn binding() -> MutexGuard<'static, Binding> {
 pub fn bind_identity(expected: Option<String>) {
     let mut binding = binding();
 
-    binding.expected = expected;
+    binding.bound = expected.map_or(Bound::Nobody, Bound::Account);
     binding.confirmed = false;
     binding.generation += 1;
 }
@@ -64,15 +76,17 @@ pub fn identity_changed() {
 pub fn identity_confirmed() -> bool {
     let binding = binding();
 
-    binding.expected.is_none() || binding.confirmed
+    matches!(binding.bound, Bound::Account(_)) && binding.confirmed
 }
 
-fn unconfirmed() -> Option<(String, u64)> {
+fn check() -> Check {
     let binding = binding();
 
-    match &binding.expected {
-        Some(expected) if !binding.confirmed => Some((expected.clone(), binding.generation)),
-        _ => None,
+    match &binding.bound {
+        Bound::Unloaded => Check::Refuse,
+        Bound::Nobody => Check::Pass,
+        Bound::Account(_) if binding.confirmed => Check::Pass,
+        Bound::Account(expected) => Check::Ask(expected.clone(), binding.generation),
     }
 }
 
@@ -372,8 +386,10 @@ impl SwiftCloudDb {
     }
 
     async fn verified(&self) -> Result<(), Failure> {
-        let Some((expected, generation)) = unconfirmed() else {
-            return Ok(());
+        let (expected, generation) = match check() {
+            Check::Pass => return Ok(()),
+            Check::Refuse => return Err(Failure::Account),
+            Check::Ask(expected, generation) => (expected, generation),
         };
 
         if self.identity().await? != expected {
@@ -488,23 +504,33 @@ impl CloudDb for SwiftCloudDb {
 mod tests {
     use super::*;
 
+    fn asked() -> (String, u64) {
+        match check() {
+            Check::Ask(expected, generation) => (expected, generation),
+            _ => panic!("no check of the Apple Account was asked for"),
+        }
+    }
+
     #[test]
     fn an_account_change_needs_a_fresh_check_of_the_apple_account() {
+        assert!(matches!(check(), Check::Refuse));
+        assert!(!identity_confirmed());
         bind_identity(Some("_a1b2".into()));
         assert!(!identity_confirmed());
-        let (expected, before) = unconfirmed().unwrap();
+        let (expected, before) = asked();
 
         assert_eq!(expected, "_a1b2");
         identity_changed();
         confirm(before);
         assert!(!identity_confirmed());
-        let (_, current) = unconfirmed().unwrap();
+        let (_, current) = asked();
 
         confirm(current);
         assert!(identity_confirmed());
-        assert!(unconfirmed().is_none());
+        assert!(matches!(check(), Check::Pass));
         bind_identity(None);
-        assert!(identity_confirmed());
+        assert!(matches!(check(), Check::Pass));
+        assert!(!identity_confirmed());
         assert!(valid_identity("_0123abcdef"));
         assert!(!valid_identity(""));
         assert!(!valid_identity("_a b"));
