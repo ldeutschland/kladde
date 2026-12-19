@@ -5,7 +5,7 @@ use super::{
 
 use crate::Error;
 use ed25519_dalek::{Signer, SigningKey};
-use kladde_crypto::{self as c, Key, Purpose};
+use kladde_crypto::{self as c, Key, Purpose, Wrapped};
 use kladde_protocol::{account::*, encode};
 use rand::rngs::OsRng;
 use uuid::Uuid;
@@ -55,11 +55,42 @@ impl Fresh {
         space: Uuid,
         workspace: &[u8],
     ) -> Result<Ring, Error> {
+        let password = c::wrap(export, account, Purpose::Password, self.master.as_ref())?;
+
+        self.ring_with(password, recovery, account, space, workspace)
+    }
+
+    pub(super) fn cloud_ring(
+        &self,
+        stretched: &[u8],
+        recovery: &Key,
+        account: Uuid,
+        space: Uuid,
+        workspace: &[u8],
+    ) -> Result<Ring, Error> {
+        let password = c::wrap(
+            stretched,
+            account,
+            Purpose::CloudPassword,
+            self.master.as_ref(),
+        )?;
+
+        self.ring_with(password, recovery, account, space, workspace)
+    }
+
+    fn ring_with(
+        &self,
+        password: Wrapped,
+        recovery: &Key,
+        account: Uuid,
+        space: Uuid,
+        workspace: &[u8],
+    ) -> Result<Ring, Error> {
         let master = self.master.as_ref();
         let agreement = Zeroizing::new(self.agreement.to_bytes());
 
         Ok(Ring {
-            password: c::wrap(export, account, Purpose::Password, master)?,
+            password,
             recovery: c::wrap(recovery.as_ref(), account, Purpose::Recovery, master)?,
             identity: c::wrap(master, account, Purpose::Identity, self.identity.as_bytes())?,
             agreement: c::wrap(master, account, Purpose::Agreement, agreement.as_ref())?,

@@ -7,6 +7,7 @@ license.workspace = true
 [features]
 native-acceptance = []
 loopback-test = []
+cloud-fake = []
 
 [dependencies]
 rustls = { version = "=0.23.49", default-features = false, features = ["std","aws-lc-rs"] }

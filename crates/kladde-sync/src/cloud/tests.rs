@@ -1,0 +1,431 @@
+use super::db::{Failure, Value};
+use super::deletions::proof_bytes;
+use super::fake::{FakeCloudDb, MemoryMemo, Op};
+use super::names::{self, Name};
+use super::{CloudRemote, Scope};
+use crate::{
+    Cursor, Error, Writing,
+    account::{
+        Access, create_cloud_account, has_cloud_account, join_cloud_account, recover_cloud_account,
+    },
+    engine,
+    remote::{Channel, Erased, Remote},
+};
+
+use kladde_crypto as c;
+use kladde_protocol::{Client, Envelope, Server, compat};
+use uuid::Uuid;
+
+const PASSWORD: &str = "a long enough test password";
+
+const WRITING: Writing = Writing {
+    checkpoints: true,
+    format: compat::NOTEBOOK_FORMAT,
+};
+
+struct Cloud {
+    db: FakeCloudDb,
+    dir: tempfile::TempDir,
+}
+
+fn cloud() -> Cloud {
+    let dir = tempfile::tempdir().unwrap();
+    let db = FakeCloudDb::new(&dir.path().join("cloud"));
+
+    Cloud { db, dir }
+}
+
+fn device_remote(cloud: &Cloud) -> CloudRemote<FakeCloudDb> {
+    let folder = cloud.dir.path().join(Uuid::new_v4().to_string());
+
+    CloudRemote::new(cloud.db.clone(), MemoryMemo::default(), folder)
+}
+
+async fn account(cloud: &Cloud) -> (CloudRemote<FakeCloudDb>, Access, c::Key) {
+    let remote = device_remote(cloud);
+    let recovery = c::key();
+    let access = create_cloud_account(&remote, PASSWORD, &recovery, Uuid::new_v4())
+        .await
+        .unwrap();
+
+    (remote, access, recovery)
+}
+
+fn envelope_of(request: &Client) -> Envelope {
+    match request {
+        Client::PushUpdate(envelope) | Client::PushSnapshot { envelope, .. } => envelope.clone(),
+        _ => panic!("not a push"),
+    }
+}
+
+async fn ask(channel: &mut impl Channel, request: &Client) -> Result<Server, Error> {
+    channel.send(request).await?;
+
+    channel.receive().await
+}
+
+async fn push_next(
+    channel: &mut impl Channel,
+    access: &Access,
+    cursor: &mut Cursor,
+    doc: Uuid,
+    data: &[u8],
+) -> i64 {
+    let request = cursor.push_as(access, doc, data, WRITING).unwrap();
+    let Server::Ack { seq, .. } = ask(channel, &request).await.unwrap() else {
+        panic!("push was not acknowledged");
+    };
+
+    cursor
+        .accept(access, doc, seq, &envelope_of(&request), &access.cert)
+        .unwrap();
+    seq
+}
+
+fn signed(access: &Access, message: &[u8]) -> String {
+    use ed25519_dalek::{Signer, SigningKey};
+
+    SigningKey::from_bytes(&access.device_key)
+        .sign(message)
+        .to_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[test]
+fn record_names_are_read_strictly() {
+    let doc = Uuid::new_v4();
+    let device = Uuid::new_v4();
+    let upper = doc.hyphenated().to_string().to_uppercase();
+
+    assert_eq!(Name::parse(&names::head(doc)), Name::Head(doc));
+    assert_eq!(Name::parse(&names::update(doc, 5)), Name::Update(doc, 5));
+    assert_eq!(
+        Name::parse(&names::counter(doc, device, 3)),
+        Name::Counter(doc, device, 3)
+    );
+    assert_eq!(Name::parse("x.rotation"), Name::Closing(None));
+
+    for odd in [
+        format!("h.{upper}"),
+        format!("u.{doc}.0"),
+        format!("u.{doc}.05"),
+        format!("u.{doc}.+5"),
+        format!("h.{doc}.1"),
+        format!("c.{doc}.{device}"),
+        "h.".into(),
+    ] {
+        assert_eq!(Name::parse(&odd), Name::Other, "{odd}");
+    }
+}
+
+#[test]
+fn proofs_must_be_a_lowercase_hex_signature() {
+    assert_eq!(proof_bytes(&"ab".repeat(64)).unwrap(), vec![0xab; 64]);
+    assert!(proof_bytes(&"AB".repeat(64)).is_err());
+    assert!(proof_bytes(&"ab".repeat(63)).is_err());
+    assert!(proof_bytes(&"zz".repeat(64)).is_err());
+}
+
+#[tokio::test]
+async fn an_account_opens_only_with_its_password_or_recovery_phrase() {
+    let cloud = cloud();
+    let probe = device_remote(&cloud);
+
+    assert!(!has_cloud_account(&probe).await.unwrap());
+    assert!(matches!(
+        join_cloud_account(&probe, PASSWORD, None).await,
+        Err(Error::Denied)
+    ));
+    let (_, first, recovery) = account(&cloud).await;
+
+    assert!(has_cloud_account(&probe).await.unwrap());
+    assert!(matches!(
+        join_cloud_account(&probe, "the wrong password!", None).await,
+        Err(Error::Auth)
+    ));
+    let second = join_cloud_account(&probe, PASSWORD, None).await.unwrap();
+    let recovered = recover_cloud_account(&probe, &recovery, None)
+        .await
+        .unwrap();
+
+    assert_eq!(second.account, first.account);
+    assert_eq!(recovered.identity, first.identity);
+    assert_ne!(second.cert.device, first.cert.device);
+    assert!(matches!(
+        create_cloud_account(&probe, PASSWORD, &c::key(), Uuid::new_v4()).await,
+        Err(Error::Conflict)
+    ));
+}
+
+#[tokio::test]
+async fn a_repeated_push_is_acknowledged_once_and_a_changed_one_conflicts() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let mut channel = remote.channel(&access).await.unwrap();
+    let doc = Uuid::new_v4();
+    let first = Cursor::default()
+        .push_as(&access, doc, b"first", WRITING)
+        .unwrap();
+
+    assert!(matches!(
+        ask(&mut channel, &first).await,
+        Ok(Server::Ack { seq: 1, .. })
+    ));
+    assert!(matches!(
+        ask(&mut channel, &first).await,
+        Ok(Server::Ack { seq: 1, .. })
+    ));
+    let changed = Cursor::default()
+        .push_as(&access, doc, b"other", WRITING)
+        .unwrap();
+
+    assert!(matches!(
+        ask(&mut channel, &changed).await,
+        Ok(Server::Conflict)
+    ));
+}
+
+#[tokio::test]
+async fn a_push_on_an_outdated_snapshot_conflicts() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let mut channel = remote.channel(&access).await.unwrap();
+    let doc = Uuid::new_v4();
+    let mut cursor = Cursor::default();
+
+    push_next(&mut channel, &access, &mut cursor, doc, b"base").await;
+    let stale = Cursor::default()
+        .push_as(&access, doc, b"stale", WRITING)
+        .unwrap();
+
+    assert!(matches!(
+        ask(&mut channel, &stale).await,
+        Ok(Server::Conflict)
+    ));
+}
+
+#[tokio::test]
+async fn history_below_a_checkpoint_is_trimmed_and_served_from_it() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let mut channel = remote.channel(&access).await.unwrap();
+    let doc = Uuid::new_v4();
+    let mut cursor = Cursor::default();
+    let mut last = 0;
+
+    for round in 0..70 {
+        last = push_next(
+            &mut channel,
+            &access,
+            &mut cursor,
+            doc,
+            format!("{round}").as_bytes(),
+        )
+        .await;
+    }
+
+    let zone = Scope::of(&access).zone();
+    let kept = cloud
+        .db
+        .names(&zone)
+        .iter()
+        .filter(|name| name.starts_with(&format!("u.{doc}.")))
+        .count();
+
+    assert_eq!(last, 70);
+    assert!(kept < 70, "{kept} update records kept");
+    let subscribe = Client::Subscribe {
+        space: access.space,
+        doc,
+        last_seq: 0,
+        known_snapshot: None,
+    };
+
+    let Server::Item { seq, .. } = ask(&mut channel, &subscribe).await.unwrap() else {
+        panic!("no item served");
+    };
+
+    assert!(seq > 1);
+}
+
+#[tokio::test]
+async fn an_erased_document_refuses_further_pushes() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+
+    push_next(
+        &mut channel,
+        &access,
+        &mut Cursor::default(),
+        doc,
+        b"doomed",
+    )
+    .await;
+    let message =
+        kladde_protocol::account::purge_message(access.account, access.space, doc).unwrap();
+
+    remote
+        .erase(&access, Erased::Docs, doc, &signed(&access, &message))
+        .await
+        .unwrap();
+    let state = engine::remote_state(&remote, &access).await.unwrap();
+
+    assert_eq!(state.deleted, vec![doc]);
+    assert!(state.docs.is_empty());
+    let mut fresh = remote.channel(&access).await.unwrap();
+    let again = Cursor::default()
+        .push_as(&access, doc, b"again", WRITING)
+        .unwrap();
+
+    assert!(matches!(ask(&mut fresh, &again).await, Err(Error::Denied)));
+}
+
+#[tokio::test]
+async fn a_tampered_envelope_is_not_served() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+
+    push_next(
+        &mut channel,
+        &access,
+        &mut Cursor::default(),
+        doc,
+        b"genuine",
+    )
+    .await;
+    let zone = Scope::of(&access).zone();
+
+    cloud.db.tamper(
+        &zone,
+        &names::update(doc, 1),
+        names::DIGEST,
+        Value::Bytes(vec![7; 32]),
+    );
+    let subscribe = Client::Subscribe {
+        space: access.space,
+        doc,
+        last_seq: 0,
+        known_snapshot: None,
+    };
+
+    let mut fresh = remote.channel(&access).await.unwrap();
+
+    assert!(matches!(
+        ask(&mut fresh, &subscribe).await,
+        Err(Error::Protocol(_))
+    ));
+}
+
+#[tokio::test]
+async fn later_states_only_carry_what_changed_and_a_lost_token_restarts() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let mut channel = remote.channel(&access).await.unwrap();
+    let (old, new) = (Uuid::new_v4(), Uuid::new_v4());
+
+    push_next(&mut channel, &access, &mut Cursor::default(), old, b"old").await;
+    let first = remote.space_state(&access, 0).await.unwrap().unwrap();
+
+    push_next(&mut channel, &access, &mut Cursor::default(), new, b"new").await;
+    let mark = first.mark.unwrap();
+    let later = remote.space_state(&access, mark).await.unwrap().unwrap();
+
+    assert_eq!(later.docs, vec![(new, 1)]);
+    assert!(later.mark.unwrap() > mark);
+    let unknown = remote
+        .space_state(&access, mark + 100)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(unknown.mark, Some(0));
+}
+
+#[tokio::test]
+async fn a_throttled_cloud_pauses_further_requests() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+
+    cloud.db.fail_next(Op::Changes, Failure::Busy(30));
+    assert!(matches!(
+        remote.space_state(&access, 0).await,
+        Err(Error::Busy)
+    ));
+    let calls = cloud.db.calls(Op::Changes);
+
+    assert!(matches!(
+        remote.space_state(&access, 0).await,
+        Err(Error::Busy)
+    ));
+    assert_eq!(cloud.db.calls(Op::Changes), calls);
+}
+
+#[tokio::test]
+async fn data_deleted_in_icloud_settings_is_refused_not_recreated() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+
+    push_next(&mut channel, &access, &mut Cursor::default(), doc, b"kept").await;
+    cloud.db.purge_zone(&Scope::of(&access).zone());
+    let mut fresh = remote.channel(&access).await.unwrap();
+    let next = Cursor::default()
+        .push_as(&access, Uuid::new_v4(), b"x", WRITING)
+        .unwrap();
+
+    assert!(ask(&mut fresh, &next).await.is_err());
+    assert!(remote.space_state(&access, 0).await.is_err());
+}
+
+#[tokio::test]
+async fn a_removed_space_is_never_written_again() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let message =
+        kladde_protocol::account::remove_space_message(access.account, access.space).unwrap();
+
+    remote
+        .remove_space(&access, access.space, &signed(&access, &message))
+        .await
+        .unwrap();
+    let other = device_remote(&cloud);
+    let mut channel = other.channel(&access).await.unwrap();
+    let push = Cursor::default()
+        .push_as(&access, Uuid::new_v4(), b"late", WRITING)
+        .unwrap();
+
+    assert!(matches!(ask(&mut channel, &push).await, Err(Error::Denied)));
+    assert!(!cloud.db.has_zone(&Scope::of(&access).zone()));
+}
+
+#[tokio::test]
+async fn large_envelopes_travel_as_assets() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+    let large = vec![b'x'; 200_000];
+
+    push_next(&mut channel, &access, &mut Cursor::default(), doc, &large).await;
+    let other = device_remote(&cloud);
+    let mut reader = other.channel(&access).await.unwrap();
+    let subscribe = Client::Subscribe {
+        space: access.space,
+        doc,
+        last_seq: 0,
+        known_snapshot: None,
+    };
+
+    let Server::Item { envelope, .. } = ask(&mut reader, &subscribe).await.unwrap() else {
+        panic!("no item served");
+    };
+
+    assert!(envelope.body.len() > 200_000);
+}

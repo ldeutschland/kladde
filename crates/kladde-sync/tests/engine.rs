@@ -1,19 +1,32 @@
-#![cfg(feature = "loopback-test")]
+#![cfg(all(feature = "loopback-test", feature = "cloud-fake"))]
 use kladde_crypto as c;
 use kladde_store::{Note, Store};
 use kladde_sync::{
-    Error, Origin,
-    account::{Access, Proof, login, prepare_rekey, register, rekey},
+    Backend, Channel, Error, Origin, Remote,
+    account::{
+        Access, Proof, create_cloud_account, join_cloud_account, login, prepare_rekey, register,
+        rekey,
+    },
+    cloud::{
+        CloudRemote,
+        fake::{FakeCloudDb, MemoryMemo},
+    },
     engine::{self, Local, Report},
+    remote::Erased,
 };
 
-use std::{collections::BTreeSet, sync::Mutex};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+};
+
 use uuid::Uuid;
 use yrs::{Doc, GetString, Map, ReadTxn, StateVector, Text, Transact, Update};
 
 struct Device {
     store: Mutex<Store>,
     access: Access,
+    link: Backend<FakeCloudDb>,
     edit_on_listing: Mutex<Option<(Uuid, &'static str)>>,
     _dir: tempfile::TempDir,
 }
@@ -52,19 +65,57 @@ async fn signed_in(origin: &Origin, user: &str) -> Access {
     login(&http, origin, user, PASSWORD, None).await.unwrap()
 }
 
-async fn device(origin: &Origin, user: &str) -> Device {
-    let access = signed_in(origin, user).await;
+enum World {
+    Relay(Origin),
+    Cloud(FakeCloudDb, Arc<tempfile::TempDir>),
+}
+
+fn uses_cloud() -> bool {
+    std::env::var("KLADDE_TEST_BACKEND").is_ok_and(|backend| backend == "cloud")
+}
+
+fn cloud_remote(db: &FakeCloudDb, dir: &tempfile::TempDir) -> CloudRemote<FakeCloudDb> {
+    let folder = dir.path().join(Uuid::new_v4().to_string());
+
+    CloudRemote::new(db.clone(), MemoryMemo::default(), folder)
+}
+
+fn device_with(access: Access, link: Backend<FakeCloudDb>) -> Device {
     let (store, dir) = open_store();
 
     Device {
         store: Mutex::new(store),
         access,
+        link,
         edit_on_listing: Mutex::new(None),
         _dir: dir,
     }
 }
 
+async fn relay_device(origin: &Origin, user: &str) -> Device {
+    let access = signed_in(origin, user).await;
+
+    device_with(access, Backend::Relay(kladde_sync::http().unwrap()))
+}
+
+async fn device(world: &World, user: &str) -> Device {
+    let World::Cloud(db, dir) = world else {
+        let World::Relay(origin) = world else {
+            unreachable!()
+        };
+
+        return relay_device(origin, user).await;
+    };
+
+    let remote = cloud_remote(db, dir);
+    let access = join_cloud_account(&remote, PASSWORD, None).await.unwrap();
+
+    device_with(access, Backend::Cloud(remote))
+}
+
 const PASSWORD: &str = "test-only-long-password";
+
+const RELAY_TEST_QUOTA: usize = 8 * 1024 * 1024;
 
 fn state_of(doc: &Doc) -> Vec<u8> {
     doc.transact()
@@ -173,21 +224,19 @@ fn list_in_directory(device: &Device, shard: Uuid, add: &[Uuid], remove: &[Uuid]
 }
 
 async fn sync(device: &Device) -> Report {
-    let http = kladde_sync::http().unwrap();
     let a = &device.access;
-    let state = engine::remote_state(&http, a).await.unwrap();
+    let state = engine::remote_state(&device.link, a).await.unwrap();
     let mut report = Report::default();
 
-    engine::sync_space(device, &http, a, &state, &mut report).await;
+    engine::sync_space(device, &device.link, a, &state, &mut report).await;
 
     report
 }
 
 async fn sync_latest(device: &Device) -> Report {
-    let http = kladde_sync::http().unwrap();
     let mut report = Report::default();
 
-    engine::sync_latest(device, &http, &device.access, &mut report)
+    engine::sync_latest(device, &device.link, &device.access, &mut report)
         .await
         .unwrap();
     report
@@ -209,12 +258,36 @@ async fn register_for(origin: &Origin, space: Uuid) -> String {
     user
 }
 
-async fn setup() -> (Origin, String) {
+async fn relay_setup() -> (Origin, String) {
     let base = std::env::var("KLADDE_TEST_RELAY").unwrap();
     let origin = Origin::parse(&base).unwrap();
     let user = register_for(&origin, Uuid::new_v4()).await;
 
     (origin, user)
+}
+
+async fn cloud_setup() -> (World, String) {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let db = FakeCloudDb::new(&dir.path().join("cloud"));
+    let remote = cloud_remote(&db, &dir);
+
+    db.set_quota(RELAY_TEST_QUOTA);
+
+    create_cloud_account(&remote, PASSWORD, &c::key(), Uuid::new_v4())
+        .await
+        .unwrap();
+
+    (World::Cloud(db, dir), "cloud".into())
+}
+
+async fn setup() -> (World, String) {
+    if uses_cloud() {
+        return cloud_setup().await;
+    }
+
+    let (origin, user) = relay_setup().await;
+
+    (World::Relay(origin), user)
 }
 
 #[tokio::test]
@@ -280,8 +353,8 @@ async fn unchanged_documents_are_skipped_and_many_documents_sync() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn expired_session_is_renewed_with_the_device_key() {
-    let (origin, user) = setup().await;
-    let mut mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mut mac = relay_device(&origin, &user).await;
     let http = kladde_sync::http().unwrap();
     let stale = std::mem::replace(&mut mac.access.token, "0".repeat(64));
 
@@ -304,7 +377,7 @@ async fn expired_session_is_renewed_with_the_device_key() {
     list_pages(&mac, &[page], &[]);
     write_text(&mac, page, "Nach Erneuerung");
     assert_clean(&sync(&mac).await);
-    let mut forged = device(&origin, &user).await;
+    let mut forged = relay_device(&origin, &user).await;
 
     forged.access.device_key = *c::key();
     assert!(
@@ -352,8 +425,9 @@ async fn deleting_on_one_device_removes_the_page_everywhere() {
 }
 
 async fn remote_has(device: &Device, id: Uuid) -> bool {
-    let http = kladde_sync::http().unwrap();
-    let state = engine::remote_state(&http, &device.access).await.unwrap();
+    let state = engine::remote_state(&device.link, &device.access)
+        .await
+        .unwrap();
 
     state.docs.iter().any(|(doc, _)| *doc == id)
 }
@@ -422,10 +496,9 @@ async fn a_rolled_back_document_fails_alone_without_blocking_others() {
 }
 
 async fn sync_quick(device: &Device, hints: &[(Uuid, i64)]) -> Report {
-    let http = kladde_sync::http().unwrap();
     let mut report = Report::default();
 
-    engine::sync_changes(device, &http, &device.access, hints, &mut report).await;
+    engine::sync_changes(device, &device.link, &device.access, hints, &mut report).await;
 
     report
 }
@@ -462,9 +535,9 @@ fn cursor_seq(device: &Device, id: Uuid) -> i64 {
 async fn watching_device_hears_about_pushes_and_deletions() {
     use kladde_sync::watch::{Notice, Watch};
 
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
-    let phone = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
     let mut watch = Watch::open(&phone.access).await.unwrap();
     let page = Uuid::new_v4();
 
@@ -489,9 +562,9 @@ async fn watching_device_hears_about_pushes_and_deletions() {
 async fn quick_sync_pushes_edits_and_pulls_only_announced_pages() {
     use kladde_sync::watch::Watch;
 
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
-    let phone = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
     let quiet = Uuid::new_v4();
     let page = Uuid::new_v4();
 
@@ -526,7 +599,7 @@ async fn quick_sync_pushes_edits_and_pulls_only_announced_pages() {
 
     assert_eq!(merged, read_text(&phone, page));
     assert!(merged.contains("drei") && merged.contains("vier"));
-    let fresh = device(&origin, &user).await;
+    let fresh = relay_device(&origin, &user).await;
 
     assert_clean(&sync(&fresh).await);
     assert_eq!(read_text(&fresh, page), merged);
@@ -591,7 +664,7 @@ async fn grow_history(device: &Device, id: Uuid) {
 async fn served_from_start(device: &Device, id: Uuid) -> Vec<i64> {
     use kladde_protocol::{Client, Server};
 
-    let mut socket = kladde_sync::Socket::connect(&device.access).await.unwrap();
+    let mut socket = device.link.channel(&device.access).await.unwrap();
 
     socket
         .send(&Client::Subscribe {
@@ -674,7 +747,7 @@ async fn a_lost_acknowledgement_settles_after_the_history_was_trimmed() {
     phone
         .with(|s| s.set_state(&format!("wire:{}:{page}", a.account), &pending))
         .unwrap();
-    let mut socket = kladde_sync::Socket::connect(a).await.unwrap();
+    let mut socket = phone.link.channel(a).await.unwrap();
 
     socket.send(&request).await.unwrap();
     assert!(matches!(
@@ -699,9 +772,9 @@ async fn a_lost_acknowledgement_settles_after_the_history_was_trimmed() {
 async fn a_device_does_not_hear_its_own_pushes() {
     use kladde_sync::watch::{Notice, Watch};
 
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
-    let phone = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
     let (own, other) = (Uuid::new_v4(), Uuid::new_v4());
 
     list_pages(&mac, &[own, other], &[]);
@@ -936,11 +1009,10 @@ async fn stuck_pages_are_left_out_of_quick_runs() {
 
     write_text(&mac, stuck_page, " bleibt liegen");
     write_text(&mac, free_page, " geht raus");
-    let http = kladde_sync::http().unwrap();
     let stuck = BTreeSet::from([stuck_page]);
     let mut report = Report::default();
 
-    engine::sync_changes_except(&mac, &http, &mac.access, &[], &stuck, &mut report).await;
+    engine::sync_changes_except(&mac, &mac.link, &mac.access, &[], &stuck, &mut report).await;
     assert!(report.failed.is_empty());
     assert_eq!(report.waiting, 1);
     assert_eq!(cursor_seq(&mac, stuck_page), before);
@@ -1055,8 +1127,7 @@ async fn deleting_a_database_takes_its_rows_along_with_a_single_mark() {
     assert!(phone.with(|s| s.get(rows[9])).unwrap().is_some());
     forget_database(&mac, database);
     assert_clean(&sync(&mac).await);
-    let http = kladde_sync::http().unwrap();
-    let state = engine::remote_state(&http, &mac.access).await.unwrap();
+    let state = engine::remote_state(&mac.link, &mac.access).await.unwrap();
 
     assert_eq!(state.deleted, vec![database]);
     assert!(state.docs.iter().all(|(id, _)| !rows.contains(id)));
@@ -1218,7 +1289,7 @@ async fn push_newer_format(device: &Device, id: Uuid) {
     };
 
     let request = cursor.push_as(a, id, b"from a later app", writing).unwrap();
-    let mut socket = kladde_sync::Socket::connect(a).await.unwrap();
+    let mut socket = device.link.channel(a).await.unwrap();
 
     socket.send(&request).await.unwrap();
     assert!(matches!(
@@ -1283,7 +1354,7 @@ async fn an_unreadable_manifest_defers_deletions_made_elsewhere() {
     assert_clean(&sync(&mac).await);
     assert_clean(&sync(&phone).await);
     push_newer_format(&mac, mac.access.space).await;
-    purge_signed(&mac.access, page).await;
+    purge_signed(&mac, page).await;
     let report = sync(&phone).await;
 
     assert!(report.removed.is_empty());
@@ -1301,8 +1372,8 @@ async fn an_unreadable_manifest_defers_deletions_made_elsewhere() {
 async fn an_incompatible_run_stops_before_it_touches_anything() {
     use kladde_protocol::compat::Side;
 
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
     let page = Uuid::new_v4();
 
     list_pages(&mac, &[page], &[]);
@@ -1339,10 +1410,11 @@ async fn an_incompatible_run_stops_before_it_touches_anything() {
     assert_clean(&sync_latest(&mac).await);
 }
 
-async fn purge_signed(access: &Access, doc: Uuid) {
+async fn purge_signed(device: &Device, doc: Uuid) {
     use ed25519_dalek::{Signer, SigningKey};
-    use kladde_protocol::account::{PROOF_HEADER, purge_message};
+    use kladde_protocol::account::purge_message;
 
+    let access = &device.access;
     let message = purge_message(access.account, access.space, doc).unwrap();
     let proof: String = SigningKey::from_bytes(&access.device_key)
         .sign(&message)
@@ -1350,20 +1422,12 @@ async fn purge_signed(access: &Access, doc: Uuid) {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let url = url::Url::parse(&access.origin)
-        .unwrap()
-        .join(&format!("v1/spaces/{}/docs/{doc}", access.space))
-        .unwrap();
-    let purged = kladde_sync::http()
-        .unwrap()
-        .delete(url)
-        .bearer_auth(&access.token)
-        .header(PROOF_HEADER, proof)
-        .send()
+
+    device
+        .link
+        .erase(access, Erased::Docs, doc, &proof)
         .await
         .unwrap();
-
-    assert!(purged.status().is_success());
 }
 
 async fn erase_account(device: &Device) {
@@ -1416,8 +1480,8 @@ async fn remember_mark_like_an_older_app(device: &Device) {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_uploads_its_whole_notebook_to_a_new_account() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
     let pages: Vec<Uuid> = (0..3).map(|_| Uuid::new_v4()).collect();
 
     list_pages(&mac, &pages, &[]);
@@ -1430,7 +1494,7 @@ async fn a_device_uploads_its_whole_notebook_to_a_new_account() {
     let (mac, user) = moved_to_new_account(&origin, mac).await;
 
     assert_clean(&sync_latest(&mac).await);
-    let phone = device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
 
     assert_clean(&sync_latest(&phone).await);
     assert_eq!(listed_pages(&phone), listed_pages(&mac));
@@ -1443,9 +1507,9 @@ async fn a_device_uploads_its_whole_notebook_to_a_new_account() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_with_an_older_copy_uploads_what_only_it_has() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
-    let phone = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
     let (shared, own) = (Uuid::new_v4(), Uuid::new_v4());
 
     list_pages(&mac, &[shared], &[]);
@@ -1465,7 +1529,7 @@ async fn a_device_with_an_older_copy_uploads_what_only_it_has() {
     assert_eq!(read_text(&mac, own), "nur am Telefon");
     assert_eq!(read_text(&mac, shared), "gemeinsam und ergänzt");
     assert_eq!(listed_pages(&mac), listed_pages(&phone));
-    let tablet = device(&origin, &user).await;
+    let tablet = relay_device(&origin, &user).await;
 
     assert_clean(&sync_latest(&tablet).await);
     assert_eq!(listed_pages(&tablet), listed_pages(&phone));
@@ -1475,8 +1539,8 @@ async fn a_device_with_an_older_copy_uploads_what_only_it_has() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_that_already_remembers_a_mark_still_uploads_everything() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
     let (edited, untouched) = (Uuid::new_v4(), Uuid::new_v4());
 
     list_pages(&mac, &[edited, untouched], &[]);
@@ -1494,7 +1558,7 @@ async fn a_device_that_already_remembers_a_mark_still_uploads_everything() {
         assert!(remote_has(&mac, id).await, "{id} was not uploaded");
     }
 
-    let phone = device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
 
     assert_clean(&sync_latest(&phone).await);
     assert_eq!(read_text(&phone, edited), "ungesichert eins neu");
@@ -1508,9 +1572,9 @@ async fn a_device_that_already_remembers_a_mark_still_uploads_everything() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_page_deleted_in_the_new_account_is_not_brought_back_by_an_older_copy() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
-    let phone = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
     let (kept, doomed) = (Uuid::new_v4(), Uuid::new_v4());
 
     list_pages(&mac, &[kept, doomed], &[]);
@@ -1630,8 +1694,8 @@ async fn a_repair_brings_every_device_back_in_step_after_a_relay_restore() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_signing_in_after_a_key_change_reads_the_history_before_it() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
     let page = Uuid::new_v4();
     let http = kladde_sync::http().unwrap();
 
@@ -1648,7 +1712,7 @@ async fn a_device_signing_in_after_a_key_change_reads_the_history_before_it() {
     )
     .await
     .unwrap();
-    let phone = device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
 
     phone
         .with(|s| engine::remember_fresh_sign_in(s, &phone.access))
@@ -1660,8 +1724,8 @@ async fn a_device_signing_in_after_a_key_change_reads_the_history_before_it() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_key_change_is_refused_when_a_notebook_changed_after_its_heads_were_read() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
     let page = Uuid::new_v4();
     let http = kladde_sync::http().unwrap();
 
@@ -1697,8 +1761,8 @@ async fn a_key_change_is_refused_when_a_notebook_changed_after_its_heads_were_re
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_signing_in_after_two_key_changes_reads_the_history_before_them() {
-    let (origin, user) = setup().await;
-    let mac = device(&origin, &user).await;
+    let (origin, user) = relay_setup().await;
+    let mac = relay_device(&origin, &user).await;
     let page = Uuid::new_v4();
     let http = kladde_sync::http().unwrap();
 
@@ -1719,7 +1783,7 @@ async fn a_device_signing_in_after_two_key_changes_reads_the_history_before_them
         .unwrap();
     }
 
-    let phone = device(&origin, &user).await;
+    let phone = relay_device(&origin, &user).await;
 
     phone
         .with(|s| engine::remember_fresh_sign_in(s, &phone.access))

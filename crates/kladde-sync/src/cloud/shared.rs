@@ -1,0 +1,252 @@
+use super::db::{Changes, CloudDb, Failure, Modify, Record};
+use super::names::{self, ACCOUNT_ZONE, invalid};
+use crate::Error;
+use kladde_protocol::Certificate;
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use uuid::Uuid;
+
+const FETCH_BATCH: usize = 200;
+
+const LONGEST_PAUSE: u64 = 3600;
+
+pub trait Memo: Send + Sync {
+    fn recall(&self, key: &str) -> Result<Option<Vec<u8>>, Error>;
+
+    fn keep(&self, key: &str, value: &[u8]) -> Result<(), Error>;
+
+    fn forget(&self, key: &str) -> Result<(), Error>;
+}
+
+pub struct Shared<D: CloudDb> {
+    pub db: D,
+    pub memo: Box<dyn Memo>,
+    pub folder: PathBuf,
+    pub certs: Mutex<HashMap<Uuid, Certificate>>,
+    pub listings: Mutex<HashMap<Uuid, Vec<Uuid>>>,
+    zones: Mutex<HashSet<String>>,
+    paused: Mutex<Option<Instant>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn error_of(failure: &Failure) -> Error {
+    match failure {
+        Failure::Full => Error::Full,
+        Failure::Busy(_) => Error::Busy,
+        Failure::Network => Error::Network,
+        Failure::Account => Error::Auth,
+        Failure::Expired => Error::Stale,
+        Failure::Partial(failures) => worst(failures.values()),
+        _ => Error::Denied,
+    }
+}
+
+fn worst<'a>(failures: impl Iterator<Item = &'a Failure>) -> Error {
+    let found: Vec<Error> = failures.map(error_of).collect();
+    let rank = |error: &Error| match error {
+        Error::Full => 0,
+        Error::Busy => 1,
+        Error::Network => 2,
+        Error::Auth => 3,
+        _ => 4,
+    };
+
+    found.into_iter().min_by_key(rank).unwrap_or(Error::Denied)
+}
+
+impl<D: CloudDb> Shared<D> {
+    pub fn new(db: D, memo: Box<dyn Memo>, folder: PathBuf) -> Self {
+        Self {
+            db,
+            memo,
+            folder,
+            certs: Mutex::default(),
+            listings: Mutex::default(),
+            zones: Mutex::default(),
+            paused: Mutex::default(),
+        }
+    }
+
+    pub fn check_ready(&self) -> Result<(), Error> {
+        let mut paused = locked(&self.paused);
+
+        match *paused {
+            Some(until) if Instant::now() < until => Err(Error::Busy),
+            _ => {
+                *paused = None;
+
+                Ok(())
+            }
+        }
+    }
+
+    pub fn lost(&self, failure: Failure) -> Error {
+        if let Failure::Busy(seconds) = failure {
+            let wait = Duration::from_secs(seconds.clamp(1, LONGEST_PAUSE));
+
+            *locked(&self.paused) = Some(Instant::now() + wait);
+        }
+
+        error_of(&failure)
+    }
+
+    pub async fn fetch(
+        &self,
+        zone: &str,
+        names: &[String],
+        keys: Option<&[&'static str]>,
+    ) -> Result<Vec<Option<Record>>, Error> {
+        self.check_ready()?;
+        let mut found = Vec::with_capacity(names.len());
+
+        for chunk in names.chunks(FETCH_BATCH) {
+            found.extend(self.fetch_chunk(zone, chunk, keys).await?);
+        }
+
+        Ok(found)
+    }
+
+    async fn fetch_chunk(
+        &self,
+        zone: &str,
+        names: &[String],
+        keys: Option<&[&'static str]>,
+    ) -> Result<Vec<Option<Record>>, Error> {
+        let records = match self.db.fetch(zone, names, keys).await {
+            Ok(records) => records,
+            Err(Failure::ZoneMissing) => return Ok(names.iter().map(|_| None).collect()),
+            Err(failure) => return Err(self.lost(failure)),
+        };
+
+        let matching = records.len() == names.len()
+            && records
+                .iter()
+                .zip(names)
+                .all(|(record, name)| record.as_ref().is_none_or(|r| r.name == *name));
+
+        match matching {
+            true => Ok(records),
+            false => Err(invalid()),
+        }
+    }
+
+    pub async fn fetch_one(
+        &self,
+        zone: &str,
+        name: String,
+        keys: Option<&[&'static str]>,
+    ) -> Result<Option<Record>, Error> {
+        let mut found = self.fetch(zone, &[name], keys).await?;
+
+        Ok(found.pop().flatten())
+    }
+
+    pub async fn modify(&self, modify: Modify) -> Result<(), Failure> {
+        if self.check_ready().is_err() {
+            return Err(Failure::Busy(0));
+        }
+
+        self.db.modify(modify).await.inspect_err(|failure| {
+            if let Failure::Busy(seconds) = failure {
+                self.lost(Failure::Busy(*seconds));
+            }
+        })
+    }
+
+    pub async fn changes(
+        &self,
+        zone: &str,
+        token: Option<&[u8]>,
+        keys: &[&'static str],
+    ) -> Result<Changes, Failure> {
+        if self.check_ready().is_err() {
+            return Err(Failure::Busy(0));
+        }
+
+        self.db
+            .changes(zone, token, keys)
+            .await
+            .inspect_err(|failure| {
+                if let Failure::Busy(seconds) = failure {
+                    self.lost(Failure::Busy(*seconds));
+                }
+            })
+    }
+
+    pub async fn ensure_account_zone(&self) -> Result<(), Error> {
+        self.ensure_zone(ACCOUNT_ZONE).await
+    }
+
+    pub async fn ensure_space_zone(&self, zone: &str, space: Uuid) -> Result<(), Error> {
+        if locked(&self.zones).contains(zone) {
+            return Ok(());
+        }
+
+        let removal = names::removal(space);
+
+        if self
+            .fetch_one(ACCOUNT_ZONE, removal, Some(&[]))
+            .await?
+            .is_some()
+        {
+            return Err(Error::Denied);
+        }
+
+        self.ensure_zone(zone).await
+    }
+
+    async fn ensure_zone(&self, zone: &str) -> Result<(), Error> {
+        if locked(&self.zones).contains(zone) {
+            return Ok(());
+        }
+
+        self.check_ready()?;
+        self.db
+            .create_zone(zone)
+            .await
+            .map_err(|failure| self.lost(failure))?;
+        locked(&self.zones).insert(zone.into());
+
+        Ok(())
+    }
+
+    pub async fn drop_zone(&self, zone: &str) -> Result<(), Error> {
+        locked(&self.zones).remove(zone);
+        self.check_ready()?;
+
+        match self.db.delete_zone(zone).await {
+            Ok(()) | Err(Failure::ZoneMissing) => Ok(()),
+            Err(failure) => Err(self.lost(failure)),
+        }
+    }
+
+    pub fn forget_zone(&self, zone: &str) {
+        locked(&self.zones).remove(zone);
+    }
+
+    pub fn cached_cert(&self, device: Uuid) -> Option<Certificate> {
+        locked(&self.certs).get(&device).cloned()
+    }
+
+    pub fn cache_cert(&self, cert: Certificate) {
+        locked(&self.certs).insert(cert.device, cert);
+    }
+
+    pub fn keep_listing(&self, space: Uuid, blobs: Vec<Uuid>) {
+        locked(&self.listings).insert(space, blobs);
+    }
+
+    pub fn listing(&self, space: Uuid) -> Option<Vec<Uuid>> {
+        locked(&self.listings).get(&space).cloned()
+    }
+}

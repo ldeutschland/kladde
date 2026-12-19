@@ -1,11 +1,14 @@
 pub mod account;
+mod backend;
 mod closing_lists;
+pub mod cloud;
 mod cursor;
 pub mod engine;
 pub mod remote;
 mod socket;
 pub mod watch;
 
+pub use backend::{Backend, BackendChannel};
 pub use cursor::{Cursor, Writing};
 pub use remote::{Channel, Remote};
 pub use socket::Socket;
