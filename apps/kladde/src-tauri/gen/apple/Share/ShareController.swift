@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -9,6 +10,7 @@ private let maxText = 100_000
 private let maxImages = 20
 private let maxEncodedImage = (10 * 1024 * 1024 + 2) / 3 * 4
 private let maxClipBytes = 48 * 1024 * 1024
+private let maxArchivedImageBytes = 64 * 1024 * 1024
 private let maxPreview = 140
 private let maxFiles = 20
 private let maxPlaceTitle = 200
@@ -21,6 +23,8 @@ private let maxRemembered = 40
 private let maxDepth = 32
 private let catalogVersion = 1
 private let staleCopyAge: TimeInterval = 60 * 60
+private let nameStampFormat = "yyyy-MM-dd HH.mm.ss"
+private let unknownFileType = "application/octet-stream"
 private let closeDelay: Duration = .milliseconds(1800)
 private let modeKey = "share.mode"
 private let placesKey = "share.places"
@@ -76,14 +80,37 @@ enum ShareFailure: Error {
     case fileTooLarge
 }
 
+enum FileKind {
+    case image, movie, other
+
+    init(type: String) {
+        self = type.hasPrefix("image/") ? .image : type.hasPrefix("video/") ? .movie : .other
+    }
+
+    var word: String {
+        switch self {
+        case .image: words("Bild", "Image")
+        case .movie: words("Video", "Video")
+        case .other: words("Datei", "File")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .image: "photo"
+        case .movie: "film"
+        case .other: "doc"
+        }
+    }
+}
+
 struct SharedFile {
     let name: String
     let type: String
     let copy: URL
     let size: Int
 
-    var isImage: Bool { type.hasPrefix("image/") }
-    var isMovie: Bool { type.hasPrefix("video/") }
+    var kind: FileKind { FileKind(type: type) }
 }
 
 struct Picture: Encodable {
@@ -547,8 +574,8 @@ struct Preview {
         case .files(let files) where files.count == 1:
             let file = files[0]
             title = clipped(file.name, maxPreview)
-            detail = file.isImage ? words("Bild", "Image") : file.isMovie ? words("Video", "Video") : words("Datei", "File")
-            symbol = file.isImage ? "photo" : file.isMovie ? "film" : "doc"
+            detail = file.kind.word
+            symbol = file.kind.symbol
         case .files(let files):
             let total = Int64(files.reduce(0) { $0 + $1.size })
             title = words("\(files.count) Dateien", "\(files.count) files")
@@ -637,18 +664,16 @@ enum SharedLoader {
         .page(WebPage(url: url, title: "", html: "", selection: ""))
     }
 
-    private static func fileType(of provider: NSItemProvider) -> UTType? {
-        provider.registeredContentTypes.first { type in
-            type.conforms(to: .data) && !type.conforms(to: .plainText) && !type.conforms(to: .url)
-                && !type.conforms(to: .propertyList)
-        }
-    }
-
     private static func files(from providers: [NSItemProvider]) async throws -> [SharedFile] {
         var found: [SharedFile] = []
-        for provider in providers.prefix(maxFiles) {
-            guard let type = fileType(of: provider) else { continue }
-            found.append(try await file(from: provider, type: type))
+        do {
+            for provider in providers.prefix(maxFiles) {
+                guard let type = SharedFileLoader.fileType(of: provider) else { continue }
+                found.append(try await SharedFileLoader.file(from: provider, type: type))
+            }
+        } catch {
+            LeftCopies.remove(.files(found))
+            throw error
         }
         return found
     }
@@ -659,28 +684,127 @@ enum SharedLoader {
         guard text.utf8.count <= maxText else { throw CocoaError(.fileReadTooLarge) }
         return .text(text)
     }
+}
 
-    private static func file(from provider: NSItemProvider, type: UTType) async throws -> SharedFile {
-        let suggested = provider.suggestedName
-        return try await withCheckedThrowingContinuation { continuation in
+enum SharedFileLoader {
+    private struct LoadedFile {
+        let copy: URL
+        let original: URL
+        let size: Int
+    }
+
+    static func fileType(of provider: NSItemProvider) -> UTType? {
+        let types = provider.registeredContentTypes.filter { type in
+            type.conforms(to: .data) && !type.conforms(to: .plainText) && !type.conforms(to: .url)
+                && !type.conforms(to: .propertyList)
+        }
+        return types.first { $0.preferredFilenameExtension != nil } ?? types.first
+    }
+
+    static func file(from provider: NSItemProvider, type: UTType) async throws -> SharedFile {
+        let loaded = try await loadedCopy(from: provider, type: type)
+        do {
+            let format = try settledFormat(of: loaded, type: type)
+            let size = try checkedSize(of: loaded.copy)
+            let name = fileName(suggested: provider.suggestedName, original: loaded.original, type: type, format: format)
+            return SharedFile(name: name, type: mimeType(of: format), copy: loaded.copy, size: size)
+        } catch {
+            try? FileManager.default.removeItem(at: loaded.copy)
+            throw error
+        }
+    }
+
+    private static func loadedCopy(from provider: NSItemProvider, type: UTType) async throws -> LoadedFile {
+        try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
-                continuation.resume(with: Result { try keep(url, error: error, type: type, suggested: suggested) })
+                continuation.resume(with: Result { try keep(url, error: error) })
             }
         }
     }
 
-    private static func keep(_ url: URL?, error: Error?, type: UTType, suggested: String?) throws -> SharedFile {
+    private static func keep(_ url: URL?, error: Error?) throws -> LoadedFile {
         if let error { throw error }
-        guard let url, let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+        guard let url else { throw ShareFailure.unsupported }
+        let size = try checkedSize(of: url)
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: url, to: copy)
+        return LoadedFile(copy: copy, original: url, size: size)
+    }
+
+    private static func checkedSize(of file: URL) throws -> Int {
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
             throw ShareFailure.unsupported
         }
         guard Int64(size) <= ShareQueue.largestDriveFile else { throw ShareFailure.fileTooLarge }
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.copyItem(at: url, to: copy)
-        let format = UTType(filenameExtension: url.pathExtension) ?? type
-        let mime = format.conforms(to: .pdf) ? "application/pdf" : format.preferredMIMEType ?? "application/octet-stream"
-        let base = suggested.map { url.pathExtension.isEmpty ? $0 : $0 + "." + url.pathExtension }
-        return SharedFile(name: base ?? url.lastPathComponent, type: mime, copy: copy, size: size)
+        return size
+    }
+
+    private static func settledFormat(of loaded: LoadedFile, type: UTType) throws -> UTType {
+        guard type.preferredFilenameExtension == nil, type.conforms(to: .image) else {
+            return UTType(filenameExtension: loaded.original.pathExtension) ?? type
+        }
+        if let found = imageFormat(of: loaded.copy) { return found }
+        guard loaded.size <= maxArchivedImageBytes else { throw ShareFailure.unsupported }
+        try rewriteArchivedImage(at: loaded.copy)
+        return .png
+    }
+
+    private static func imageFormat(of file: URL) -> UTType? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let identifier = CGImageSourceGetType(source),
+              let format = UTType(identifier as String),
+              format.conforms(to: .image), format.preferredFilenameExtension != nil else { return nil }
+        return format
+    }
+
+    private static func rewriteArchivedImage(at file: URL) throws {
+        let archive = try Data(contentsOf: file)
+        guard let image = try? NSKeyedUnarchiver.unarchivedObject(ofClass: UIImage.self, from: archive),
+              let data = uprightPNG(image) else { throw ShareFailure.unsupported }
+        try data.write(to: file, options: .atomic)
+    }
+
+    private static func uprightPNG(_ image: UIImage) -> Data? {
+        guard image.imageOrientation != .up else { return image.pngData() }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in image.draw(at: .zero) }
+    }
+
+    private static func mimeType(of format: UTType) -> String {
+        format.conforms(to: .pdf) ? "application/pdf" : format.preferredMIMEType ?? unknownFileType
+    }
+
+    private static func fileName(suggested: String?, original: URL, type: UTType, format: UTType) -> String {
+        let stem = stemName(suggested: suggested, original: original, type: type, format: format)
+        guard !hasExtension(stem, of: format), let suffix = fileExtension(original: original, format: format) else {
+            return stem
+        }
+        return stem + "." + suffix
+    }
+
+    private static func stemName(suggested: String?, original: URL, type: UTType, format: UTType) -> String {
+        if let suggested = suggested?.trimmingCharacters(in: .whitespacesAndNewlines), !suggested.isEmpty {
+            return suggested
+        }
+        let namedAfterType = original.deletingPathExtension().lastPathComponent == type.localizedDescription
+        return namedAfterType ? generatedName(for: format) : original.lastPathComponent
+    }
+
+    private static func generatedName(for format: UTType) -> String {
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = nameStampFormat
+        return FileKind(type: mimeType(of: format)).word + " " + stamp.string(from: Date())
+    }
+
+    private static func hasExtension(_ name: String, of format: UTType) -> Bool {
+        UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: format) == true
+    }
+
+    private static func fileExtension(original: URL, format: UTType) -> String? {
+        UTType(filenameExtension: original.pathExtension) == format ? original.pathExtension : format.preferredFilenameExtension
     }
 }
 
