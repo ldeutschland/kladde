@@ -1,7 +1,8 @@
-use super::db::{Failure, Value};
+use super::db::{CloudDb, Failure, Modify, Record, Value};
 use super::deletions::proof_bytes;
 use super::fake::{FakeCloudDb, MemoryMemo, Op};
 use super::names::{self, Name};
+use super::pushes::update_names;
 use super::{CloudRemote, Scope};
 use crate::{
     Cursor, Error, Writing,
@@ -575,4 +576,43 @@ async fn a_forged_head_in_icloud_is_refused_without_scanning_its_whole_range() {
         .db
         .tamper(&zone, &names::head(doc), names::BASE, Value::Int(-3));
     assert!(remote.space_state(&access, 0).await.is_err());
+}
+
+#[tokio::test]
+async fn a_retried_erase_finds_every_update_left_behind_a_long_gap() {
+    let cloud = cloud();
+    let remote = device_remote(&cloud);
+    let doc = Uuid::new_v4();
+    let author = Uuid::new_v4();
+    let zone = names::space_zone(Uuid::new_v4());
+    let left: Vec<Record> = (211..=450)
+        .map(|seq| {
+            Record::new(names::update(doc, seq), names::UPDATE)
+                .with(names::AUTHOR, names::text_of(author))
+                .with(names::COUNT, Value::Int(seq))
+        })
+        .collect();
+
+    cloud.db.create_zone(&zone).await.unwrap();
+
+    for chunk in left.chunks(200) {
+        let modify = Modify {
+            zone: zone.clone(),
+            save: chunk.to_vec(),
+            ..Modify::default()
+        };
+
+        cloud.db.modify(modify).await.unwrap();
+    }
+
+    let doomed = update_names(remote.shared(), &zone, doc, 1..451)
+        .await
+        .unwrap();
+
+    assert_eq!(doomed.len(), 2 * left.len());
+    assert!(
+        update_names(remote.shared(), &zone, doc, 1..200_002)
+            .await
+            .is_err()
+    );
 }

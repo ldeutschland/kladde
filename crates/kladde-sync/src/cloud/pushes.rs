@@ -17,6 +17,8 @@ const CAS_ATTEMPTS: usize = 8;
 
 const NAME_WINDOW: i64 = 200;
 
+const MAX_SPAN: i64 = 100_000;
+
 pub const INLINE_LIMIT: usize = 16 * 1024;
 
 pub struct Push {
@@ -285,18 +287,17 @@ pub async fn update_names<D: CloudDb>(
     doc: Uuid,
     seqs: std::ops::Range<i64>,
 ) -> Result<Vec<String>, Error> {
+    if seqs.end.saturating_sub(seqs.start) > MAX_SPAN {
+        return Err(invalid());
+    }
+
     let mut doomed = Vec::new();
     let mut start = seqs.start;
 
     while start < seqs.end {
         let end = seqs.end.min(start.saturating_add(NAME_WINDOW));
-        let found = window_names(shared, zone, doc, start..end).await?;
 
-        if found.is_empty() {
-            break;
-        }
-
-        doomed.extend(found);
+        doomed.extend(window_names(shared, zone, doc, start..end).await?);
         start = end;
     }
 
