@@ -17,7 +17,8 @@ body:has(.phone) .panel {
   font-size: 16px;
   overscroll-behavior: contain;
 }
-body:has(.phone) :is(.panel, .popover)[data-tall] {
+body:has(.phone) :is(.panel, .popover)[data-tall],
+body:has(.phone) .panel.drivemove {
   left: 0;
   right: 0;
   bottom: var(--sheet-bottom);

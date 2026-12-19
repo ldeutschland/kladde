@@ -945,50 +945,160 @@
   color: var(--muted);
   font-size: 12px;
 }
-.drivemove .drivecrumbs {
+.drivemovewhat {
+  margin: -4px 0 12px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivemovefind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
   margin-bottom: 8px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--muted);
+}
+.drivemovefind svg.lucide {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.drivemovefind input {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
   font-size: 14px;
-  font-weight: 500;
 }
-.drivemove .drivecrumbs button svg.lucide {
-  width: 16px;
-  height: 16px;
+.drivemovefind input:focus-visible {
+  box-shadow: none;
 }
-.drivemovelist {
-  max-height: 300px;
+.drivemovetree,
+.drivemovenone {
+  height: 320px;
   margin: 0;
   padding: 4px;
   overflow: auto;
   border-radius: 8px;
   background: var(--field);
-  list-style: none;
 }
-.drivemovelist button {
+.drivemovenone {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.drivemoverow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 32px;
-  padding: 0 8px;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 8px 2px calc(var(--depth) * 16px + 2px);
+  border-radius: 6px;
   font-size: 14px;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.drivemovelist button span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@media (hover: hover) {
+  .drivemoverow:not([aria-disabled="true"]):hover {
+    background: var(--hover);
+  }
 }
-.drivemovelist svg.lucide,
-.drivemove footer svg.lucide {
+.drivemoverow[aria-selected="true"],
+.drivemoverow[aria-selected="true"]:hover {
+  background: var(--drop);
+}
+.drivemoverow:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.drivemoverow[aria-disabled="true"] {
+  opacity: 0.45;
+}
+.drivemoverow > svg.lucide {
   flex: none;
   width: 16px;
   height: 16px;
   color: var(--muted);
 }
-.drivemove .drivenote {
-  margin: 8px 0;
+.drivemovetoggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  width: 18px;
+  color: var(--muted);
+}
+.drivemovetoggle svg.lucide {
+  width: 14px;
+  height: 14px;
+  transition: rotate 0.12s;
+}
+.drivemovetoggle[data-open] svg.lucide {
+  rotate: 90deg;
+}
+.drivemovename {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.drivemovename > span,
+.drivemovename > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivemovename > small,
+.drivemovehere {
+  color: var(--muted);
+  font-size: 12px;
+}
+.drivemovehere {
+  flex: none;
+}
+.drivemovedestination {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.drivemovedestination > span,
+.drivemovedestination > small {
+  flex: none;
+}
+.drivemovedestination .drivecrumbs {
+  flex: 0 1 auto;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.drivemovedestination .drivecrumbs button {
+  gap: 4px;
+  padding: 2px 4px;
+}
+.drivemovedestination .drivecrumbs button svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.drivemove footer svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
 }
 .drivemove footer {
   display: flex;

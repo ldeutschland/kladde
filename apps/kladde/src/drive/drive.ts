@@ -638,6 +638,16 @@ export function folderTrail(drive: Notebook, folder: string | null) {
   return trail;
 }
 
+export function folderName(
+  drive: Notebook,
+  folder: string | null,
+  root: string,
+) {
+  const page = folder ? drive.pages.get(folder) : undefined;
+
+  return (page && driveItem(page)?.name) || root;
+}
+
 export function drivePlace(
   drive: Notebook,
   parent: string | null,

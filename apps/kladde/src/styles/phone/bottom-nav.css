@@ -64,6 +64,7 @@
 }
 .phone .toastarea {
   bottom: calc(var(--free-bottom) + 16px);
+  width: max-content;
   max-width: calc(100% - 32px);
 }
 .phone .toast {
