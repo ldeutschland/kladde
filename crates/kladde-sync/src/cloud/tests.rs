@@ -3,11 +3,12 @@ use super::deletions::proof_bytes;
 use super::fake::{FakeCloudDb, MemoryMemo, Op};
 use super::names::{self, Name};
 use super::pushes::update_names;
-use super::{CloudRemote, Scope};
+use super::{CloudRemote, Scope, closings, rotation};
 use crate::{
     Cursor, Error, Writing,
     account::{
-        Access, create_cloud_account, has_cloud_account, join_cloud_account, recover_cloud_account,
+        Access, CloudProof, KnownKeyset, cloud_space_list, create_cloud_account, has_cloud_account,
+        join_cloud_account, link_cloud_space, open_space, recover_cloud_account, rotate_cloud_keys,
     },
     engine,
     remote::{Channel, Erased, Remote},
@@ -106,7 +107,8 @@ fn record_names_are_read_strictly() {
         Name::parse(&names::counter(doc, device, 3)),
         Name::Counter(doc, device, 3)
     );
-    assert_eq!(Name::parse("x.rotation"), Name::Closing(None));
+    assert_eq!(Name::parse(&names::closing(device)), Name::Closing(device));
+    assert_eq!(Name::parse(&names::rotation_closing(&[7; 32])), Name::Other);
 
     for odd in [
         format!("h.{upper}"),
@@ -431,12 +433,30 @@ async fn large_envelopes_travel_as_assets() {
     assert!(envelope.body.len() > 200_000);
 }
 
-#[tokio::test]
-async fn a_space_left_on_the_old_key_after_an_interrupted_change_is_repaired() {
-    use crate::account::{
-        CloudProof, cloud_space_list, link_cloud_space, open_space, rotate_cloud_keys,
-    };
+async fn listed_keys(
+    remote: &CloudRemote<FakeCloudDb>,
+    access: &Access,
+    known: &[KnownKeyset],
+    space: Uuid,
+) -> Option<Vec<u8>> {
+    cloud_space_list(remote, access, known)
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|(listed, raw)| (listed == space).then_some(raw).flatten())
+}
 
+fn set_space_keys(cloud: &Cloud, space: Uuid, raw: Vec<u8>) {
+    cloud.db.tamper(
+        names::ACCOUNT_ZONE,
+        &names::space(space),
+        names::KEYS,
+        Value::Bytes(raw),
+    );
+}
+
+#[tokio::test]
+async fn a_space_left_on_the_old_key_is_repaired_only_onto_keys_the_device_holds() {
     let cloud = cloud();
     let (remote, before, _) = account(&cloud).await;
     let space = Uuid::new_v4();
@@ -444,39 +464,204 @@ async fn a_space_left_on_the_old_key_after_an_interrupted_change_is_repaired() {
     link_cloud_space(&remote, &before, space, compat::NOTEBOOK_FORMAT)
         .await
         .unwrap();
-    let old_raw = cloud_space_list(&remote, &before)
-        .await
-        .unwrap()
-        .into_iter()
-        .find_map(|(listed, raw)| (listed == space).then_some(raw).flatten())
-        .unwrap();
+    let old_raw = listed_keys(&remote, &before, &[], space).await.unwrap();
     let old_set = open_space(&before.master, &before.identity, space, &old_raw).unwrap();
 
     rotate_cloud_keys(&remote, CloudProof::Password(PASSWORD), PASSWORD, &c::key())
         .await
         .unwrap();
-    cloud.db.tamper(
-        names::ACCOUNT_ZONE,
-        &names::space(space),
-        names::KEYS,
-        Value::Bytes(old_raw.clone()),
-    );
     let after = join_cloud_account(&device_remote(&cloud), PASSWORD, None)
         .await
         .unwrap();
-    let listed = cloud_space_list(&remote, &after).await.unwrap();
-    let repaired = listed
-        .into_iter()
-        .find_map(|(listed, raw)| (listed == space).then_some(raw).flatten())
+    let known_before = [(space, old_set.clone())];
+    let rotated_raw = listed_keys(&remote, &after, &known_before, space)
+        .await
+        .unwrap();
+    let rotated_set = open_space(&after.master, &after.identity, space, &rotated_raw).unwrap();
+
+    set_space_keys(&cloud, space, old_raw.clone());
+    assert!(matches!(
+        cloud_space_list(&remote, &after, &[(space, rotated_set)]).await,
+        Err(Error::Unreadable)
+    ));
+    assert_eq!(listed_keys(&remote, &after, &[], space).await, None);
+    let repaired = listed_keys(&remote, &after, &known_before, space)
+        .await
         .unwrap();
     let set = open_space(&after.master, &after.identity, space, &repaired).unwrap();
 
     assert_ne!(repaired, old_raw);
     assert!(set.starts_with(&old_set));
+    let forged = c::wrap(&before.master, space, c::Purpose::Workspace, &[9u8; 64]).unwrap();
+
+    set_space_keys(&cloud, space, kladde_protocol::encode(&forged).unwrap());
+    assert!(matches!(
+        cloud_space_list(&remote, &after, &known_before).await,
+        Err(Error::Unreadable)
+    ));
     assert!(matches!(
         join_cloud_account(&device_remote(&cloud), "a long enough test password!", None).await,
         Err(Error::Auth)
     ));
+}
+
+#[tokio::test]
+async fn only_a_signed_removal_hides_a_space_and_linking_never_overwrites() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let space = Uuid::new_v4();
+
+    link_cloud_space(&remote, &access, space, compat::NOTEBOOK_FORMAT)
+        .await
+        .unwrap();
+    assert!(matches!(
+        link_cloud_space(&remote, &access, space, compat::NOTEBOOK_FORMAT).await,
+        Err(Error::Denied)
+    ));
+    let raw = listed_keys(&remote, &access, &[], space).await.unwrap();
+    let forged = Record::new(names::removal(space), names::REMOVAL)
+        .with(names::AUTHOR, names::text_of(access.cert.device))
+        .with(names::PROOF, Value::Bytes(vec![1; 64]));
+    let modify = Modify {
+        zone: names::ACCOUNT_ZONE.into(),
+        save: vec![forged],
+        overwrite: true,
+        ..Modify::default()
+    };
+
+    cloud.db.modify(modify).await.unwrap();
+    assert_eq!(
+        listed_keys(&remote, &access, &[], space).await,
+        Some(raw.clone())
+    );
+    let message = kladde_protocol::account::remove_space_message(access.account, space).unwrap();
+
+    remote
+        .remove_space(&access, space, &signed(&access, &message))
+        .await
+        .unwrap();
+    let kept = Record::new(names::space(space), names::SPACE)
+        .with(names::KEYS, Value::Bytes(raw))
+        .with(
+            names::FORMAT,
+            Value::Int(i64::from(compat::NOTEBOOK_FORMAT)),
+        );
+    let modify = Modify {
+        zone: names::ACCOUNT_ZONE.into(),
+        save: vec![kept],
+        overwrite: true,
+        ..Modify::default()
+    };
+
+    cloud.db.modify(modify).await.unwrap();
+    assert_eq!(listed_keys(&remote, &access, &[], space).await, None);
+}
+
+#[tokio::test]
+async fn an_unfinished_key_change_leaves_the_current_closing_list_alone() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let scope = Scope::of(&access);
+    let current: (&[u8], &[u8]) = (b"current heads", b"current proof");
+    let unfinished: (&[u8], &[u8]) = (b"unfinished heads", b"unfinished proof");
+
+    closings::put_rotation(remote.shared(), &scope, &access.identity, current)
+        .await
+        .unwrap();
+    closings::put_rotation(remote.shared(), &scope, &[3; 32], unfinished)
+        .await
+        .unwrap();
+    let lists = closings::closings(remote.shared(), &scope, &access.identity)
+        .await
+        .unwrap();
+    let rotations: Vec<_> = lists.iter().filter(|list| list.signer.is_none()).collect();
+
+    assert_eq!(rotations.len(), 1);
+    assert_eq!(rotations[0].heads, b"current heads");
+}
+
+#[tokio::test]
+async fn a_key_change_closes_only_chains_that_readers_can_see() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+
+    push_next(&mut channel, &access, &mut Cursor::default(), doc, b"seen").await;
+    let scope = Scope::of(&access);
+    let claimed = |device, counter, seq, fill| {
+        Record::new(names::counter(doc, device, counter), names::COUNTER)
+            .with(names::SEQ, Value::Int(seq))
+            .with(names::DIGEST, Value::Bytes(vec![fill; 32]))
+    };
+
+    let modify = Modify {
+        zone: scope.zone(),
+        save: vec![
+            claimed(Uuid::new_v4(), 9, 1, 5),
+            claimed(access.cert.device, 50, 99, 6),
+        ],
+        overwrite: true,
+        ..Modify::default()
+    };
+
+    cloud.db.modify(modify).await.unwrap();
+    let encoded = rotation::chain_heads(remote.shared(), &scope)
+        .await
+        .unwrap();
+    let heads: Vec<kladde_protocol::account::ChainHead> =
+        kladde_protocol::decode(&encoded).unwrap();
+
+    assert_eq!(heads.len(), 1);
+    assert_eq!(heads[0].1, access.cert.device);
+    assert!(heads[0].2 < 50);
+}
+
+#[tokio::test]
+async fn a_long_history_is_served_in_pages() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let doc = Uuid::new_v4();
+    let mut channel = remote.channel(&access).await.unwrap();
+    let mut cursor = Cursor::default();
+    let mut last = 0;
+
+    for round in 0..20 {
+        let data = format!("{round}");
+
+        last = push_next(&mut channel, &access, &mut cursor, doc, data.as_bytes()).await;
+    }
+
+    let mut reader = remote.channel(&access).await.unwrap();
+    let subscribe = Client::Subscribe {
+        space: access.space,
+        doc,
+        last_seq: 0,
+        known_snapshot: None,
+    };
+
+    let before = cloud.db.calls(Op::Fetch);
+
+    reader.send(&subscribe).await.unwrap();
+    let mut seqs = Vec::new();
+    let mut first_page = None;
+
+    loop {
+        match reader.receive().await.unwrap() {
+            Server::Item { seq, .. } => seqs.push(seq),
+            Server::Head { seq, .. } => {
+                assert_eq!(seq, last);
+                break;
+            }
+            _ => panic!("history ended without a head"),
+        }
+
+        first_page.get_or_insert(cloud.db.calls(Op::Fetch) - before);
+    }
+
+    assert_eq!(seqs, (1..=last).collect::<Vec<_>>());
+    assert!(first_page.unwrap() <= 3);
+    assert!(cloud.db.calls(Op::Fetch) - before > 3);
 }
 
 #[tokio::test]

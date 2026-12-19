@@ -102,7 +102,7 @@ impl<D: CloudDb> Remote for CloudRemote<D> {
     }
 
     async fn closings(&self, access: &Access) -> Result<Vec<Closing>, Error> {
-        closings::closings(&self.shared, &Scope::of(access)).await
+        closings::closings(&self.shared, &Scope::of(access), &access.identity).await
     }
 
     async fn erase(

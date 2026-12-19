@@ -7,7 +7,7 @@ use super::{
         IcloudRemote, mark_icloud, offered, remember_identity, remote, status, subscribe,
         uses_icloud,
     },
-    stored_account::{confirms_expected_keys, save_account, stored_access},
+    stored_account::{confirms_expected_keys, save_account, stored_access, stored_keysets},
 };
 
 use crate::notebook::vault::Vault;
@@ -41,10 +41,10 @@ pub struct IcloudState {
 #[derive(serde::Deserialize)]
 pub struct IcloudInput {
     action: String,
-    password: Option<String>,
-    previous: Option<String>,
+    password: Option<Zeroizing<String>>,
+    previous: Option<Zeroizing<String>>,
     confirm: Option<(String, String)>,
-    recovery: Option<String>,
+    recovery: Option<Zeroizing<String>>,
 }
 
 fn account_name(status: CloudStatus) -> &'static str {
@@ -94,8 +94,8 @@ pub async fn icloud_status(app: AppHandle, deep: Option<bool>) -> Result<IcloudS
     })
 }
 
-fn checked_password(password: Option<String>) -> Result<Zeroizing<String>, String> {
-    let password = Zeroizing::new(password.ok_or("sync:icloud_password")?);
+fn checked_password(password: Option<Zeroizing<String>>) -> Result<Zeroizing<String>, String> {
+    let password = password.ok_or("sync:icloud_password")?;
 
     if !(SHORTEST_PASSWORD..=LONGEST_PASSWORD).contains(&password.len()) {
         return Err("sync:icloud_password_short".into());
@@ -104,8 +104,8 @@ fn checked_password(password: Option<String>) -> Result<Zeroizing<String>, Strin
     Ok(password)
 }
 
-fn recovery_key(words: Option<String>) -> Result<Key, String> {
-    let words = Zeroizing::new(words.ok_or("sync:icloud_password")?);
+fn recovery_key(words: Option<Zeroizing<String>>) -> Result<Key, String> {
+    let words = words.ok_or("sync:icloud_password")?;
 
     c::recover(&words).map_err(|_| "sync:icloud_password".into())
 }
@@ -157,9 +157,13 @@ async fn signed_in(
             rotated(remote, sync, CloudProof::Recovery(&old), &mut input).await
         }
         "change" | "revoke" => {
-            let old = Zeroizing::new(input.previous.take().ok_or("sync:icloud_password")?);
+            let old = input.previous.take().ok_or("sync:icloud_password")?;
 
-            if input.password.as_deref() == Some(old.as_str()) {
+            if input
+                .password
+                .as_ref()
+                .is_some_and(|new| new.as_str() == old.as_str())
+            {
                 return Err("sync:icloud_same_password".into());
             }
 
@@ -202,7 +206,12 @@ pub async fn icloud_connect(
     let _guard = sync.hold().await;
     let previous = previous_cloud_access(&vault, &app)?;
     let auth = signed_in(&remote, &sync, space, input, previous.as_ref()).await?;
-    let spaces = cloud_space_list(&remote, &auth)
+    let known = match previous.filter(|previous| previous.account == auth.account) {
+        Some(previous) => stored_keysets(&vault, &app, &previous)?,
+        None => Vec::new(),
+    };
+
+    let spaces = cloud_space_list(&remote, &auth, &known)
         .await
         .map_err(cloud_error)?;
     let confirms_expected = confirms_expected_keys(&vault, &app, &auth)?;

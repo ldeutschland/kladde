@@ -4,8 +4,8 @@ use super::db::{CloudDb, Record, Value};
 use super::files::{outgoing, take};
 use super::history::drop_assets;
 use super::names::{
-    self, AUTHOR, CLOSING, HEADS, HEADS_FILE, PROOF, ROTATION_CLOSING, asset, expect_kind, invalid,
-    optional_bytes, optional_uuid, text_of,
+    self, AUTHOR, CLOSING, HEADS, HEADS_FILE, PROOF, asset, expect_kind, invalid, optional_bytes,
+    optional_uuid, text_of,
 };
 
 use super::pushes::INLINE_LIMIT;
@@ -16,6 +16,8 @@ use kladde_protocol::account::{Closing, DeviceClosing, MAX_SHARED_BYTES};
 const PROOF_LIMIT: usize = 128;
 
 const ROTATION_LIMIT: usize = 64 * 1024 * 1024;
+
+const CLOSING_KEYS: [&str; 4] = [AUTHOR, PROOF, HEADS, HEADS_FILE];
 
 pub async fn put_closing<D: CloudDb>(
     shared: &Shared<D>,
@@ -37,12 +39,12 @@ pub async fn put_closing<D: CloudDb>(
 pub async fn put_rotation<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,
-    heads: &[u8],
-    proof: &[u8],
+    identity: &[u8; 32],
+    (heads, proof): (&[u8], &[u8]),
 ) -> Result<(), Error> {
     shared.ensure_space_zone(&scope.zone(), scope.space).await?;
-    let record =
-        Record::new(ROTATION_CLOSING.into(), CLOSING).with(PROOF, Value::Bytes(proof.to_vec()));
+    let record = Record::new(names::rotation_closing(identity), CLOSING)
+        .with(PROOF, Value::Bytes(proof.to_vec()));
 
     save_heads(shared, scope, record, heads).await
 }
@@ -68,21 +70,26 @@ async fn save_heads<D: CloudDb>(
 pub async fn closings<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,
+    identity: &[u8; 32],
 ) -> Result<Vec<Closing>, Error> {
+    let rotation = names::rotation_closing(identity);
     let mut wanted: Vec<String> = devices(shared)
         .await?
         .iter()
         .map(|entry| names::closing(entry.cert.device))
         .collect();
 
-    wanted.push(ROTATION_CLOSING.into());
-    let found = shared.fetch(&scope.zone(), &wanted, None).await?;
+    wanted.push(rotation.clone());
+    let found = shared
+        .fetch(&scope.zone(), &wanted, Some(&CLOSING_KEYS))
+        .await?;
     let mut lists = Vec::new();
     let mut found = found.into_iter().flatten();
 
     while let Some(record) = found.next() {
-        match closing_of(shared, &record).await {
+        match closing_of(shared, &record, &rotation).await {
             Ok(list) => lists.push(list),
+            Err(Error::Protocol(_)) => drop_assets(std::iter::once(record)),
             Err(error) => {
                 drop_assets(found);
 
@@ -94,14 +101,18 @@ pub async fn closings<D: CloudDb>(
     Ok(lists)
 }
 
-async fn closing_of<D: CloudDb>(shared: &Shared<D>, record: &Record) -> Result<Closing, Error> {
+async fn closing_of<D: CloudDb>(
+    shared: &Shared<D>,
+    record: &Record,
+    rotation: &str,
+) -> Result<Closing, Error> {
     expect_kind(record, CLOSING)?;
     let signer = match optional_uuid(record, AUTHOR)? {
         Some(device) if record.name == names::closing(device) => {
             Some(certificate(shared, device).await?)
         }
         Some(_) => return Err(invalid()),
-        None if record.name == ROTATION_CLOSING => None,
+        None if record.name == rotation => None,
         None => return Err(invalid()),
     };
 

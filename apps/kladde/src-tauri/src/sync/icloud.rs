@@ -28,6 +28,8 @@ const OUTGOING: &str = "cloudkit-out";
 
 const UNAVAILABLE: &str = "iCloud is not available in this build";
 
+const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 static REMOTE: OnceLock<IcloudRemote> = OnceLock::new();
 
 static IDENTITY_LOADED: AtomicBool = AtomicBool::new(false);
@@ -165,6 +167,16 @@ pub fn listen(app: &AppHandle) {
 
     cloudkit::listen(pushed, account_changed);
     subscribe(app.clone());
+    tauri::async_runtime::spawn(sweep_regularly());
+}
+
+async fn sweep_regularly() {
+    let mut every = tokio::time::interval(SWEEP_EVERY);
+
+    loop {
+        every.tick().await;
+        let _ = tauri::async_runtime::spawn_blocking(cloudkit::sweep_stale_incoming).await;
+    }
 }
 
 pub fn subscribe(app: AppHandle) {

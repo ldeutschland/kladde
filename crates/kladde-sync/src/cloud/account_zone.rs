@@ -27,6 +27,10 @@ const DEVICE_KEYS: [&str; 4] = [CERT, FORMAT, SEEN, REVOKED];
 
 const SPACE_KEYS: [&str; 2] = [KEYS, FORMAT];
 
+const REMOVAL_KEYS: [&str; 2] = [AUTHOR, PROOF];
+
+const PROOF_LIMIT: usize = 128;
+
 pub struct DeviceEntry {
     pub cert: Certificate,
     pub format: u8,
@@ -89,7 +93,12 @@ fn space_entry(record: &Record) -> Result<SpaceEntry, Error> {
 }
 
 pub async fn account_records<D: CloudDb>(shared: &Shared<D>) -> Result<Vec<Record>, Error> {
-    let keys: Vec<&'static str> = DEVICE_KEYS.iter().chain(&SPACE_KEYS).copied().collect();
+    let keys: Vec<&'static str> = DEVICE_KEYS
+        .iter()
+        .chain(&SPACE_KEYS)
+        .chain(&REMOVAL_KEYS)
+        .copied()
+        .collect();
 
     match shared.collect_changes(ACCOUNT_ZONE, None, &keys).await {
         Ok(collected) => Ok(collected.changed),
@@ -123,13 +132,27 @@ pub async fn spaces<D: CloudDb>(shared: &Shared<D>) -> Result<Vec<SpaceEntry>, E
         .collect()
 }
 
-pub async fn removed_spaces<D: CloudDb>(shared: &Shared<D>) -> Result<Vec<Uuid>, Error> {
+pub struct Removal {
+    pub space: Uuid,
+    pub device: Uuid,
+    pub proof: Vec<u8>,
+}
+
+fn removal_entry(record: &Record) -> Option<Removal> {
+    Some(Removal {
+        space: named_id(&record.name, "r.")?,
+        device: names::uuid(record, AUTHOR).ok()?,
+        proof: bytes(record, PROOF, PROOF_LIMIT).ok()?.to_vec(),
+    })
+}
+
+pub async fn removals<D: CloudDb>(shared: &Shared<D>) -> Result<Vec<Removal>, Error> {
     let records = account_records(shared).await?;
 
     Ok(records
         .iter()
         .filter(|record| record.kind == REMOVAL)
-        .filter_map(|record| named_id(&record.name, "r."))
+        .filter_map(removal_entry)
         .collect())
 }
 
@@ -265,7 +288,7 @@ pub async fn save_space<D: CloudDb>(
         record.set(KEYS, Value::Bytes(keys.to_vec()));
     }
 
-    save_one(shared, ACCOUNT_ZONE, record, true).await
+    save_one(shared, ACCOUNT_ZONE, record, false).await
 }
 
 pub async fn save_removal<D: CloudDb>(

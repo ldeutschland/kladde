@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     ffi::c_void,
-    path::PathBuf,
+    path::{Component, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
@@ -18,6 +18,10 @@ const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60
 
 const MAX_IDENTITY: usize = 255;
 
+const INCOMING_FOLDER: &str = "cloudkit-in";
+
+const STALE_INCOMING_SECONDS: f64 = 30.0 * 60.0;
+
 type Replied = extern "C" fn(*mut c_void, *const u8, usize);
 
 pub type Signal = extern "C" fn();
@@ -27,7 +31,7 @@ unsafe extern "C" {
 
     fn kladde_cloud_listen(pushed: Signal, account_changed: Signal);
 
-    fn kladde_cloud_sweep();
+    fn kladde_cloud_sweep(older_than: f64);
 }
 
 enum Bound {
@@ -237,8 +241,29 @@ fn value_of(wire: WireValue) -> Result<Value, Failure> {
         WireValue::Bytes(text) => {
             Value::Bytes(STANDARD.decode(text).map_err(|_| Failure::Refused)?)
         }
-        WireValue::Asset(path) => Value::Asset(PathBuf::from(path)),
+        WireValue::Asset(path) => Value::Asset(incoming_path(path)?),
     })
+}
+
+fn incoming_path(path: String) -> Result<PathBuf, Failure> {
+    let path = PathBuf::from(path);
+    let named = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| uuid::Uuid::parse_str(name).is_ok());
+    let kept = path
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .is_some_and(|folder| folder == INCOMING_FOLDER);
+    let plain = path.is_absolute()
+        && path
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
+
+    match named && kept && plain {
+        true => Ok(path),
+        false => Err(Failure::Refused),
+    }
 }
 
 fn wire_record(record: Record) -> Result<WireRecord, Failure> {
@@ -342,7 +367,11 @@ pub fn submit_detached(
 }
 
 pub fn sweep_incoming() {
-    unsafe { kladde_cloud_sweep() };
+    unsafe { kladde_cloud_sweep(0.0) };
+}
+
+pub fn sweep_stale_incoming() {
+    unsafe { kladde_cloud_sweep(STALE_INCOMING_SECONDS) };
 }
 
 #[derive(Clone, Copy)]
@@ -535,5 +564,23 @@ mod tests {
         assert!(!valid_identity(""));
         assert!(!valid_identity("_a b"));
         assert!(!valid_identity(&"x".repeat(MAX_IDENTITY + 1)));
+    }
+
+    #[test]
+    fn asset_paths_from_the_bridge_stay_in_the_incoming_folder() {
+        let id = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
+        let kept = format!("/Users/a/Library/Caches/cloudkit-in/{id}");
+
+        assert!(incoming_path(kept).is_ok());
+
+        for outside in [
+            "/etc/passwd".to_string(),
+            format!("cloudkit-in/{id}"),
+            format!("/Users/a/Caches/other/{id}"),
+            format!("/Users/a/cloudkit-in/../cloudkit-in/{id}"),
+            "/Users/a/Library/Caches/cloudkit-in/notes.txt".to_string(),
+        ] {
+            assert!(incoming_path(outside).is_err());
+        }
     }
 }

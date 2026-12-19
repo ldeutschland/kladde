@@ -1,16 +1,18 @@
 use super::Scope;
-use super::account_zone::{account_record, devices, recent_formats, removed_spaces, spaces};
+use super::account_zone::{account_record, devices, recent_formats, removals, spaces};
 use super::blobs::{blob_page, get_blob, stored_bytes};
 use super::closings::closings;
 use super::db::{CloudDb, Modify, Record};
 use super::fake::{FakeCloudDb, MemoryMemo};
-use super::history::serve;
+use super::history::{Planned, page, plan};
 use super::names::{
     self, ACCOUNT, ACCOUNT_RECORD, ACCOUNT_ZONE, AUTHOR, BASE, BLOB, BUNDLE, CERT, CLOSING, COST,
     COUNT, COUNTER, DEVICE, DIGEST, ENVELOPE, ENVELOPE_FILE, FILE, FORMAT, HEAD, HEADS, HEADS_FILE,
-    KEYS, Name, PROOF, REMOVAL, RETIRED, REVOKED, ROTATION_CLOSING, SALT, SEEN, SEQ, SIZE,
-    SNAPSHOT, SPACE, TOMBSTONE, UPDATE, named_id,
+    KEYS, Name, PROOF, REMOVAL, RETIRED, REVOKED, SALT, SEEN, SEQ, SIZE, SNAPSHOT, SPACE,
+    TOMBSTONE, UPDATE, named_id,
 };
+
+use super::shared::Shared;
 
 use super::remote::CloudRemote;
 use super::state::space_state;
@@ -52,9 +54,13 @@ pub const SCOPE: Scope = Scope {
     device: Uuid::from_u128(0xde71),
 };
 
+pub const IDENTITY: [u8; 32] = [7; 32];
+
 const READ_DOCS: usize = 8;
 
 const READ_LIMIT: usize = 1 << 20;
+
+const READ_PAGES: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Zone {
@@ -86,7 +92,7 @@ pub fn name_of(named: Named) -> String {
         Named::Counter(doc, device, counter) => names::counter(doc, device, counter),
         Named::Tombstone(doc) => names::tombstone(doc),
         Named::Closing(signer) => names::closing(signer),
-        Named::Rotation => ROTATION_CLOSING.into(),
+        Named::Rotation => names::rotation_closing(&IDENTITY),
         Named::Blob(id) => names::blob(id),
         Named::Device(id) => names::device(id),
         Named::Space(id) => names::space(id),
@@ -156,6 +162,25 @@ fn read_blobs(stored: &[(Zone, Record)]) -> Vec<Uuid> {
         .collect()
 }
 
+async fn read_history(shared: &Shared<FakeCloudDb>, docs: &[(Uuid, i64)]) {
+    let Ok(planned) = plan(shared, &SCOPE, docs).await else {
+        return;
+    };
+
+    for planned in planned {
+        let Planned::Read(mut reading) = planned else {
+            return;
+        };
+
+        for _ in 0..READ_PAGES {
+            match page(shared, &SCOPE, &mut reading).await {
+                Ok(page) if !page.done => {}
+                _ => break,
+            }
+        }
+    }
+}
+
 async fn read_all(folder: &Path, stored: Vec<(Zone, Record)>) {
     let docs = read_docs(&stored);
     let blobs = read_blobs(&stored);
@@ -168,11 +193,11 @@ async fn read_all(folder: &Path, stored: Vec<(Zone, Record)>) {
         let _ = space_state(shared, &SCOPE, state.mark.unwrap_or(0)).await;
     }
 
-    let _ = serve(shared, &SCOPE, &docs).await;
-    let _ = closings(shared, &SCOPE).await;
+    read_history(shared, &docs).await;
+    let _ = closings(shared, &SCOPE, &IDENTITY).await;
     let _ = devices(shared).await;
     let _ = spaces(shared).await;
-    let _ = removed_spaces(shared).await;
+    let _ = removals(shared).await;
     let _ = recent_formats(shared).await;
     let _ = account_record(shared).await;
     let _ = blob_page(shared, &SCOPE, None).await;

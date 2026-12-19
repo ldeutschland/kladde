@@ -162,6 +162,7 @@ private func incomingURL() -> URL? {
 private func keptAsset(_ asset: CKAsset) -> String? {
     guard let source = asset.fileURL, let target = incomingURL() else { return nil }
     guard (try? FileManager.default.copyItem(at: source, to: target)) != nil else { return nil }
+    try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: target.path)
     return target.path
 }
 
@@ -513,7 +514,18 @@ func cloudListen(_ pushed: CloudSignal, _ accountChanged: CloudSignal) {
 }
 
 @_cdecl("kladde_cloud_sweep")
-func cloudSweep() {
+func cloudSweep(_ olderThan: Double) {
     guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
-    try? FileManager.default.removeItem(at: caches.appendingPathComponent(incomingFolder, isDirectory: true))
+    let folder = caches.appendingPathComponent(incomingFolder, isDirectory: true)
+    guard olderThan > 0 else {
+        try? FileManager.default.removeItem(at: folder)
+        return
+    }
+    let cutoff = Date().addingTimeInterval(-olderThan)
+    let keys: [URLResourceKey] = [.contentModificationDateKey]
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+    for file in files {
+        let modified = (try? file.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast
+        if modified < cutoff { try? FileManager.default.removeItem(at: file) }
+    }
 }

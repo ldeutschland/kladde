@@ -6,7 +6,7 @@ use super::{
 use crate::notebook::vault::Vault;
 use kladde_sync::{
     Origin,
-    account::{self, Access, Expected, Known},
+    account::{self, Access, Expected, Known, KnownKeyset},
 };
 
 use std::collections::BTreeSet;
@@ -220,6 +220,26 @@ pub fn forget_account(vault: &Vault, app: &AppHandle) -> Result<(), String> {
     })
 }
 
+pub fn stored_keysets(
+    vault: &Vault,
+    app: &AppHandle,
+    access: &Access,
+) -> Result<Vec<KnownKeyset>, String> {
+    let mut spaces = Vec::new();
+
+    for (space, _, _) in vault.access(app, |store| store.roots())? {
+        let stored = vault.access(app, |store| {
+            store.state(&space_state(access.account, space))
+        })?;
+
+        if let Some(raw) = stored.filter(|_| space != access.space) {
+            spaces.push((space, space_keyset(access, space, &raw)?));
+        }
+    }
+
+    Ok(spaces)
+}
+
 pub fn known_keys(
     vault: &Vault,
     app: &AppHandle,
@@ -232,22 +252,10 @@ pub fn known_keys(
         return Ok(None);
     };
 
-    let mut spaces = Vec::new();
-
-    for (space, _, _) in vault.access(app, |store| store.roots())? {
-        let stored = vault.access(app, |store| {
-            store.state(&space_state(access.account, space))
-        })?;
-
-        if let Some(raw) = stored.filter(|_| space != access.space) {
-            spaces.push((space, space_keyset(&access, space, &raw)?));
-        }
-    }
-
     Ok(Some(Known {
         account: access.account,
         workspace: Zeroizing::new(access.workspace.clone()),
-        spaces,
+        spaces: stored_keysets(vault, app, &access)?,
     }))
 }
 

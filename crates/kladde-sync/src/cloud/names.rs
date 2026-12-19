@@ -8,7 +8,7 @@ pub const ACCOUNT_ZONE: &str = "account";
 
 pub const ACCOUNT_RECORD: &str = "account";
 
-pub const ROTATION_CLOSING: &str = "x.rotation";
+const ROTATION_PREFIX: &str = "x.rotation.";
 
 pub const HEAD: &str = "Head";
 pub const UPDATE: &str = "Update";
@@ -50,7 +50,7 @@ pub enum Name {
     Update(Uuid, i64),
     Counter(Uuid, Uuid, u64),
     Tombstone(Uuid),
-    Closing(Option<Uuid>),
+    Closing(Uuid),
     Other,
 }
 
@@ -98,6 +98,12 @@ pub fn removal(id: Uuid) -> String {
     format!("r.{id}")
 }
 
+pub fn rotation_closing(identity: &[u8; 32]) -> String {
+    let hex: String = identity.iter().map(|byte| format!("{byte:02x}")).collect();
+
+    format!("{ROTATION_PREFIX}{hex}")
+}
+
 pub fn invalid() -> Error {
     Error::Protocol(p::Invalid)
 }
@@ -116,10 +122,6 @@ fn exact_number<T: std::str::FromStr + ToString>(text: &str) -> Option<T> {
 
 impl Name {
     pub fn parse(name: &str) -> Name {
-        if name == ROTATION_CLOSING {
-            return Name::Closing(None);
-        }
-
         let parts: Vec<&str> = name.split('.').collect();
 
         Name::from_parts(&parts).unwrap_or(Name::Other)
@@ -131,7 +133,7 @@ impl Name {
         match (parts.first()?, parts.len()) {
             (&"h", 2) => Some(Name::Head(doc()?)),
             (&"t", 2) => Some(Name::Tombstone(doc()?)),
-            (&"x", 2) => Some(Name::Closing(Some(doc()?))),
+            (&"x", 2) => Some(Name::Closing(doc()?)),
             (&"u", 3) => Some(Name::Update(doc()?, positive(exact_number(parts[2])?)?)),
             (&"c", 4) => Some(Name::Counter(
                 doc()?,

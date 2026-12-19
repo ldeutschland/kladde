@@ -14,18 +14,20 @@ use crate::{
     },
 };
 
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use kladde_crypto::{
     self as c, Key, Purpose,
     password::{self, Cost},
 };
 
 use kladde_protocol::{
-    account::AccountBundle,
+    Certificate,
+    account::{AccountBundle, remove_space_message},
     compat::{self, NOTEBOOK_FORMAT},
     decode, encode,
 };
 
+use std::collections::BTreeSet;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -179,36 +181,118 @@ pub async fn link_cloud_space<D: CloudDb>(
 ) -> Result<(), Error> {
     let created = new_space(access, space)?;
 
-    account_zone::save_space(remote.shared(), space, Some(&created.wrapped), format).await
+    account_zone::save_space(remote.shared(), space, Some(&created.wrapped), format)
+        .await
+        .map_err(|error| match error {
+            Error::Stale => Error::Denied,
+            other => other,
+        })
 }
 
 pub type CloudSpaceList = Vec<(Uuid, Option<Vec<u8>>)>;
 
+pub type KnownKeyset = (Uuid, Zeroizing<Vec<u8>>);
+
+fn known_keyset(known: &[KnownKeyset], space: Uuid) -> Option<&[u8]> {
+    known
+        .iter()
+        .find(|(listed, _)| *listed == space)
+        .map(|(_, set)| set.as_slice())
+}
+
+async fn current_keys<D: CloudDb>(
+    remote: &CloudRemote<D>,
+    access: &Access,
+    space: Uuid,
+    raw: Vec<u8>,
+    known: Option<&[u8]>,
+) -> Result<Vec<u8>, Error> {
+    let raw = match open_space(&access.master, &access.identity, space, &raw) {
+        Ok(_) => raw,
+        Err(_) => repaired_space(remote, access, space, &raw, known).await?,
+    };
+
+    let set = open_space(&access.master, &access.identity, space, &raw)?;
+
+    match known.is_none_or(|known| set.starts_with(known)) {
+        true => Ok(raw),
+        false => Err(Error::Unreadable),
+    }
+}
+
 pub async fn cloud_space_list<D: CloudDb>(
     remote: &CloudRemote<D>,
     access: &Access,
+    known: &[KnownKeyset],
 ) -> Result<CloudSpaceList, Error> {
-    let mut listed = cloud_space_entries(remote).await?;
+    let listed = cloud_space_entries(remote, access.account, &access.identity).await?;
+    let mut checked = Vec::with_capacity(listed.len());
 
-    for (space, keys) in &mut listed {
-        let Some(raw) = keys.as_ref() else {
+    for (space, keys) in listed {
+        let Some(raw) = keys else {
+            checked.push((space, None));
             continue;
         };
 
-        if open_space(&access.master, &access.identity, *space, raw).is_ok() {
-            continue;
-        }
+        let known = known_keyset(known, space);
 
-        *keys = Some(repaired_space(remote, access, *space, raw).await?);
+        match current_keys(remote, access, space, raw, known).await {
+            Ok(raw) => checked.push((space, Some(raw))),
+            Err(Error::Unreadable) if known.is_none() => {}
+            Err(error) => return Err(error),
+        }
     }
 
-    Ok(listed)
+    Ok(checked)
+}
+
+fn proves_removal(
+    identity: &VerifyingKey,
+    account: Uuid,
+    cert: &Certificate,
+    removal: &account_zone::Removal,
+) -> bool {
+    let (Ok(key), Ok(message)) = (
+        c::device_key(identity, account, cert),
+        remove_space_message(account, removal.space),
+    ) else {
+        return false;
+    };
+
+    Signature::from_slice(&removal.proof)
+        .is_ok_and(|signature| key.verify_strict(&message, &signature).is_ok())
+}
+
+async fn verified_removals<D: CloudDb>(
+    remote: &CloudRemote<D>,
+    account: Uuid,
+    identity: &[u8; 32],
+) -> Result<BTreeSet<Uuid>, Error> {
+    let Ok(identity) = VerifyingKey::from_bytes(identity) else {
+        return Ok(BTreeSet::new());
+    };
+
+    let mut removed = BTreeSet::new();
+
+    for removal in account_zone::removals(remote.shared()).await? {
+        let Ok(cert) = account_zone::certificate(remote.shared(), removal.device).await else {
+            continue;
+        };
+
+        if proves_removal(&identity, account, &cert, &removal) {
+            removed.insert(removal.space);
+        }
+    }
+
+    Ok(removed)
 }
 
 pub(super) async fn cloud_space_entries<D: CloudDb>(
     remote: &CloudRemote<D>,
+    account: Uuid,
+    identity: &[u8; 32],
 ) -> Result<CloudSpaceList, Error> {
-    let removed = account_zone::removed_spaces(remote.shared()).await?;
+    let removed = verified_removals(remote, account, identity).await?;
 
     Ok(account_zone::spaces(remote.shared())
         .await?

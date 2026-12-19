@@ -86,9 +86,13 @@ fn open_raw(masters: &[&[u8]], space: Uuid, raw: &[u8]) -> Result<Zeroizing<Vec<
 
 async fn open_spaces<D: CloudDb>(
     remote: &CloudRemote<D>,
+    bundle: &AccountBundle,
+    identity: &VerifyingKey,
     masters: &[&[u8]],
 ) -> Result<Vec<Opened>, Error> {
-    let listed = super::cloud_account::cloud_space_entries(remote).await?;
+    let listed =
+        super::cloud_account::cloud_space_entries(remote, bundle.account, &identity.to_bytes())
+            .await?;
     let mut opened = Vec::with_capacity(listed.len());
 
     for (space, raw) in listed {
@@ -96,9 +100,9 @@ async fn open_spaces<D: CloudDb>(
             continue;
         };
 
-        let set = open_raw(masters, space, &raw)?;
-
-        opened.push(Opened { space, raw, set });
+        if let Ok(set) = open_raw(masters, space, &raw) {
+            opened.push(Opened { space, raw, set });
+        }
     }
 
     Ok(opened)
@@ -119,11 +123,12 @@ async fn close_space<D: CloudDb>(
     };
 
     let relayed = rotation::chain_heads(remote.shared(), &scope).await?;
-    let lists = closings::closings(remote.shared(), &scope).await?;
+    let lists = closings::closings(remote.shared(), &scope, &old.to_bytes()).await?;
     let heads = rotation_heads(account, space, old, current, &relayed, &lists)?;
     let closing = fresh.close(account, space, 0, heads)?;
+    let signed = (closing.heads.as_slice(), closing.proof.as_slice());
 
-    closings::put_rotation(remote.shared(), &scope, &closing.heads, &closing.proof).await
+    closings::put_rotation(remote.shared(), &scope, &fresh.public(), signed).await
 }
 
 async fn write_closings<D: CloudDb>(
@@ -240,7 +245,7 @@ pub async fn rotate_cloud_keys<D: CloudDb>(
     let masters: Vec<&[u8]> = std::iter::once(master.as_slice())
         .chain(older.iter().map(|old| old.as_slice()))
         .collect();
-    let opened = open_spaces(remote, &masters).await?;
+    let opened = open_spaces(remote, &bundle, &identity.verifying_key(), &masters).await?;
     let fresh = Fresh::new();
     let workspace = extend_keyset(&primary, &fresh.public())?;
 
@@ -268,13 +273,20 @@ pub async fn repaired_space<D: CloudDb>(
     access: &Access,
     space: Uuid,
     raw: &[u8],
+    known: Option<&[u8]>,
 ) -> Result<Vec<u8>, Error> {
+    let known = known.ok_or(Error::Unreadable)?;
     let record = account_zone::account_record(remote.shared())
         .await?
         .ok_or(Error::Denied)?;
     let older = retired_masters(&record, access.account, &access.master)?;
     let masters: Vec<&[u8]> = older.iter().map(|old| old.as_slice()).collect();
     let set = open_raw(&masters, space, raw)?;
+
+    if !set.starts_with(known) {
+        return Err(Error::Unreadable);
+    }
+
     let extended = extend_keyset(&set, &access.identity)?;
     let next = encode(&c::wrap(
         &access.master,
@@ -287,7 +299,7 @@ pub async fn repaired_space<D: CloudDb>(
         return Ok(next);
     }
 
-    super::cloud_account::cloud_space_entries(remote)
+    super::cloud_account::cloud_space_entries(remote, access.account, &access.identity)
         .await?
         .into_iter()
         .find(|(listed, _)| *listed == space)

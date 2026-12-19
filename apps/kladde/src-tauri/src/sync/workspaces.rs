@@ -3,7 +3,7 @@ use super::{
     error_messages::{success_or_message, sync_error, to_message},
     icloud::{AppBackend, backend},
     session::backend_access,
-    stored_account::{space_keyset, space_state, unlisted_spaces},
+    stored_account::{space_keyset, space_state, stored_keysets, unlisted_spaces},
 };
 
 use crate::notebook::vault::Vault;
@@ -48,13 +48,21 @@ pub async fn fetch_spaces(client: &reqwest::Client, access: &Access) -> Result<S
     Ok(spaces)
 }
 
-pub async fn listed_spaces(backend: &AppBackend, access: &Access) -> Result<SpaceList, String> {
-    let spaces = match backend {
+pub async fn listed_spaces(
+    vault: &Vault,
+    app: &AppHandle,
+    backend: &AppBackend,
+    access: &Access,
+) -> Result<SpaceList, String> {
+    let remote = match backend {
         Backend::Relay(client) => return fetch_spaces(client, access).await,
-        Backend::Cloud(remote) => account::cloud_space_list(remote, access)
-            .await
-            .map_err(|e| sync_error(&e))?,
+        Backend::Cloud(remote) => remote,
     };
+
+    let known = stored_keysets(vault, app, access)?;
+    let spaces = account::cloud_space_list(remote, access, &known)
+        .await
+        .map_err(|e| sync_error(&e))?;
 
     if spaces.len() > MAX_SPACES {
         return Err("Invalid workspace list".into());
@@ -157,7 +165,7 @@ pub async fn refreshed_spaces(
 ) -> Result<(Access, SpaceList), String> {
     let _guard = sync.share().await;
     let access = backend_access(vault, app, backend).await?;
-    let spaces = listed_spaces(backend, &access).await?;
+    let spaces = listed_spaces(vault, app, backend, &access).await?;
 
     store_space_keys(vault, app, &access, &spaces)?;
 
@@ -179,7 +187,7 @@ pub async fn remote_spaces(
         link_space(&vault, &app, &backend, &access, space).await?;
     }
 
-    let spaces = listed_spaces(&backend, &access).await?;
+    let spaces = listed_spaces(&vault, &app, &backend, &access).await?;
 
     store_space_keys(&vault, &app, &access, &spaces)
 }

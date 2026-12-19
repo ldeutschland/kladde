@@ -1481,8 +1481,8 @@ const copy = {
     "All account keys are renewed for this. The removed device does not know the new keys; all other devices have to sign in again afterwards.",
   ],
   icloudRevokeDetail: [
-    "Dafür werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an. Entferne das Gerät auch aus deinem Apple Account, damit es nichts mehr in iCloud schreiben kann.",
-    "All account keys are renewed for this, and you choose a new Kladde password. The removed device knows neither; all other devices sign in again with the new password afterwards. Also remove the device from your Apple Account so it can no longer write to iCloud.",
+    "Entferne das Gerät zuerst aus deinem Apple Account: Solange es dort angemeldet ist, kann es weiter in iCloud schreiben und den Schlüsselwechsel blockieren. Danach werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an.",
+    "First remove the device from your Apple Account: while it is signed in there, it can keep writing to iCloud and block the key change. Then all account keys are renewed, and you choose a new Kladde password. The removed device knows neither; all other devices sign in again with the new password afterwards.",
   ],
   removeDevice: ["Gerät entfernen", "Remove device"],
   signInAgain: ["Neu anmelden", "Sign in again"],

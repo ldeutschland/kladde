@@ -42,11 +42,12 @@ pub(super) fn confirmed_phrase(
         .map_err(|_| "Recovery")?
         .take()
         .ok_or("Recovery missing")?;
-    let words = c::recovery(&key).map_err(to_message)?;
+    let words = Zeroizing::new(c::recovery(&key).map_err(to_message)?);
     let parts: Vec<_> = words.split_whitespace().collect();
-    let confirm = confirm.ok_or("Recovery confirmation missing")?;
+    let (first, second) = confirm.ok_or("Recovery confirmation missing")?;
+    let (first, second) = (Zeroizing::new(first), Zeroizing::new(second));
 
-    if parts[a] != confirm.0.trim() || parts[b] != confirm.1.trim() {
+    if parts[a] != first.trim() || parts[b] != second.trim() {
         return Err("Recovery confirmation incorrect".into());
     }
 

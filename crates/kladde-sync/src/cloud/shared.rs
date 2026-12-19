@@ -15,12 +15,13 @@ const FETCH_BATCH: usize = 200;
 
 const LONGEST_PAUSE: u64 = 3600;
 
-const MAX_COLLECTED: usize = 4_000_000;
+const MAX_COLLECTED: usize = 1_000_000;
+
+const MAX_PAGES: usize = 10_000;
 
 #[derive(Default)]
 pub struct Collected {
     pub changed: Vec<Record>,
-    pub deleted: Vec<String>,
     pub token: Vec<u8>,
 }
 
@@ -202,11 +203,14 @@ impl<D: CloudDb> Shared<D> {
         let mut collected = Collected::default();
         let mut token = from.map(<[u8]>::to_vec);
 
-        loop {
+        for _ in 0..MAX_PAGES {
             let page = self.changes(zone, token.as_deref(), keys).await?;
 
+            if page.more && token.as_deref() == Some(page.token.as_slice()) {
+                return Err(Failure::Limit);
+            }
+
             collected.changed.extend(page.changed);
-            collected.deleted.extend(page.deleted);
             token = Some(page.token);
 
             if collected.changed.len() > MAX_COLLECTED {
@@ -219,6 +223,8 @@ impl<D: CloudDb> Shared<D> {
                 return Ok(collected);
             }
         }
+
+        Err(Failure::Limit)
     }
 
     pub async fn ensure_account_zone(&self) -> Result<(), Error> {
