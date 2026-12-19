@@ -10,6 +10,7 @@ vi.mock("../../src/platform/native", () => ({
   rawCommand: vi.fn(async () => crypto.randomUUID()),
 }));
 
+const { command } = await import("../../src/platform/native");
 const { Notebook } = await import("../../src/notebook/notebook");
 const { addFile, createFolder } = await import("../../src/drive/drive");
 const {
@@ -142,6 +143,20 @@ describe("drive search answers", () => {
     await expect(
       searchDrive(drive, "x", NO_FILTERS, null, 0, "Drive"),
     ).rejects.toThrow();
+  });
+
+  it("cut a long query without splitting an emoji at the limit", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const searched = vi.mocked(command);
+
+    answers.set("drive_search", { hits: [], pending: 0 });
+    searched.mockClear();
+    await searchDrive(drive, `${"a".repeat(255)}😀b`, NO_FILTERS, null, 0, "");
+
+    const [, args] = searched.mock.calls[0] as [string, { query: string }];
+
+    expect(args.query).toBe("a".repeat(255));
+    expect(args.query.isWellFormed()).toBe(true);
   });
 });
 
