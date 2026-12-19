@@ -461,10 +461,21 @@ private final class Chrome: NSObject {
     private func canSwipe(_ gesture: UIPanGestureRecognizer) -> Bool {
         let stacked = state?.top == "page" || (state?.top == "folder" && state?.behind != nil)
         guard let host, swipe == nil, web != nil, stacked, state?.bar == true else { return false }
-        let start = gesture.location(in: host).x - gesture.translation(in: host).x
+        let location = gesture.location(in: host)
+        let travel = gesture.translation(in: host)
+        let start = CGPoint(x: location.x - travel.x, y: location.y - travel.y)
         let velocity = gesture.velocity(in: host)
-        let reachable = start <= Measure.swipeEdge || (state?.wide == true && !typing)
-        return reachable && velocity.x > abs(velocity.y)
+        let reachable = start.x <= Measure.swipeEdge || (state?.wide == true && !typing)
+        return reachable && velocity.x > abs(velocity.y) && !scrolledAside(host.hitTest(start, with: nil))
+    }
+
+    private func scrolledAside(_ touched: UIView?) -> Bool {
+        var view = touched
+        while let current = view, current !== host {
+            if let scroll = current as? UIScrollView, scroll.contentOffset.x > 0 { return true }
+            view = current.superview
+        }
+        return false
     }
 
     @objc private func swipeBack(_ gesture: UIPanGestureRecognizer) {
