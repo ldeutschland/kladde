@@ -40,6 +40,7 @@ Kladde runs on Macs with macOS 26 or later and on iPhones with iOS 26 or later, 
   - [Devices and sessions](#devices-and-sessions)
   - [Changing the password, recovery and removing devices](#changing-the-password-recovery-and-removing-devices)
   - [What the relay can see](#what-the-relay-can-see)
+  - [iCloud sync](#icloud-sync)
 - [Self-hosting the relay server](#self-hosting-the-relay-server)
   - [Requirements](#requirements)
   - [Setup](#setup)
@@ -54,6 +55,7 @@ Kladde runs on Macs with macOS 26 or later and on iPhones with iOS 26 or later, 
 - [Building the app](#building-the-app)
   - [Mac app](#mac-app)
   - [iPhone app](#iphone-app)
+  - [iCloud](#icloud)
 - [Tests](#tests)
   - [Fuzzing](#fuzzing)
 - [Repository layout](#repository-layout)
@@ -145,6 +147,7 @@ AI is optional and off by default. It is switched on per notebook.
 ### Sync
 
 - **End-to-end encrypted sync** between your own devices through a relay you host yourself. Each device chooses which notebooks it syncs and whether it syncs the Drive. See [How the encryption works](#how-the-encryption-works) and [Self-hosting the relay server](#self-hosting-the-relay-server).
+- **iCloud sync** instead of a relay: the same end-to-end encrypted data, notebooks and the Drive, in Kladde's private CloudKit database in your iCloud account. See [iCloud sync](#icloud-sync).
 - **Devices** can be listed and removed, notebooks removed from the server, and the account deleted together with its data on the server
 
 ## Screenshots
@@ -288,6 +291,21 @@ To work, it **does** see:
 When you remove a notebook from the server, the relay deletes what it stored for it, but it sees which workspace ID was removed and when. A notebook that is uploaded again keeps its ID, so the relay can tell it is the same one.
 
 For the Drive, the relay also sees how many 8 MiB parts each file has. The device that holds a file's parts derives its search data once (recognized text, image labels and a small thumbnail) and uploads it encrypted like the file itself, padded to a rounded size. The relay therefore sees one or two extra blobs per file, never the text, the labels or the picture.
+
+### iCloud sync
+
+Instead of a relay, devices can sync through Kladde's private CloudKit database in your iCloud account. An account uses either a relay or iCloud; the relay works exactly as described above. Builds offer iCloud only when they were made with an iCloud container (see [iCloud](#icloud)).
+
+- **Same data:** iCloud receives the same encrypted updates, snapshots, attachment parts, texts, signed deletions and closing lists the relay would. Each notebook and the Drive get two record zones of their own, plus one zone for the account. Besides the encrypted data, record names and fields only hold IDs, sequence numbers, sizes, digests, certificates and signatures, never content, titles or file names.
+- **Password and recovery phrase:** without a server there is no OPAQUE, so the master key is stored in iCloud wrapped twice: with a key derived from your Kladde password via Argon2id (128 MiB, 4 passes, random salt) and with the recovery phrase. Whoever obtains this record, Apple or someone with access to your Apple Account, can try passwords offline at the cost of one Argon2id run per guess. Choose a long password; the app requires at least 12 characters.
+- **Checks on the devices:** what the relay enforces, each device does itself with conditional, atomic CloudKit saves: one sequence number per change, no duplicated pushes, history kept from the last checkpoint on, deletions and notebook removals only with a device signature. As with the relay, a change is only accepted if it is signed by a device whose certificate is valid for the current identity key.
+- **Changing the password, recovery and removing devices** work as described above; the device writes the closing lists and the new keys to iCloud itself. Removing a device also needs a new Kladde password. Every device checks on each connect whether it was removed. A removed device that is still signed in to your Apple Account can keep writing records: the other devices discard them, but the affected page stops syncing until you also remove the device from your Apple Account.
+- **Your Apple Account:** Kladde remembers which Apple Account iCloud sync was set up with and checks it before it talks to CloudKit. If another Apple Account signs in, sync stops instead of uploading into it. Signing in with the earlier account resumes sync; to move to the new account, disconnect and set up iCloud sync again.
+- **Changes from other devices** arrive through silent pushes from a CloudKit subscription. Their delivery is not guaranteed, so the app also checks the open notebook every 30 seconds and the others every 5 minutes.
+- **Background uploads (iPhone):** waiting Drive parts are handed to long-lived CloudKit operations that keep running after you leave the app, following the cellular and Low Data Mode settings. When you return, Kladde checks which parts arrived.
+- **Deleted iCloud data:** if Kladde's data in iCloud is deleted, for example in the iCloud settings, everything stays on the device and Kladde asks whether to upload it again or turn sync off.
+
+Apple, or anyone with access to your Apple Account, **cannot** read anything the relay cannot read. They **can** see the same kind of metadata (IDs, sizes, when something changes, how much is stored), and they can delete or damage records. Kladde rejects records it cannot verify, and the copies on your devices stay.
 
 ## Self-hosting the relay server
 
@@ -516,6 +534,8 @@ open target/release/bundle/macos/Kladde.app
 | `KLADDE_MAC_PROVISIONING_PROFILE` | Provisioning profile of the app. With it, the database key is stored in the Data Protection keychain, without it in the login keychain. Needs `APPLE_TEAM_ID` |
 | `KLADDE_MAC_DRIVE_PROVISIONING_PROFILE` | Provisioning profile of the Finder extension |
 | `KLADDE_MAC_IDENTIFIER` | Another bundle ID, for example to run a build next to an installed Kladde. Needs `APPLE_TEAM_ID` |
+| `KLADDE_ICLOUD_CONTAINER` | Offers [iCloud sync](#icloud-sync) with this CloudKit container, for example `iCloud.de.kladde.notebook`, and adds the iCloud and push entitlements. Needs `APPLE_TEAM_ID` and a provisioning profile that allows the container |
+| `KLADDE_ICLOUD_ENVIRONMENT` | `Development` or `Production` (the default): the CloudKit environment of this build |
 
 The Finder integration is only offered when `Kladde.app` is in `/Applications`: the sandboxed extension checks the app's signature and cannot read an app anywhere else.
 
@@ -527,6 +547,12 @@ Set your own development team in Xcode first.
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 pnpm tauri ios run --release --open
 ```
+
+### iCloud
+
+1. In your Apple Developer account, create an iCloud container, for example `iCloud.de.kladde.notebook`, enable iCloud with CloudKit and Push Notifications for the app IDs, and create the provisioning profiles again.
+2. Build with `KLADDE_ICLOUD_CONTAINER` set to the container in the environment of the build, for example `KLADDE_ICLOUD_CONTAINER=iCloud.de.kladde.notebook pnpm tauri ios run --release`. On the Mac, add `KLADDE_ICLOUD_ENVIRONMENT=Development` while testing. On the iPhone, add the capabilities iCloud (CloudKit, with the container), Push Notifications and Background Modes → Remote notifications to the app target in Xcode; `scripts/release-ios.sh` adds them by itself for store builds. In the Development environment, CloudKit creates Kladde's record types on first use.
+3. Before the first release with iCloud, and before every release that adds record types or fields, deploy the schema to Production in the CloudKit Console. Production only accepts additions: record types and fields cannot be removed there, and saving a field it does not know fails.
 
 ## Tests
 
@@ -543,12 +569,13 @@ python3 scripts/licenses.py --check
 | --- | --- |
 | `scripts/test-relay.sh` | The relay against an empty, disposable PostgreSQL database given as `TEST_DATABASE_URL`, including a backup and restore |
 | `scripts/test-postgres-container.sh` | The same against a throwaway PostgreSQL container (needs Docker) |
+| `scripts/test-cloud.sh` | The sync engine's scenarios against the CloudKit relay of iCloud sync, backed by an in-memory CloudKit fake |
 | `scripts/test-simulator.sh` | The iPhone tests in a booted simulator given as `SIMULATOR_ID` |
 | `scripts/build-native-pair.sh`, `scripts/test-native-pair.sh` | Offline sync and encrypted restore between the Mac app and an iPhone simulator through a local relay |
 
 ### Fuzzing
 
-The 23 fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, headers and handshakes, envelopes, sync cursors and key sets, wrapped keys, encrypted files and backups, items from the share extension, web pages, addresses and messages for clips, Yjs updates and snapshots, notebook restores and searches, Office documents, download names, Drive file versions, and the texts, image labels and thumbnails that one device derives from a Drive file for the others. They need a nightly toolchain and cargo-fuzz:
+The 24 fuzz targets in `fuzz/fuzz_targets` cover the code that reads untrusted input: relay messages, headers and handshakes, CloudKit records of iCloud sync, envelopes, sync cursors and key sets, wrapped keys, encrypted files and backups, items from the share extension, web pages, addresses and messages for clips, Yjs updates and snapshots, notebook restores and searches, Office documents, download names, Drive file versions, and the texts, image labels and thumbnails that one device derives from a Drive file for the others. They need a nightly toolchain and cargo-fuzz:
 
 ```sh
 rustup toolchain install nightly
@@ -568,7 +595,7 @@ Without arguments the script runs every target for `FUZZ_SECONDS` (60 by default
 | `apps/kladde/browser-extension` | Browser extension for web clips |
 | `crates/kladde-crypto` | Encryption, key derivation, OPAQUE and backups |
 | `crates/kladde-store` | Local database (SQLCipher), search and Drive storage |
-| `crates/kladde-sync` | Accounts, keys and the sync engine |
+| `crates/kladde-sync` | Accounts, keys, the sync engine and the CloudKit relay for iCloud sync |
 | `crates/kladde-protocol` | Messages between app and relay |
 | `crates/kladde-files` | Text, image labels and thumbnails from PDFs, images and Office files |
 | `crates/kladde-clip` | Fetching web pages and turning them into clips |
