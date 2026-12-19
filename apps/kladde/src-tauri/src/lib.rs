@@ -109,6 +109,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     #[cfg(target_os = "ios")]
     attachments::downloads_folder::discard_shared(app.handle());
     sync::icloud::sweep();
+    sync::icloud::listen(app.handle());
     sync::live_watch::start(app.handle().clone());
     sync::drive_sync::start(app.handle().clone());
     platform::menu_bar::start(app.handle().clone());

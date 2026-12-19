@@ -3,7 +3,10 @@ use super::{
     account_setup::confirmed_phrase,
     cloudkit::CloudStatus,
     error_messages::sync_error,
-    icloud::{IcloudRemote, mark_icloud, offered, remote, status, uses_icloud},
+    icloud::{
+        IcloudRemote, mark_icloud, offered, remember_identity, remote, status, subscribe,
+        uses_icloud,
+    },
     stored_account::{confirms_expected_keys, save_account, stored_access},
 };
 
@@ -25,6 +28,8 @@ use zeroize::Zeroizing;
 const SHORTEST_PASSWORD: usize = 12;
 
 const LONGEST_PASSWORD: usize = 1024;
+
+const SIGNED_OUT: &str = "sync:icloud_signed_out";
 
 #[derive(serde::Serialize)]
 pub struct IcloudState {
@@ -164,12 +169,15 @@ async fn signed_in(
     }
 }
 
-async fn ready_icloud(app: &AppHandle) -> Result<IcloudRemote, String> {
+async fn ready_icloud(app: &AppHandle) -> Result<(IcloudRemote, String), String> {
     if status().await? != CloudStatus::Available {
-        return Err("sync:icloud_signed_out".into());
+        return Err(SIGNED_OUT.into());
     }
 
-    remote(app)
+    let remote = remote(app)?;
+    let identity = remote.db().identity().await.map_err(|_| SIGNED_OUT)?;
+
+    Ok((remote, identity))
 }
 
 fn previous_cloud_access(vault: &Vault, app: &AppHandle) -> Result<Option<Access>, String> {
@@ -190,7 +198,7 @@ pub async fn icloud_connect(
     space: Uuid,
     input: IcloudInput,
 ) -> Result<Uuid, String> {
-    let remote = ready_icloud(&app).await?;
+    let (remote, identity) = ready_icloud(&app).await?;
     let _guard = sync.hold().await;
     let previous = previous_cloud_access(&vault, &app)?;
     let auth = signed_in(&remote, &sync, space, input, previous.as_ref()).await?;
@@ -201,10 +209,12 @@ pub async fn icloud_connect(
 
     crate::attachments::uploads::change_access(&app, || {
         save_account(&vault, &app, &auth, &spaces, confirms_expected)?;
+        remember_identity(&vault, &app, &identity)?;
 
         mark_icloud(&vault, &app)
     })?;
     vault.access(&app, |store| engine::remember_fresh_sign_in(store, &auth))?;
+    subscribe(app.clone());
 
     Ok(auth.space)
 }

@@ -126,7 +126,7 @@ test("removes a device from iCloud only with a new Kladde password", async ({
   await page.getByRole("button", { name: "Geräte" }).click();
   await page.getByRole("button", { name: "Entfernen", exact: true }).click();
   await expect(
-    page.getByText("Entferne das Gerät auch aus deiner Apple-ID"),
+    page.getByText("Entferne das Gerät auch aus deinem Apple Account"),
   ).toBeVisible();
   await page
     .getByRole("dialog")

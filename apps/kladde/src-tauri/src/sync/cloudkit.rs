@@ -1,7 +1,13 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use kladde_sync::cloud::{Changes, CloudDb, Failure, Modify, Record, Value};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ffi::c_void, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    ffi::c_void,
+    path::PathBuf,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
 use tokio::sync::oneshot;
 
 pub const CONTAINER: Option<&str> = option_env!("KLADDE_ICLOUD_CONTAINER");
@@ -10,12 +16,82 @@ const MAX_REPLY: usize = 128 * 1024 * 1024;
 
 const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
+const MAX_IDENTITY: usize = 255;
+
 type Replied = extern "C" fn(*mut c_void, *const u8, usize);
+
+pub type Signal = extern "C" fn();
 
 unsafe extern "C" {
     fn kladde_cloud_call(request: *const u8, length: usize, context: *mut c_void, reply: Replied);
 
+    fn kladde_cloud_listen(pushed: Signal, account_changed: Signal);
+
     fn kladde_cloud_sweep();
+}
+
+struct Binding {
+    expected: Option<String>,
+    confirmed: bool,
+    generation: u64,
+}
+
+static BINDING: Mutex<Binding> = Mutex::new(Binding {
+    expected: None,
+    confirmed: false,
+    generation: 0,
+});
+
+fn binding() -> MutexGuard<'static, Binding> {
+    BINDING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn bind_identity(expected: Option<String>) {
+    let mut binding = binding();
+
+    binding.expected = expected;
+    binding.confirmed = false;
+    binding.generation += 1;
+}
+
+pub fn identity_changed() {
+    let mut binding = binding();
+
+    binding.confirmed = false;
+    binding.generation += 1;
+}
+
+pub fn identity_confirmed() -> bool {
+    let binding = binding();
+
+    binding.expected.is_none() || binding.confirmed
+}
+
+fn unconfirmed() -> Option<(String, u64)> {
+    let binding = binding();
+
+    match &binding.expected {
+        Some(expected) if !binding.confirmed => Some((expected.clone(), binding.generation)),
+        _ => None,
+    }
+}
+
+fn confirm(generation: u64) {
+    let mut binding = binding();
+
+    if binding.generation == generation {
+        binding.confirmed = true;
+    }
+}
+
+fn valid_identity(identity: &str) -> bool {
+    !identity.is_empty()
+        && identity.len() <= MAX_IDENTITY
+        && identity.chars().all(|letter| letter.is_ascii_graphic())
+}
+
+pub fn listen(pushed: Signal, account_changed: Signal) {
+    unsafe { kladde_cloud_listen(pushed, account_changed) };
 }
 
 #[derive(Serialize, Deserialize)]
@@ -92,6 +168,8 @@ struct Answer {
     status: Option<String>,
     #[serde(default)]
     zones: Option<Vec<String>>,
+    #[serde(default)]
+    identity: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +297,10 @@ pub fn submit_detached(
     records: Vec<Record>,
     cellular: bool,
 ) -> bool {
+    if !identity_confirmed() {
+        return false;
+    }
+
     let Ok(save) = records
         .into_iter()
         .map(wire_record)
@@ -279,6 +361,35 @@ impl SwiftCloudDb {
             _ => CloudStatus::Unknown,
         })
     }
+
+    pub async fn identity(&self) -> Result<String, Failure> {
+        let answer = call(&self.request("identity", None)).await?;
+
+        answer
+            .identity
+            .filter(|identity| valid_identity(identity))
+            .ok_or(Failure::Refused)
+    }
+
+    async fn verified(&self) -> Result<(), Failure> {
+        let Some((expected, generation)) = unconfirmed() else {
+            return Ok(());
+        };
+
+        if self.identity().await? != expected {
+            return Err(Failure::Account);
+        }
+
+        confirm(generation);
+
+        Ok(())
+    }
+
+    pub async fn subscribe(&self) -> Result<(), Failure> {
+        self.verified().await?;
+
+        call(&self.request("subscribe", None)).await.map(drop)
+    }
 }
 
 impl CloudDb for SwiftCloudDb {
@@ -288,6 +399,7 @@ impl CloudDb for SwiftCloudDb {
         names: &[String],
         keys: Option<&[&'static str]>,
     ) -> Result<Vec<Option<Record>>, Failure> {
+        self.verified().await?;
         let request = Request {
             names: Some(names),
             keys: keys.map(<[&str]>::to_vec),
@@ -303,6 +415,7 @@ impl CloudDb for SwiftCloudDb {
     }
 
     async fn modify(&self, modify: Modify) -> Result<(), Failure> {
+        self.verified().await?;
         let save = modify
             .save
             .into_iter()
@@ -325,6 +438,7 @@ impl CloudDb for SwiftCloudDb {
         token: Option<&[u8]>,
         keys: &[&'static str],
     ) -> Result<Changes, Failure> {
+        self.verified().await?;
         let request = Request {
             keys: Some(keys.to_vec()),
             token: token.map(|token| STANDARD.encode(token)),
@@ -348,21 +462,52 @@ impl CloudDb for SwiftCloudDb {
     }
 
     async fn create_zone(&self, zone: &str) -> Result<(), Failure> {
+        self.verified().await?;
         call(&self.request("createZone", Some(zone)))
             .await
             .map(drop)
     }
 
     async fn delete_zone(&self, zone: &str) -> Result<(), Failure> {
+        self.verified().await?;
         call(&self.request("deleteZone", Some(zone)))
             .await
             .map(drop)
     }
 
     async fn zones(&self) -> Result<Vec<String>, Failure> {
+        self.verified().await?;
         call(&self.request("zones", None))
             .await?
             .zones
             .ok_or(Failure::Refused)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_change_needs_a_fresh_check_of_the_apple_account() {
+        bind_identity(Some("_a1b2".into()));
+        assert!(!identity_confirmed());
+        let (expected, before) = unconfirmed().unwrap();
+
+        assert_eq!(expected, "_a1b2");
+        identity_changed();
+        confirm(before);
+        assert!(!identity_confirmed());
+        let (_, current) = unconfirmed().unwrap();
+
+        confirm(current);
+        assert!(identity_confirmed());
+        assert!(unconfirmed().is_none());
+        bind_identity(None);
+        assert!(identity_confirmed());
+        assert!(valid_identity("_0123abcdef"));
+        assert!(!valid_identity(""));
+        assert!(!valid_identity("_a b"));
+        assert!(!valid_identity(&"x".repeat(MAX_IDENTITY + 1)));
     }
 }

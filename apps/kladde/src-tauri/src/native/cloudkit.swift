@@ -1,11 +1,19 @@
 import CloudKit
 import Foundation
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 typealias CloudReply = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
+typealias CloudSignal = @convention(c) () -> Void
 
 private let maxRequestBytes = 64 * 1024 * 1024
 private let pageSize = 400
 private let incomingFolder = "cloudkit-in"
+private let subscriptionID = "kladde-changes"
+private let pushGrace: TimeInterval = 10
 
 private struct WireValue: Codable {
     var int: Int64?
@@ -51,6 +59,7 @@ private struct Reply: Encodable {
     var more: Bool?
     var status: String?
     var zones: [String]?
+    var identity: String?
 }
 
 private final class Answer {
@@ -387,6 +396,82 @@ private func account(_ container: CKContainer, _ answer: Answer) {
     }
 }
 
+private func identity(_ container: CKContainer, _ answer: Answer) {
+    container.fetchUserRecordID { id, error in
+        if let error { return answer.send(Reply(failure: wireFailure(error))) }
+        guard let id else { return answer.fail("account") }
+        answer.send(Reply(identity: id.recordName))
+    }
+}
+
+private func subscribe(_ database: CKDatabase, _ answer: Answer) {
+    let subscription = CKDatabaseSubscription(subscriptionID: subscriptionID)
+    let notification = CKSubscription.NotificationInfo()
+    notification.shouldSendContentAvailable = true
+    subscription.notificationInfo = notification
+    let operation = CKModifySubscriptionsOperation(subscriptionsToSave: [subscription], subscriptionIDsToDelete: nil)
+    operation.modifySubscriptionsResultBlock = { result in
+        guard case .failure(let error) = result else { return answer.send(Reply()) }
+        answer.send(Reply(failure: wireFailure(error)))
+    }
+    run(operation, in: database)
+}
+
+private enum Signals {
+    static let lock = NSLock()
+    static var pushed: CloudSignal?
+    static var accountChanged: CloudSignal?
+
+    static func keep(pushed: CloudSignal, accountChanged: CloudSignal) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let first = self.pushed == nil
+        self.pushed = pushed
+        self.accountChanged = accountChanged
+        return first
+    }
+
+    static func send(_ pick: () -> CloudSignal?) {
+        lock.lock()
+        let signal = pick()
+        lock.unlock()
+        signal?()
+    }
+}
+
+private func received(_ info: NSDictionary) {
+    guard let payload = info as? [AnyHashable: Any],
+          let notification = CKNotification(fromRemoteNotificationDictionary: payload),
+          notification.subscriptionID == subscriptionID
+    else { return }
+    Signals.send { Signals.pushed }
+}
+
+#if os(iOS)
+private func hookPushes() {
+    guard let delegate = UIApplication.shared.delegate else { return }
+    let selector = #selector(
+        UIApplicationDelegate.application(_:didReceiveRemoteNotification:fetchCompletionHandler:))
+    let handle: @convention(block) (AnyObject, UIApplication, NSDictionary, @escaping (UIBackgroundFetchResult) -> Void) -> Void = {
+        _, _, info, done in
+        received(info)
+        DispatchQueue.main.asyncAfter(deadline: .now() + pushGrace) { done(.newData) }
+    }
+    class_addMethod(object_getClass(delegate), selector, imp_implementationWithBlock(handle), "v@:@@@?")
+    UIApplication.shared.registerForRemoteNotifications()
+}
+#elseif os(macOS)
+private func hookPushes() {
+    guard let delegate = NSApplication.shared.delegate else { return }
+    let selector = #selector(NSApplicationDelegate.application(_:didReceiveRemoteNotification:))
+    let handle: @convention(block) (AnyObject, NSApplication, NSDictionary) -> Void = { _, _, info in
+        received(info)
+    }
+    class_addMethod(object_getClass(delegate), selector, imp_implementationWithBlock(handle), "v@:@@")
+    NSApplication.shared.registerForRemoteNotifications()
+}
+#endif
+
 private func dispatch(_ request: Request, _ answer: Answer) {
     let container = Containers.named(request.container)
     let database = container.privateCloudDatabase
@@ -397,6 +482,8 @@ private func dispatch(_ request: Request, _ answer: Answer) {
     case "createZone": zones(request, database, answer, saving: true)
     case "deleteZone": zones(request, database, answer, saving: false)
     case "account": account(container, answer)
+    case "identity": identity(container, answer)
+    case "subscribe": subscribe(database, answer)
     case "zones": allZones(database, answer)
     default: answer.fail("refused")
     }
@@ -414,6 +501,15 @@ func cloudCall(
     let data = Data(bytes: request, count: length)
     guard let decoded = try? JSONDecoder().decode(Request.self, from: data) else { return answer.fail("refused") }
     dispatch(decoded, answer)
+}
+
+@_cdecl("kladde_cloud_listen")
+func cloudListen(_ pushed: CloudSignal, _ accountChanged: CloudSignal) {
+    guard Signals.keep(pushed: pushed, accountChanged: accountChanged) else { return }
+    NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: nil) { _ in
+        Signals.send { Signals.accountChanged }
+    }
+    DispatchQueue.main.async { hookPushes() }
 }
 
 @_cdecl("kladde_cloud_sweep")

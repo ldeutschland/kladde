@@ -1481,8 +1481,8 @@ const copy = {
     "All account keys are renewed for this. The removed device does not know the new keys; all other devices have to sign in again afterwards.",
   ],
   icloudRevokeDetail: [
-    "Dafür werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an. Entferne das Gerät auch aus deiner Apple-ID, damit es nichts mehr in iCloud schreiben kann.",
-    "All account keys are renewed for this, and you choose a new Kladde password. The removed device knows neither; all other devices sign in again with the new password afterwards. Also remove the device from your Apple ID so it can no longer write to iCloud.",
+    "Dafür werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an. Entferne das Gerät auch aus deinem Apple Account, damit es nichts mehr in iCloud schreiben kann.",
+    "All account keys are renewed for this, and you choose a new Kladde password. The removed device knows neither; all other devices sign in again with the new password afterwards. Also remove the device from your Apple Account so it can no longer write to iCloud.",
   ],
   removeDevice: ["Gerät entfernen", "Remove device"],
   signInAgain: ["Neu anmelden", "Sign in again"],
@@ -2396,8 +2396,8 @@ const copy = {
     "The password needs at least 12 characters.",
   ],
   syncIcloudSignedOutDetail: [
-    "Dieses Gerät ist nicht bei iCloud angemeldet. Melde dich in den Systemeinstellungen an.",
-    "This device is not signed in to iCloud. Sign in in System Settings.",
+    "Dieses Gerät ist nicht bei iCloud angemeldet, oder es ist ein anderer Apple Account angemeldet als beim Einrichten. Melde dich in den Systemeinstellungen mit dem bisherigen Apple Account an, oder trenne iCloud-Sync und richte es für den neuen neu ein.",
+    "This device is not signed in to iCloud, or a different Apple Account is signed in than at setup. Sign in with the previous Apple Account in System Settings, or disconnect iCloud sync and set it up again for the new one.",
   ],
   syncIcloudResetDetail: [
     "Kladdes Daten in iCloud wurden gelöscht, etwa in der iCloud-Speicherverwaltung. Deine Daten auf diesem Gerät sind noch da. Trenne iCloud und richte es neu ein, um sie wieder hochzuladen.",

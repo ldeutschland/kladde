@@ -1,12 +1,17 @@
-use super::cloudkit::{CloudStatus, SwiftCloudDb};
+use super::cloudkit::{self, CloudStatus, SwiftCloudDb, bind_identity};
 use super::error_messages::to_message;
+use super::{drive_sync, live_watch};
 use crate::notebook::vault::Vault;
 use kladde_sync::{
     Backend,
     cloud::{CloudRemote, Memo},
 };
 
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
+
 use tauri::{AppHandle, Manager};
 
 pub type IcloudRemote = CloudRemote<SwiftCloudDb>;
@@ -15,6 +20,8 @@ pub type AppBackend = Backend<SwiftCloudDb>;
 
 const BACKEND_KEY: &str = "account-backend";
 
+const IDENTITY_KEY: &str = "icloud-identity";
+
 const ICLOUD: &[u8] = b"icloud";
 
 const OUTGOING: &str = "cloudkit-out";
@@ -22,6 +29,10 @@ const OUTGOING: &str = "cloudkit-out";
 const UNAVAILABLE: &str = "iCloud is not available in this build";
 
 static REMOTE: OnceLock<IcloudRemote> = OnceLock::new();
+
+static IDENTITY_LOADED: AtomicBool = AtomicBool::new(false);
+
+static LISTENING: OnceLock<AppHandle> = OnceLock::new();
 
 struct VaultMemo {
     app: AppHandle,
@@ -55,8 +66,37 @@ pub fn offered() -> bool {
     SwiftCloudDb::configured().is_some()
 }
 
+fn load_identity(app: &AppHandle) -> Result<(), String> {
+    if IDENTITY_LOADED.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+
+    let vault = app.state::<Vault>();
+    let stored = vault.access(app, |store| store.state(IDENTITY_KEY))?;
+    let expected = stored
+        .map(|bytes| String::from_utf8(bytes).map_err(|_| UNAVAILABLE))
+        .transpose()?;
+
+    bind_identity(expected);
+    IDENTITY_LOADED.store(true, Ordering::SeqCst);
+
+    Ok(())
+}
+
+pub fn remember_identity(vault: &Vault, app: &AppHandle, identity: &str) -> Result<(), String> {
+    vault.access(app, |store| {
+        store.set_state(IDENTITY_KEY, identity.as_bytes())
+    })?;
+    bind_identity(Some(identity.into()));
+    IDENTITY_LOADED.store(true, Ordering::SeqCst);
+
+    Ok(())
+}
+
 pub fn remote(app: &AppHandle) -> Result<IcloudRemote, String> {
     let db = SwiftCloudDb::configured().ok_or(UNAVAILABLE)?;
+
+    load_identity(app)?;
 
     if let Some(known) = REMOTE.get() {
         return Ok(known.clone());
@@ -85,7 +125,15 @@ pub fn mark_icloud(vault: &Vault, app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn forget_icloud(vault: &Vault, app: &AppHandle) -> Result<(), String> {
-    vault.access(app, |store| store.clear_state(BACKEND_KEY))
+    vault.access(app, |store| {
+        store.clear_state(BACKEND_KEY)?;
+
+        store.clear_state(IDENTITY_KEY)
+    })?;
+    bind_identity(None);
+    IDENTITY_LOADED.store(true, Ordering::SeqCst);
+
+    Ok(())
 }
 
 pub fn backend(vault: &Vault, app: &AppHandle) -> Result<AppBackend, String> {
@@ -106,6 +154,49 @@ pub async fn status() -> Result<CloudStatus, String> {
 
 pub fn sweep() {
     if offered() {
-        super::cloudkit::sweep_incoming();
+        cloudkit::sweep_incoming();
     }
+}
+
+pub fn listen(app: &AppHandle) {
+    if !offered() || LISTENING.set(app.clone()).is_err() {
+        return;
+    }
+
+    cloudkit::listen(pushed, account_changed);
+    subscribe(app.clone());
+}
+
+pub fn subscribe(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        if !uses_icloud(&app.state::<Vault>(), &app).unwrap_or(false) {
+            return;
+        }
+
+        if let Ok(remote) = remote(&app) {
+            let _ = remote.db().subscribe().await;
+        }
+    });
+}
+
+fn changed_remotely() {
+    let Some(app) = LISTENING.get().cloned() else {
+        return;
+    };
+
+    tauri::async_runtime::spawn(async move {
+        if uses_icloud(&app.state::<Vault>(), &app).unwrap_or(false) {
+            live_watch::icloud_changed(&app);
+            drive_sync::wake();
+        }
+    });
+}
+
+extern "C" fn pushed() {
+    changed_remotely();
+}
+
+extern "C" fn account_changed() {
+    cloudkit::identity_changed();
+    changed_remotely();
 }
