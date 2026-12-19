@@ -6,8 +6,6 @@
 
 **An encrypted, local-first notebook and file storage for Mac and iPhone.**
 
-![macOS 26](https://img.shields.io/badge/macOS-26-111111?logo=apple&logoColor=white)
-![iOS 26](https://img.shields.io/badge/iOS-26-111111?logo=apple&logoColor=white)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2f6f9f)
 
 <a href="https://apps.apple.com/de/app/kladde-notizbuch/id6838024441"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us" alt="Download on the App Store" width="200"></a>
@@ -18,7 +16,7 @@ Available in the App Store in Germany only, or [build it yourself](#building-the
 
 Pages, databases, files and the search index are stored encrypted on the device. Your own devices can sync through a relay you host yourself, which only ever sees encrypted data.
 
-Kladde runs on macOS 26 and iOS 26 (iPhone), in German and English. Windows and Android are planned.
+Kladde runs on Macs with macOS 26 or later and on iPhones with iOS 26 or later, in German and English. Windows and Android are planned.
 
 ![A page in Kladde on the Mac](docs/screenshots/editor.png)
 
