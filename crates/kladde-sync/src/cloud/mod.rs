@@ -1,7 +1,7 @@
 pub(crate) mod account_zone;
 mod blobs;
 mod channel;
-mod closings;
+pub(crate) mod closings;
 mod db;
 mod deletions;
 mod files;
@@ -9,6 +9,7 @@ mod history;
 pub(crate) mod names;
 mod pushes;
 mod remote;
+pub(crate) mod rotation;
 mod shared;
 mod state;
 

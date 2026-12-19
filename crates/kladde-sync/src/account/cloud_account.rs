@@ -1,8 +1,9 @@
 use super::{
     access::{Access, Ring, extend_keyset},
+    cloud_rotation::repaired_space,
     credentials::unlock_ring,
     fresh_keys::Fresh,
-    space_keys::new_space,
+    space_keys::{new_space, open_space},
 };
 
 use crate::{
@@ -34,14 +35,14 @@ const BUNDLE_VERSION: u8 = 1;
 
 const PASSWORD_LENGTH: std::ops::RangeInclusive<usize> = 12..=1024;
 
-fn check_password(password: &str) -> Result<(), Error> {
+pub(super) fn check_password(password: &str) -> Result<(), Error> {
     match PASSWORD_LENGTH.contains(&password.len()) {
         true => Ok(()),
         false => Err(Error::Auth),
     }
 }
 
-fn check_cloud_bundle(bundle: &AccountBundle) -> Result<(), Error> {
+pub(super) fn check_cloud_bundle(bundle: &AccountBundle) -> Result<(), Error> {
     match bundle.version == BUNDLE_VERSION && bundle.ksf == CLOUD_KSF {
         true => Ok(()),
         false => Err(Error::Auth),
@@ -74,6 +75,8 @@ pub async fn create_cloud_account<D: CloudDb>(
         bundle: encode(&bundle)?,
         salt,
         cost: encode(&Cost::STANDARD)?,
+        retired: Vec::new(),
+        tag: None,
     };
 
     account_zone::create_account_record(remote.shared(), &record).await?;
@@ -182,6 +185,27 @@ pub async fn link_cloud_space<D: CloudDb>(
 pub type CloudSpaceList = Vec<(Uuid, Option<Vec<u8>>)>;
 
 pub async fn cloud_space_list<D: CloudDb>(
+    remote: &CloudRemote<D>,
+    access: &Access,
+) -> Result<CloudSpaceList, Error> {
+    let mut listed = cloud_space_entries(remote).await?;
+
+    for (space, keys) in &mut listed {
+        let Some(raw) = keys.as_ref() else {
+            continue;
+        };
+
+        if open_space(&access.master, &access.identity, *space, raw).is_ok() {
+            continue;
+        }
+
+        *keys = Some(repaired_space(remote, access, *space, raw).await?);
+    }
+
+    Ok(listed)
+}
+
+pub(super) async fn cloud_space_entries<D: CloudDb>(
     remote: &CloudRemote<D>,
 ) -> Result<CloudSpaceList, Error> {
     let removed = account_zone::removed_spaces(remote.shared()).await?;

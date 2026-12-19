@@ -429,3 +429,51 @@ async fn large_envelopes_travel_as_assets() {
 
     assert!(envelope.body.len() > 200_000);
 }
+
+#[tokio::test]
+async fn a_space_left_on_the_old_key_after_an_interrupted_change_is_repaired() {
+    use crate::account::{
+        CloudProof, cloud_space_list, link_cloud_space, open_space, rotate_cloud_keys,
+    };
+
+    let cloud = cloud();
+    let (remote, before, _) = account(&cloud).await;
+    let space = Uuid::new_v4();
+
+    link_cloud_space(&remote, &before, space, compat::NOTEBOOK_FORMAT)
+        .await
+        .unwrap();
+    let old_raw = cloud_space_list(&remote, &before)
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|(listed, raw)| (listed == space).then_some(raw).flatten())
+        .unwrap();
+    let old_set = open_space(&before.master, &before.identity, space, &old_raw).unwrap();
+
+    rotate_cloud_keys(&remote, CloudProof::Password(PASSWORD), PASSWORD, &c::key())
+        .await
+        .unwrap();
+    cloud.db.tamper(
+        names::ACCOUNT_ZONE,
+        &names::space(space),
+        names::KEYS,
+        Value::Bytes(old_raw.clone()),
+    );
+    let after = join_cloud_account(&device_remote(&cloud), PASSWORD, None)
+        .await
+        .unwrap();
+    let listed = cloud_space_list(&remote, &after).await.unwrap();
+    let repaired = listed
+        .into_iter()
+        .find_map(|(listed, raw)| (listed == space).then_some(raw).flatten())
+        .unwrap();
+    let set = open_space(&after.master, &after.identity, space, &repaired).unwrap();
+
+    assert_ne!(repaired, old_raw);
+    assert!(set.starts_with(&old_set));
+    assert!(matches!(
+        join_cloud_account(&device_remote(&cloud), "a long enough test password!", None).await,
+        Err(Error::Auth)
+    ));
+}

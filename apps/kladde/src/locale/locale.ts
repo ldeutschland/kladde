@@ -2390,6 +2390,15 @@ const copy = {
     "Kladdes Daten in iCloud wurden gelöscht, etwa in der iCloud-Speicherverwaltung. Deine Daten auf diesem Gerät sind noch da. Trenne iCloud und richte es neu ein, um sie wieder hochzuladen.",
     "Kladde's data in iCloud was deleted, for example in iCloud storage settings. Your data on this device is still here. Disconnect iCloud and set it up again to upload it.",
   ],
+  syncIcloudRekeyedDetail: [
+    "Die Schlüssel wurden auf einem anderen Gerät geändert. Verbinde dich erneut mit dem aktuellen Kladde-Passwort.",
+    "The keys were changed on another device. Connect again with the current Kladde password.",
+  ],
+  syncIcloudBusyKeysDetail: [
+    "Die Schlüssel werden gerade auf einem anderen Gerät geändert. Versuch es gleich noch einmal.",
+    "The keys are being changed on another device. Try again in a moment.",
+  ],
+  icloudReconnect: ["Erneut mit iCloud verbinden", "Connect with iCloud again"],
   syncRelayConnectedDetail: [
     "Trenne zuerst die Verbindung zum Kladde-Server.",
     "Disconnect from the Kladde server first.",

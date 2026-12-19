@@ -14,6 +14,7 @@ pub fn error_code(error: &Error) -> &'static str {
         Error::Url => "address",
         Error::Full => "full",
         Error::CloudReset => "icloud_reset",
+        Error::CloudAccount => "icloud_signed_out",
         Error::Outdated(Side::App) | Error::Newer => "outdated_app",
         Error::Outdated(Side::Server) => "outdated_server",
         Error::Conflict

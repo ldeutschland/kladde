@@ -8,12 +8,12 @@ use super::{
 };
 
 use crate::notebook::vault::Vault;
-use kladde_crypto as c;
+use kladde_crypto::{self as c, Key};
 use kladde_sync::{
     Error,
     account::{
-        Access, cloud_space_list, create_cloud_account, has_cloud_account, join_cloud_account,
-        recover_cloud_account,
+        Access, CloudProof, cloud_space_list, create_cloud_account, has_cloud_account,
+        join_cloud_account, rotate_cloud_keys,
     },
     engine,
 };
@@ -37,6 +37,7 @@ pub struct IcloudState {
 pub struct IcloudInput {
     action: String,
     password: Option<String>,
+    previous: Option<String>,
     confirm: Option<(String, String)>,
     recovery: Option<String>,
 }
@@ -56,6 +57,7 @@ pub fn cloud_error(error: Error) -> String {
         Error::Conflict => "sync:icloud_exists".into(),
         Error::Denied => "sync:icloud_missing".into(),
         Error::Auth => "sync:icloud_password".into(),
+        Error::Stale => "sync:icloud_busy_keys".into(),
         other => sync_error(&other),
     }
 }
@@ -97,11 +99,35 @@ fn checked_password(password: Option<String>) -> Result<Zeroizing<String>, Strin
     Ok(password)
 }
 
+fn recovery_key(words: Option<String>) -> Result<Key, String> {
+    let words = Zeroizing::new(words.ok_or("sync:icloud_password")?);
+
+    c::recover(&words).map_err(|_| "sync:icloud_password".into())
+}
+
+async fn rotated(
+    remote: &IcloudRemote,
+    sync: &SyncState,
+    proof: CloudProof<'_>,
+    input: &mut IcloudInput,
+) -> Result<Access, String> {
+    let password = checked_password(input.password.take())?;
+    let key = confirmed_phrase(sync, input.confirm.take())?;
+
+    rotate_cloud_keys(remote, proof, &password, &key)
+        .await
+        .map_err(cloud_error)?;
+
+    join_cloud_account(remote, &password, None)
+        .await
+        .map_err(cloud_error)
+}
+
 async fn signed_in(
     remote: &IcloudRemote,
     sync: &SyncState,
     space: Uuid,
-    input: IcloudInput,
+    mut input: IcloudInput,
     previous: Option<&Access>,
 ) -> Result<Access, String> {
     match input.action.as_str() {
@@ -109,22 +135,34 @@ async fn signed_in(
             let password = checked_password(input.password)?;
             let key = confirmed_phrase(sync, input.confirm)?;
 
-            create_cloud_account(remote, &password, &key, space).await
+            create_cloud_account(remote, &password, &key, space)
+                .await
+                .map_err(cloud_error)
         }
         "join" => {
             let password = checked_password(input.password)?;
 
-            join_cloud_account(remote, &password, previous).await
+            join_cloud_account(remote, &password, previous)
+                .await
+                .map_err(cloud_error)
         }
         "recover" => {
-            let words = Zeroizing::new(input.recovery.ok_or("sync:icloud_password")?);
-            let key = c::recover(&words).map_err(|_| "sync:icloud_password")?;
+            let old = recovery_key(input.recovery.take())?;
 
-            recover_cloud_account(remote, &key, previous).await
+            rotated(remote, sync, CloudProof::Recovery(&old), &mut input).await
         }
-        _ => return Err("Invalid action".into()),
+        "change" => {
+            let old = Zeroizing::new(input.previous.take().ok_or("sync:icloud_password")?);
+
+            rotated(remote, sync, CloudProof::Password(&old), &mut input).await
+        }
+        "revoke" => {
+            let current = Zeroizing::new(input.password.clone().ok_or("sync:icloud_password")?);
+
+            rotated(remote, sync, CloudProof::Password(&current), &mut input).await
+        }
+        _ => Err("Invalid action".into()),
     }
-    .map_err(cloud_error)
 }
 
 async fn ready_icloud(app: &AppHandle) -> Result<IcloudRemote, String> {
@@ -157,7 +195,9 @@ pub async fn icloud_connect(
     let _guard = sync.hold().await;
     let previous = previous_cloud_access(&vault, &app)?;
     let auth = signed_in(&remote, &sync, space, input, previous.as_ref()).await?;
-    let spaces = cloud_space_list(&remote).await.map_err(cloud_error)?;
+    let spaces = cloud_space_list(&remote, &auth)
+        .await
+        .map_err(cloud_error)?;
     let confirms_expected = confirms_expected_keys(&vault, &app, &auth)?;
 
     crate::attachments::uploads::change_access(&app, || {

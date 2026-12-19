@@ -332,7 +332,14 @@ fn apply(
     let clock = state.tick();
     let zone = state.zone(&modify.zone)?;
 
-    for (name, stored, tag) in prepared {
+    for (name, mut stored, tag) in prepared {
+        if let Some(existing) = zone.records.remove(&name) {
+            let mut fields = existing.fields;
+
+            fields.extend(stored.fields);
+            stored.fields = fields;
+        }
+
         zone.records.insert(name.clone(), stored);
         zone.changed.insert(name, tag);
     }

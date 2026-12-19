@@ -37,16 +37,20 @@ function simulatedIcloud(): SimulatedIcloud {
 interface IcloudInput {
   action: string;
   password: string | null;
+  previous: string | null;
   recovery: string | null;
   confirm: [string, string];
 }
+
+const ROTATIONS = ["recover", "change", "revoke"];
 
 function icloudRefusal(icloud: SimulatedIcloud, input: IcloudInput) {
   if (icloud.account !== "available") return "sync:icloud_signed_out";
   if (input.action === "create" && icloud.exists) return "sync:icloud_exists";
   if (input.action !== "create" && !icloud.exists) return "sync:icloud_missing";
-  if (input.password === WRONG_PASSWORD) return "sync:icloud_password";
-  if (input.action !== "create") return null;
+  if ([input.password, input.previous].includes(WRONG_PASSWORD))
+    return "sync:icloud_password";
+  if (input.action === "join") return null;
   const [first, second] = input.confirm;
 
   return first === TEST_PHRASE[2] && second === TEST_PHRASE[15]
@@ -59,7 +63,14 @@ function simulatedIcloudConnect(input: IcloudInput, space: string) {
   const refusal = icloudRefusal(icloud, input);
 
   if (refusal) throw new Error(refusal);
-  localStorage.setItem(ICLOUD, JSON.stringify({ ...icloud, exists: true }));
+  localStorage.setItem(
+    ICLOUD,
+    JSON.stringify({
+      ...icloud,
+      exists: true,
+      rotated: ROTATIONS.includes(input.action),
+    }),
+  );
   localStorage.setItem(
     "kladde-test-sync",
     JSON.stringify({ backend: "icloud" }),

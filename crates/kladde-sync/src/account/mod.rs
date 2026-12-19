@@ -1,5 +1,6 @@
 mod access;
 mod cloud_account;
+mod cloud_rotation;
 mod credentials;
 mod erase;
 mod fresh_keys;
@@ -14,6 +15,8 @@ pub use cloud_account::{
     erase_cloud_account, has_cloud_account, join_cloud_account, link_cloud_space,
     recover_cloud_account,
 };
+
+pub use cloud_rotation::{CloudProof, rotate_cloud_keys};
 
 pub use erase::erase;
 pub use key_rotation::{Expected, Known, Proof, Rotation, prepare_rekey, rekey};

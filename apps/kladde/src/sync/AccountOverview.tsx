@@ -52,7 +52,7 @@ function AccountCard({ panel, info, account, books }: OverviewProps) {
   );
 }
 
-function SyncState({ panel, account, info }: OverviewProps) {
+function SyncState({ panel, account, info, management }: OverviewProps) {
   const { book, t, status } = panel;
   const titleOf = (id: string) => book.pages.get(id)?.title || t("untitled");
 
@@ -66,6 +66,15 @@ function SyncState({ panel, account, info }: OverviewProps) {
       {syncDetails(status, t, titleOf).map((line) => (
         <span key={line}>{line}</span>
       ))}
+      {status.problem === "icloud_rekeyed" && (
+        <button
+          className="outline"
+          onClick={() => void management.removeAccount("disconnect")}
+        >
+          <LogIn />
+          {t("icloudReconnect")}
+        </button>
+      )}
       {status.phase === "auth" &&
         account.action !== "renew" &&
         !usesIcloud(info) && (
@@ -91,19 +100,21 @@ function SyncState({ panel, account, info }: OverviewProps) {
   );
 }
 
-function RelayButtons({ panel, account }: OverviewProps) {
+function KeyButtons({ panel, account, info }: OverviewProps) {
   const { t } = panel;
   const { action, chooseAction } = account;
 
   return (
     <>
-      <button
-        aria-pressed={action === "renew"}
-        onClick={() => chooseAction(action === "renew" ? "login" : "renew")}
-      >
-        <LogIn />
-        {t("signInAgain")}
-      </button>
+      {!usesIcloud(info) && (
+        <button
+          aria-pressed={action === "renew"}
+          onClick={() => chooseAction(action === "renew" ? "login" : "renew")}
+        >
+          <LogIn />
+          {t("signInAgain")}
+        </button>
+      )}
       <button
         aria-pressed={action === "change"}
         onClick={() => chooseAction(action === "change" ? "login" : "change")}
@@ -116,7 +127,7 @@ function RelayButtons({ panel, account }: OverviewProps) {
 }
 
 function AccountButtons(props: OverviewProps) {
-  const { panel, account, management, info } = props;
+  const { panel, account, management } = props;
   const { t } = panel;
 
   return (
@@ -125,7 +136,7 @@ function AccountButtons(props: OverviewProps) {
         <MonitorSmartphone />
         {t("devices")}
       </button>
-      {!usesIcloud(info) && <RelayButtons {...props} />}
+      <KeyButtons {...props} />
       <button disabled={account.busy} onClick={account.repair}>
         <Wrench />
         {t("repairSync")}
@@ -134,16 +145,12 @@ function AccountButtons(props: OverviewProps) {
   );
 }
 
-function DeviceList({ panel, management, info }: OverviewProps) {
-  const removable = !usesIcloud(info);
-
+function DeviceList({ panel, management }: OverviewProps) {
   return management.devices.map((id) => (
     <div className="line" key={id}>
       <MonitorSmartphone />
       <code className="grow">{id.slice(0, DEVICE_ID_LENGTH)}</code>
-      {removable && (
-        <button onClick={management.removeDevice}>{panel.t("remove")}</button>
-      )}
+      <button onClick={management.removeDevice}>{panel.t("remove")}</button>
     </div>
   ));
 }

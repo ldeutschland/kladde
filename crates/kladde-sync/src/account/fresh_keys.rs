@@ -118,7 +118,16 @@ impl Fresh {
         })
     }
 
-    fn rewrap_space(&self, space: Uuid, set: &[u8]) -> Result<(Uuid, Vec<u8>), Error> {
+    pub(super) fn retire(&self, account: Uuid, old: &[u8]) -> Result<Wrapped, Error> {
+        Ok(c::wrap(
+            self.master.as_ref(),
+            account,
+            Purpose::Retired,
+            old,
+        )?)
+    }
+
+    pub(super) fn rewrap_space(&self, space: Uuid, set: &[u8]) -> Result<(Uuid, Vec<u8>), Error> {
         let next = extend_keyset(set, &self.public())?;
         let rewrapped = c::wrap(self.master.as_ref(), space, Purpose::Workspace, &next)?;
 

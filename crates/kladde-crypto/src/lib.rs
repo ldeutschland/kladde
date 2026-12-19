@@ -62,6 +62,7 @@ pub enum Purpose {
     Backup,
     Inbox,
     CloudPassword,
+    Retired,
 }
 
 impl Purpose {
@@ -77,6 +78,7 @@ impl Purpose {
             Self::Backup => b"kladde/v1/backup",
             Self::Inbox => b"kladde/v1/clip-inbox",
             Self::CloudPassword => b"kladde/v1/cloud-password-wrap",
+            Self::Retired => b"kladde/v1/retired-master",
         }
     }
 }

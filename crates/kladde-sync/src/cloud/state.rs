@@ -82,28 +82,23 @@ async fn feed<D: CloudDb>(
     scope: &Scope,
     from: Option<&[u8]>,
 ) -> Result<Fed, Error> {
+    let collected = match shared
+        .collect_changes(&scope.zone(), from, &FEED_KEYS)
+        .await
+    {
+        Ok(collected) => collected,
+        Err(Failure::Expired) => return Ok(Fed::Expired),
+        Err(Failure::ZoneMissing) => return Ok(Fed::NoZone),
+        Err(failure) => return Err(shared.lost(failure)),
+    };
+
     let mut scan = Scan::default();
-    let mut token = from.map(<[u8]>::to_vec);
-    let zone = scope.zone();
 
-    loop {
-        let page = match shared.changes(&zone, token.as_deref(), &FEED_KEYS).await {
-            Ok(page) => page,
-            Err(Failure::Expired) => return Ok(Fed::Expired),
-            Err(Failure::ZoneMissing) => return Ok(Fed::NoZone),
-            Err(failure) => return Err(shared.lost(failure)),
-        };
-
-        for record in &page.changed {
-            take_record(&mut scan, record)?;
-        }
-
-        token = Some(page.token);
-
-        if !page.more {
-            return Ok(Fed::Scanned(scan, token.unwrap_or_default()));
-        }
+    for record in &collected.changed {
+        take_record(&mut scan, record)?;
     }
+
+    Ok(Fed::Scanned(scan, collected.token))
 }
 
 fn take_record(scan: &mut Scan, record: &Record) -> Result<(), Error> {

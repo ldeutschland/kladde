@@ -10,7 +10,7 @@ import { useIcloud, type Icloud } from "./useIcloud";
 import { takeDestination, type Destination } from "./destination";
 import { AccountOverview } from "./AccountOverview";
 import { AccountForm } from "./AccountForm";
-import { IcloudForm } from "./IcloudForm";
+import { IcloudForm, IcloudKeyForm } from "./IcloudForm";
 
 const START_ACTIONS = ["login", "register"] as const;
 
@@ -118,6 +118,12 @@ export function SyncPanel(props: SyncPanelProps) {
   const { info, busy, error } = account;
   const relay = info && !usesIcloud(info);
   const showForm = relay && account.action !== "login";
+  const keyAction =
+    info &&
+    usesIcloud(info) &&
+    (account.action === "change" || account.action === "revoke")
+      ? account.action
+      : null;
 
   return (
     <div className="syncpanel">
@@ -133,7 +139,15 @@ export function SyncPanel(props: SyncPanelProps) {
         <SignedOut t={t} account={account} icloud={icloud} connect={connect} />
       )}
       {showForm && <AccountForm t={t} account={account} connect={connect} />}
-      {info && !showForm && error && (
+      {keyAction && (
+        <IcloudKeyForm
+          t={t}
+          account={account}
+          icloud={icloud}
+          action={keyAction}
+        />
+      )}
+      {info && !showForm && !keyAction && error && (
         <p className="formerror" role="alert">
           {error}
         </p>

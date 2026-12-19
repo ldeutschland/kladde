@@ -9,34 +9,25 @@ use uuid::Uuid;
 const MAX_LISTED: usize = 4_000_000;
 
 pub async fn listing<D: CloudDb>(shared: &Shared<D>, scope: &Scope) -> Result<Vec<Uuid>, Error> {
-    let mut blobs = Vec::new();
-    let mut token: Option<Vec<u8>> = None;
+    let records = match shared.collect_changes(&scope.parts(), None, &[]).await {
+        Ok(collected) => collected.changed,
+        Err(Failure::ZoneMissing) => return Ok(Vec::new()),
+        Err(failure) => return Err(shared.lost(failure)),
+    };
 
-    loop {
-        let page = match shared.changes(&scope.parts(), token.as_deref(), &[]).await {
-            Ok(page) => page,
-            Err(Failure::ZoneMissing) => return Ok(Vec::new()),
-            Err(failure) => return Err(shared.lost(failure)),
-        };
+    let mut blobs: Vec<Uuid> = records
+        .iter()
+        .filter_map(|record| named_id(&record.name, "b."))
+        .collect();
 
-        blobs.extend(
-            page.changed
-                .iter()
-                .filter_map(|record| named_id(&record.name, "b.")),
-        );
-        token = Some(page.token);
-
-        if blobs.len() > MAX_LISTED {
-            return Err(Error::Denied);
-        }
-
-        if !page.more {
-            blobs.sort_unstable();
-            blobs.dedup();
-
-            return Ok(blobs);
-        }
+    if blobs.len() > MAX_LISTED {
+        return Err(Error::Denied);
     }
+
+    blobs.sort_unstable();
+    blobs.dedup();
+
+    Ok(blobs)
 }
 
 pub async fn blob_page<D: CloudDb>(

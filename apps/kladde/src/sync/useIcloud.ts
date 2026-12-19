@@ -11,7 +11,9 @@ import type { AccountManagement } from "./useAccountManagement";
 
 export type IcloudAccount =
   "available" | "none" | "restricted" | "unavailable" | "unknown";
-export type IcloudAction = "create" | "join" | "recover";
+export type IcloudAction = "create" | "join" | "recover" | "change" | "revoke";
+
+const NEEDS_PHRASE: IcloudAction[] = ["create", "recover", "change", "revoke"];
 
 export interface IcloudState {
   offered: boolean;
@@ -35,13 +37,14 @@ function icloudInput(form: HTMLFormElement, action: IcloudAction) {
   return {
     action,
     password: data.get("password"),
+    previous: data.get("previous"),
     recovery: data.get("recovery"),
     confirm: [data.get("first") ?? "", data.get("second") ?? ""],
   };
 }
 
 function clearSecrets(form: HTMLFormElement) {
-  for (const name of ["password", "recovery"]) {
+  for (const name of ["password", "previous", "recovery"]) {
     const field = form.elements.namedItem(name);
 
     if (field instanceof HTMLInputElement) field.value = "";
@@ -74,6 +77,7 @@ export function useIcloud(
     });
 
     account.setPhrase(null);
+    account.setAction("login");
     management.clearDevices();
     account.setInfo(await command<AccountInfo | null>("account_info"));
     if (!(await command("account_info", { space }))) return;
@@ -81,19 +85,19 @@ export function useIcloud(
     if (space !== props.book.id) await props.changeBook(space);
   }
 
-  async function connect() {
+  async function connect(chosen: IcloudAction = action) {
     const form = account.form.current;
 
     if (!form) return;
     account.fail("");
 
-    if (action === "create" && !account.phrase) {
+    if (NEEDS_PHRASE.includes(chosen) && !account.phrase) {
       account.setPhrase(await command<RecoveryPhrase>("phrase"));
 
       return;
     }
 
-    const input = icloudInput(form, action);
+    const input = icloudInput(form, chosen);
 
     clearSecrets(form);
     account.setBusy(true);

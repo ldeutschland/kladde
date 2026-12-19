@@ -51,7 +51,7 @@ pub async fn fetch_spaces(client: &reqwest::Client, access: &Access) -> Result<S
 pub async fn listed_spaces(backend: &AppBackend, access: &Access) -> Result<SpaceList, String> {
     let spaces = match backend {
         Backend::Relay(client) => return fetch_spaces(client, access).await,
-        Backend::Cloud(remote) => account::cloud_space_list(remote)
+        Backend::Cloud(remote) => account::cloud_space_list(remote, access)
             .await
             .map_err(|e| sync_error(&e))?,
     };

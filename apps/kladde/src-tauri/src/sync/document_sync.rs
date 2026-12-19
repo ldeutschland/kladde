@@ -24,7 +24,7 @@ const SYNC_PREFIX: &str = "sync:";
 const STOPS_ROUND: [&str; 3] = ["offline", "busy", "auth"];
 const UNSYNCED: &str = "unsynced";
 const AUTH: &str = "auth";
-const ICLOUD_SIGNED_OUT: &str = "icloud_signed_out";
+const ICLOUD_REKEYED: &str = "icloud_rekeyed";
 
 struct Device<'a> {
     vault: &'a Vault,
@@ -203,7 +203,7 @@ async fn sync_documents(
 
 fn in_terms_of(backend: &AppBackend, mut report: Report) -> Report {
     if matches!(backend, Backend::Cloud(_)) && report.stopped == Some(AUTH) {
-        report.stopped = Some(ICLOUD_SIGNED_OUT);
+        report.stopped = Some(ICLOUD_REKEYED);
     }
 
     report
@@ -211,7 +211,7 @@ fn in_terms_of(backend: &AppBackend, mut report: Report) -> Report {
 
 fn cloud_error(error: &kladde_sync::Error) -> String {
     match error {
-        kladde_sync::Error::Auth => format!("{SYNC_PREFIX}{ICLOUD_SIGNED_OUT}"),
+        kladde_sync::Error::Auth => format!("{SYNC_PREFIX}{ICLOUD_REKEYED}"),
         other => sync_error(other),
     }
 }

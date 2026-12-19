@@ -52,7 +52,8 @@ pub(super) async fn exchange_doc(
             | Error::Auth
             | Error::Storage
             | Error::Outdated(_)
-            | Error::CloudReset),
+            | Error::CloudReset
+            | Error::CloudAccount),
         ) => return Err(e),
         Err(_) => report.failed.push(id),
     }

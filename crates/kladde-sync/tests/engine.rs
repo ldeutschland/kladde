@@ -4,8 +4,8 @@ use kladde_store::{Note, Store};
 use kladde_sync::{
     Backend, Channel, Error, Origin, Remote,
     account::{
-        Access, Proof, create_cloud_account, join_cloud_account, login, prepare_rekey, register,
-        rekey,
+        Access, CloudProof, Proof, create_cloud_account, join_cloud_account, login, prepare_rekey,
+        register, rekey, rotate_cloud_keys,
     },
     cloud::{
         CloudRemote,
@@ -278,6 +278,42 @@ async fn cloud_setup() -> (World, String) {
         .unwrap();
 
     (World::Cloud(db, dir), "cloud".into())
+}
+
+async fn rejoined(device: Device) -> Device {
+    let Backend::Cloud(remote) = &device.link else {
+        unreachable!()
+    };
+
+    let access = join_cloud_account(remote, PASSWORD, Some(&device.access))
+        .await
+        .unwrap();
+
+    Device { access, ..device }
+}
+
+async fn change_keys(world: &World, user: &str) {
+    let World::Cloud(db, dir) = world else {
+        let World::Relay(origin) = world else {
+            unreachable!()
+        };
+
+        let http = kladde_sync::http().unwrap();
+        let proof = Proof::Password(PASSWORD);
+
+        rekey(&http, origin, user, proof, PASSWORD, &c::key())
+            .await
+            .unwrap();
+
+        return;
+    };
+
+    let remote = cloud_remote(db, dir);
+    let proof = CloudProof::Password(PASSWORD);
+
+    rotate_cloud_keys(&remote, proof, PASSWORD, &c::key())
+        .await
+        .unwrap();
 }
 
 async fn setup() -> (World, String) {
@@ -1694,25 +1730,15 @@ async fn a_repair_brings_every_device_back_in_step_after_a_relay_restore() {
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_signing_in_after_a_key_change_reads_the_history_before_it() {
-    let (origin, user) = relay_setup().await;
-    let mac = relay_device(&origin, &user).await;
+    let (origin, user) = setup().await;
+    let mac = device(&origin, &user).await;
     let page = Uuid::new_v4();
-    let http = kladde_sync::http().unwrap();
 
     list_pages(&mac, &[page], &[]);
     write_text(&mac, page, "vor dem Wechsel");
     assert_clean(&sync(&mac).await);
-    rekey(
-        &http,
-        &origin,
-        &user,
-        Proof::Password(PASSWORD),
-        PASSWORD,
-        &c::key(),
-    )
-    .await
-    .unwrap();
-    let phone = relay_device(&origin, &user).await;
+    change_keys(&origin, &user).await;
+    let phone = device(&origin, &user).await;
 
     phone
         .with(|s| engine::remember_fresh_sign_in(s, &phone.access))
@@ -1761,29 +1787,19 @@ async fn a_key_change_is_refused_when_a_notebook_changed_after_its_heads_were_re
 #[tokio::test]
 #[ignore = "uses an isolated PostgreSQL relay; run scripts/test-relay.sh"]
 async fn a_device_signing_in_after_two_key_changes_reads_the_history_before_them() {
-    let (origin, user) = relay_setup().await;
-    let mac = relay_device(&origin, &user).await;
+    let (origin, user) = setup().await;
+    let mac = device(&origin, &user).await;
     let page = Uuid::new_v4();
-    let http = kladde_sync::http().unwrap();
 
     list_pages(&mac, &[page], &[]);
     write_text(&mac, page, "vor dem Wechsel");
     assert_clean(&sync(&mac).await);
 
     for _ in 0..2 {
-        rekey(
-            &http,
-            &origin,
-            &user,
-            Proof::Password(PASSWORD),
-            PASSWORD,
-            &c::key(),
-        )
-        .await
-        .unwrap();
+        change_keys(&origin, &user).await;
     }
 
-    let phone = relay_device(&origin, &user).await;
+    let phone = device(&origin, &user).await;
 
     phone
         .with(|s| engine::remember_fresh_sign_in(s, &phone.access))
@@ -1823,4 +1839,30 @@ async fn many_erased_pages_leave_the_relay_in_batches() {
             .iter()
             .all(|id| phone.with(|s| s.get(*id)).unwrap().is_none())
     );
+}
+
+#[tokio::test]
+#[ignore = "uses the CloudKit fake; run scripts/test-cloud.sh"]
+async fn icloud_an_old_device_reconnects_after_a_key_change_and_keeps_its_offline_edits() {
+    let (world, user) = cloud_setup().await;
+    let mac = device(&world, &user).await;
+    let phone = device(&world, &user).await;
+    let page = Uuid::new_v4();
+
+    list_pages(&mac, &[page], &[]);
+    write_text(&mac, page, "vor dem Wechsel");
+    assert_clean(&sync(&mac).await);
+    assert_clean(&sync(&phone).await);
+    write_text(&phone, page, " vom Telefon");
+    change_keys(&world, &user).await;
+    assert_eq!(sync(&phone).await.stopped, Some("auth"));
+    let phone = rejoined(phone).await;
+    let mac = rejoined(mac).await;
+
+    phone
+        .with(|s| engine::remember_fresh_sign_in(s, &phone.access))
+        .unwrap();
+    assert_clean(&sync_latest(&phone).await);
+    assert_clean(&sync_latest(&mac).await);
+    assert_eq!(read_text(&mac, page), "vor dem Wechsel vom Telefon");
 }

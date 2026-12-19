@@ -15,6 +15,15 @@ const FETCH_BATCH: usize = 200;
 
 const LONGEST_PAUSE: u64 = 3600;
 
+const MAX_COLLECTED: usize = 4_000_000;
+
+#[derive(Default)]
+pub struct Collected {
+    pub changed: Vec<Record>,
+    pub deleted: Vec<String>,
+    pub token: Vec<u8>,
+}
+
 pub trait Memo: Send + Sync {
     fn recall(&self, key: &str) -> Result<Option<Vec<u8>>, Error>;
 
@@ -44,7 +53,7 @@ pub fn error_of(failure: &Failure) -> Error {
         Failure::Full => Error::Full,
         Failure::Busy(_) => Error::Busy,
         Failure::Network => Error::Network,
-        Failure::Account => Error::Auth,
+        Failure::Account => Error::CloudAccount,
         Failure::ZoneDeleted => Error::CloudReset,
         Failure::Expired => Error::Stale,
         Failure::Partial(failures) => worst(failures.values()),
@@ -182,6 +191,34 @@ impl<D: CloudDb> Shared<D> {
                     self.lost(Failure::Busy(*seconds));
                 }
             })
+    }
+
+    pub async fn collect_changes(
+        &self,
+        zone: &str,
+        from: Option<&[u8]>,
+        keys: &[&'static str],
+    ) -> Result<Collected, Failure> {
+        let mut collected = Collected::default();
+        let mut token = from.map(<[u8]>::to_vec);
+
+        loop {
+            let page = self.changes(zone, token.as_deref(), keys).await?;
+
+            collected.changed.extend(page.changed);
+            collected.deleted.extend(page.deleted);
+            token = Some(page.token);
+
+            if collected.changed.len() > MAX_COLLECTED {
+                return Err(Failure::Limit);
+            }
+
+            if !page.more {
+                collected.token = token.unwrap_or_default();
+
+                return Ok(collected);
+            }
+        }
     }
 
     pub async fn ensure_account_zone(&self) -> Result<(), Error> {

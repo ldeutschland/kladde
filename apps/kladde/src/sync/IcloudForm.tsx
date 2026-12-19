@@ -18,6 +18,8 @@ const ACTION_TEXT: Record<IcloudAction, Word> = {
   create: "icloudSetUp",
   join: "icloudJoin",
   recover: "icloudRecover",
+  change: "changePassword",
+  revoke: "removeDevice",
 };
 
 interface FormProps {
@@ -26,36 +28,67 @@ interface FormProps {
   icloud: Icloud;
 }
 
-function SecretFields({ t, action }: { t: T; action: IcloudAction }) {
-  if (action === "recover") {
-    return (
-      <label>
-        {t("recovery")}
-        <input name="recovery" type="password" required autoComplete="off" />
-      </label>
-    );
-  }
-
+function PasswordField({
+  t,
+  label,
+  name,
+  fresh,
+}: {
+  t: T;
+  label: Word;
+  name: string;
+  fresh: boolean;
+}) {
   return (
     <label>
-      {t("password")}
+      {t(label)}
       <input
-        name="password"
+        name={name}
         type="password"
         required
         minLength={MIN_PASSWORD}
         maxLength={MAX_PASSWORD}
-        autoComplete={action === "create" ? "new-password" : "current-password"}
+        autoComplete={fresh ? "new-password" : "current-password"}
       />
     </label>
   );
 }
 
-function Hint({ t, action }: { t: T; action: IcloudAction }) {
+function SecretFields({ t, action }: { t: T; action: IcloudAction }) {
+  const fresh = action !== "join" && action !== "revoke";
+  const label: Word =
+    action === "recover" || action === "change" ? "newPassword" : "password";
+
   return (
-    <p className="hint">
-      {t(action === "create" ? "icloudPasswordHint" : "icloudExistingHint")}
-    </p>
+    <>
+      {action === "recover" && (
+        <label>
+          {t("recovery")}
+          <input name="recovery" type="password" required autoComplete="off" />
+        </label>
+      )}
+      {action === "change" && (
+        <PasswordField
+          t={t}
+          label="oldPassword"
+          name="previous"
+          fresh={false}
+        />
+      )}
+      <PasswordField t={t} label={label} name="password" fresh={fresh} />
+    </>
+  );
+}
+
+function Hint({ t, action }: { t: T; action: IcloudAction }) {
+  if (action === "join")
+    return <p className="hint">{t("icloudExistingHint")}</p>;
+
+  return (
+    <>
+      <p className="hint">{t("icloudPasswordHint")}</p>
+      {action !== "create" && <p className="hint">{t("rekeyNotice")}</p>}
+    </>
   );
 }
 
@@ -138,5 +171,44 @@ export function IcloudForm(props: FormProps) {
         </form>
       )}
     </>
+  );
+}
+
+export function IcloudKeyForm(
+  props: FormProps & { action: "change" | "revoke" },
+) {
+  const { t, account, icloud, action } = props;
+
+  return (
+    <form
+      ref={account.form}
+      className="stacked"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void icloud.connect(action);
+      }}
+    >
+      <SecretFields t={t} action={action} />
+      <Hint t={t} action={action} />
+      {account.phrase && <PhraseCheck t={t} phrase={account.phrase} />}
+      {account.error && (
+        <p className="formerror" role="alert">
+          {account.error}
+        </p>
+      )}
+      <footer>
+        <button
+          type="button"
+          className="link"
+          onClick={() => account.chooseAction("login")}
+        >
+          {t("cancel")}
+        </button>
+        <button className="primary" disabled={account.busy}>
+          {account.busy && <LoaderCircle className="spin" />}
+          {account.busy ? t("syncing") : t(ACTION_TEXT[action])}
+        </button>
+      </footer>
+    </form>
   );
 }

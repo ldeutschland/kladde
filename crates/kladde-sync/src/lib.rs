@@ -52,6 +52,8 @@ pub enum Error {
     Uncovered,
     #[error("Kladde's data in iCloud was deleted")]
     CloudReset,
+    #[error("This device is not signed in to iCloud")]
+    CloudAccount,
     #[error(transparent)]
     Crypto(#[from] c::Invalid),
     #[error(transparent)]

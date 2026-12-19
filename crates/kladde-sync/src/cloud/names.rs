@@ -39,6 +39,7 @@ pub const KEYS: &str = "keys";
 pub const BUNDLE: &str = "bundle";
 pub const SALT: &str = "salt";
 pub const COST: &str = "cost";
+pub const RETIRED: &str = "retired";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Name {

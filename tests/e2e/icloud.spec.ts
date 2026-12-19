@@ -33,7 +33,7 @@ test("sets up iCloud sync from the start screen with a confirmed recovery key", 
   await page.getByRole("button", { name: "iCloud-Sync einrichten" }).click();
   await expect(page.locator(".accountcard")).toContainText("iCloud");
   await expect(
-    page.getByRole("button", { name: "Passwort ändern" }),
+    page.getByRole("button", { name: "Neu anmelden" }),
   ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Kladde-Daten in iCloud löschen" }),
@@ -81,4 +81,36 @@ test("hides iCloud where the build does not offer it", async ({ page }) => {
   await page.getByRole("button", { name: "Eigener Kladde-Server" }).click();
   await expect(page.getByLabel("Server")).toBeVisible();
   await expect(page.getByRole("radio", { name: "iCloud" })).toHaveCount(0);
+});
+
+test("changes the Kladde password of a connected iCloud account with a new recovery key", async ({
+  page,
+}) => {
+  await startWith(page, { offered: true, account: "available", exists: true });
+  await openIcloudFromStart(page);
+  await page.getByLabel("Passwort", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Mit iCloud verbinden" }).click();
+  await expect(page.locator(".accountcard")).toContainText("iCloud");
+  await page.getByRole("button", { name: "Passwort ändern" }).click();
+  await page.getByLabel("Bisheriges Passwort").fill(PASSWORD);
+  await page.getByLabel("Neues Passwort").fill("ein neuer langer satz");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Passwort ändern" })
+    .click();
+  await expect(page.locator(".phrase")).toBeVisible();
+  await page.getByLabel("Bisheriges Passwort").fill(PASSWORD);
+  await page.getByLabel("Neues Passwort").fill("ein neuer langer satz");
+  await page.getByLabel("Wort 3").fill("wort3");
+  await page.getByLabel("Wort 16").fill("wort16");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Passwort ändern" })
+    .click();
+  await expect(page.locator(".phrase")).toHaveCount(0);
+  const stored = await page.evaluate(() =>
+    localStorage.getItem("kladde-test-icloud"),
+  );
+
+  expect(JSON.parse(stored ?? "{}").rotated).toBe(true);
 });

@@ -34,6 +34,19 @@ pub async fn put_closing<D: CloudDb>(
     save_heads(shared, scope, record, &closing.heads).await
 }
 
+pub async fn put_rotation<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    heads: &[u8],
+    proof: &[u8],
+) -> Result<(), Error> {
+    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+    let record =
+        Record::new(ROTATION_CLOSING.into(), CLOSING).with(PROOF, Value::Bytes(proof.to_vec()));
+
+    save_heads(shared, scope, record, heads).await
+}
+
 async fn save_heads<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,

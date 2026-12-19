@@ -1,7 +1,7 @@
 use super::db::{CloudDb, Failure, Modify, Record, Value};
 use super::names::{
     self, ACCOUNT_RECORD, ACCOUNT_ZONE, AUTHOR, BUNDLE, CERT, COST, DEVICE, FORMAT, KEYS, PROOF,
-    REMOVAL, REVOKED, SALT, SEEN, SPACE, bytes, expect_kind, int, invalid, named_id,
+    REMOVAL, RETIRED, REVOKED, SALT, SEEN, SPACE, bytes, expect_kind, int, invalid, named_id,
     optional_bytes, optional_int, text_of,
 };
 
@@ -44,7 +44,11 @@ pub struct AccountRecord {
     pub bundle: Vec<u8>,
     pub salt: [u8; SALT_BYTES],
     pub cost: Vec<u8>,
+    pub retired: Vec<u8>,
+    pub tag: Option<Vec<u8>>,
 }
+
+const RETIRED_LIMIT: usize = 512 * 1024;
 
 pub fn now_seconds() -> i64 {
     SystemTime::now()
@@ -85,23 +89,12 @@ fn space_entry(record: &Record) -> Result<SpaceEntry, Error> {
 }
 
 pub async fn account_records<D: CloudDb>(shared: &Shared<D>) -> Result<Vec<Record>, Error> {
-    let mut found = Vec::new();
-    let mut token: Option<Vec<u8>> = None;
     let keys: Vec<&'static str> = DEVICE_KEYS.iter().chain(&SPACE_KEYS).copied().collect();
 
-    loop {
-        let page = match shared.changes(ACCOUNT_ZONE, token.as_deref(), &keys).await {
-            Ok(page) => page,
-            Err(Failure::ZoneMissing) => return Ok(Vec::new()),
-            Err(failure) => return Err(shared.lost(failure)),
-        };
-
-        found.extend(page.changed);
-        token = Some(page.token);
-
-        if !page.more {
-            return Ok(found);
-        }
+    match shared.collect_changes(ACCOUNT_ZONE, None, &keys).await {
+        Ok(collected) => Ok(collected.changed),
+        Err(Failure::ZoneMissing) => Ok(Vec::new()),
+        Err(failure) => Err(shared.lost(failure)),
     }
 }
 
@@ -298,7 +291,7 @@ pub async fn account_record<D: CloudDb>(
         .fetch_one(
             ACCOUNT_ZONE,
             ACCOUNT_RECORD.into(),
-            Some(&[BUNDLE, SALT, COST]),
+            Some(&[BUNDLE, SALT, COST, RETIRED]),
         )
         .await?;
     let Some(record) = found else {
@@ -313,6 +306,10 @@ pub async fn account_record<D: CloudDb>(
             .try_into()
             .map_err(|_| invalid())?,
         cost: bytes(&record, COST, COST_LIMIT)?.to_vec(),
+        retired: optional_bytes(&record, RETIRED, RETIRED_LIMIT)?
+            .map(<[u8]>::to_vec)
+            .unwrap_or_default(),
+        tag: record.tag.clone(),
     }))
 }
 
@@ -321,15 +318,63 @@ pub async fn create_account_record<D: CloudDb>(
     account: &AccountRecord,
 ) -> Result<(), Error> {
     shared.ensure_account_zone().await?;
-    let record = Record::new(ACCOUNT_RECORD.into(), names::ACCOUNT)
-        .with(BUNDLE, Value::Bytes(account.bundle.clone()))
-        .with(SALT, Value::Bytes(account.salt.to_vec()))
-        .with(COST, Value::Bytes(account.cost.clone()));
 
-    match save_one(shared, ACCOUNT_ZONE, record, false).await {
+    match save_one(shared, ACCOUNT_ZONE, account_fields(account), false).await {
         Err(Error::Stale) => Err(Error::Conflict),
         other => other,
     }
+}
+
+fn account_fields(account: &AccountRecord) -> Record {
+    let mut record = Record::new(ACCOUNT_RECORD.into(), names::ACCOUNT)
+        .with(BUNDLE, Value::Bytes(account.bundle.clone()))
+        .with(SALT, Value::Bytes(account.salt.to_vec()))
+        .with(COST, Value::Bytes(account.cost.clone()))
+        .with(RETIRED, Value::Bytes(account.retired.clone()));
+
+    record.tag = account.tag.clone();
+
+    record
+}
+
+pub async fn replace_account_record<D: CloudDb>(
+    shared: &Shared<D>,
+    account: &AccountRecord,
+) -> Result<(), Error> {
+    if account.tag.is_none() {
+        return Err(Error::Stale);
+    }
+
+    save_one(shared, ACCOUNT_ZONE, account_fields(account), false).await
+}
+
+pub async fn revoke_devices<D: CloudDb>(shared: &Shared<D>) -> Result<(), Error> {
+    let revoked: Vec<Record> = account_records(shared)
+        .await?
+        .into_iter()
+        .filter(|record| record.kind == DEVICE)
+        .map(|mut record| {
+            record.set(REVOKED, Value::Int(1));
+
+            record
+        })
+        .collect();
+
+    for chunk in revoked.chunks(super::BATCH_RECORDS) {
+        let modify = Modify {
+            zone: ACCOUNT_ZONE.into(),
+            save: chunk.to_vec(),
+            overwrite: true,
+            ..Modify::default()
+        };
+
+        shared
+            .modify(modify)
+            .await
+            .map_err(|failure| shared.lost(failure))?;
+    }
+
+    Ok(())
 }
 
 const TOUCH_EVERY: i64 = 12 * 3600;
@@ -342,6 +387,19 @@ pub async fn touch<D: CloudDb>(
     shared: &Shared<D>,
     access: &crate::account::Access,
 ) -> Result<(), Error> {
+    let own = shared
+        .fetch_one(
+            ACCOUNT_ZONE,
+            names::device(access.cert.device),
+            Some(&DEVICE_KEYS),
+        )
+        .await?
+        .ok_or(Error::Auth)?;
+
+    if device_entry(&own)?.revoked {
+        return Err(Error::Auth);
+    }
+
     let key = touched_key(access);
     let last = shared
         .memo
@@ -356,6 +414,32 @@ pub async fn touch<D: CloudDb>(
     match enroll(shared, &access.cert, kladde_protocol::compat::FORMAT).await {
         Ok(()) => shared.memo.keep(&key, &now_seconds().to_le_bytes()),
         Err(Error::Stale) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+pub async fn swap_space_keys<D: CloudDb>(
+    shared: &Shared<D>,
+    space: Uuid,
+    opened: &[u8],
+    next: &[u8],
+) -> Result<bool, Error> {
+    let found = shared
+        .fetch_one(ACCOUNT_ZONE, names::space(space), Some(&SPACE_KEYS))
+        .await?;
+    let Some(mut record) = found else {
+        return Ok(false);
+    };
+
+    if optional_bytes(&record, KEYS, KEYS_LIMIT)? != Some(opened) {
+        return Ok(false);
+    }
+
+    record.set(KEYS, Value::Bytes(next.to_vec()));
+
+    match save_one(shared, ACCOUNT_ZONE, record, false).await {
+        Ok(()) => Ok(true),
+        Err(Error::Stale) => Ok(false),
         Err(error) => Err(error),
     }
 }
