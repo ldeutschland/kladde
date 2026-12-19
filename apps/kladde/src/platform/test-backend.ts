@@ -1426,6 +1426,13 @@ export async function mock<T>(
         size: new TextEncoder().encode(text).length,
       }));
       break;
+    case "shared_text":
+      result = simulatedShare(args.id).text;
+      break;
+    case "shared_clip":
+      result = JSON.parse(simulatedShare(args.id).text);
+      break;
+    case "share_import_attachment":
     case "drive_import_shared": {
       const item = simulatedSharedDrive().find(({ id }) => id === args.id);
 
@@ -1469,10 +1476,19 @@ interface SimulatedShare {
   type: string;
   modified: number;
   text: string;
+  share?: unknown;
 }
 
 function simulatedSharedDrive(): SimulatedShare[] {
   return JSON.parse(localStorage.getItem(SHARED_DRIVE) ?? "[]");
+}
+
+function simulatedShare(id: unknown) {
+  const item = simulatedSharedDrive().find((share) => share.id === id);
+
+  if (!item) throw Error("Shared file unreadable");
+
+  return item;
 }
 
 const SIMULATED_DAY_MS = 24 * 60 * 60 * 1000;

@@ -109,6 +109,12 @@ extern "C" fn leaving() {
 
     tauri::async_runtime::spawn(async move {
         let _hold = hold;
+        let publishing = app.clone();
+
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::capture::share_catalog::publish(&publishing)
+        })
+        .await;
 
         crate::sync::document_sync::sync_on_leave(&app).await;
         trim_database_log(&app);

@@ -1720,8 +1720,15 @@ const copy = {
   driveSize: ["Größe", "Size"],
   drivePreparing: ["Dateien werden vorbereitet …", "Preparing files …"],
   driveInbox: ["Eingang", "Inbox"],
-  driveSharedOne: ["1 Datei in „Eingang“", "1 file in “Inbox”"],
-  driveSharedMany: ["{count} Dateien in „Eingang“", "{count} files in “Inbox”"],
+  sharedFiled: ["In „{place}“ gesichert", "Saved to “{place}”"],
+  sharedFiledMany: [
+    "{count} Elemente in „{place}“ gesichert",
+    "{count} items saved to “{place}”",
+  ],
+  sharedFiledSeveral: [
+    "{count} geteilte Elemente abgelegt",
+    "{count} shared items filed",
+  ],
   driveSharedWaiting: [
     "Geteilte Dateien warten, bis die Drive auf diesem Gerät eingeschaltet ist.",
     "Shared files are waiting until the Drive is turned on on this device.",

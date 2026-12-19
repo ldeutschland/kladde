@@ -113,7 +113,7 @@ fn page_files(clip: &Clip, pictures: &[Picture]) -> Vec<Option<Attachment>> {
         .collect()
 }
 
-async fn inbound(message: Message) -> Result<Inbound, kladde_clip::Error> {
+pub(crate) async fn inbound(message: Message) -> Result<Inbound, kladde_clip::Error> {
     let single = |name: String| vec![message.images.first().and_then(|p| attachment(p, name))];
     let (mut clip, files) = match message.kind {
         Kind::Article | Kind::Page | Kind::Selection => {
@@ -146,6 +146,19 @@ async fn inbound(message: Message) -> Result<Inbound, kladde_clip::Error> {
     kladde_clip::annotate(&mut clip, &message.note);
 
     Ok(Inbound { clip, files })
+}
+
+pub(crate) fn plain_inbound(message: &Message) -> Result<Inbound, kladde_clip::Error> {
+    let mut clip = kladde_clip::picture(&message.url, &message.title, String::new())?;
+
+    clip.markdown.clear();
+    clip.images.clear();
+    kladde_clip::annotate(&mut clip, &message.note);
+
+    Ok(Inbound {
+        clip,
+        files: Vec::new(),
+    })
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -308,6 +321,14 @@ fn worth_retrying(error: &kladde_clip::Error) -> bool {
         kladde_clip::Error::Status(code) => *code == 429 || *code >= 500,
         _ => false,
     }
+}
+
+pub(crate) fn refusal_text(error: &kladde_clip::Error) -> String {
+    if worth_retrying(error) {
+        return format!("{RETRY}{error}");
+    }
+
+    error.to_string()
 }
 
 #[tauri::command(async)]

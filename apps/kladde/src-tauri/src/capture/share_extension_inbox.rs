@@ -15,6 +15,8 @@ unsafe extern "C" {
     ) -> bool;
 
     fn kladde_share_drive_key(output: *mut u8, capacity: usize) -> bool;
+
+    fn kladde_share_catalog_write(bytes: *const u8, length: usize) -> bool;
 }
 
 #[cfg(target_os = "ios")]
@@ -63,6 +65,15 @@ pub fn drive_key() -> Result<kladde_crypto::Key, String> {
     }
 
     Ok(key)
+}
+
+#[cfg(target_os = "ios")]
+pub fn write_catalog(catalog: &[u8]) -> Result<(), String> {
+    if unsafe { kladde_share_catalog_write(catalog.as_ptr(), catalog.len()) } {
+        return Ok(());
+    }
+
+    Err("Shared inbox unavailable".into())
 }
 
 #[cfg(target_os = "ios")]

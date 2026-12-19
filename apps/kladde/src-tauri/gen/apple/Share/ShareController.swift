@@ -8,12 +8,23 @@ private let maxAddress = 2048
 private let maxText = 100_000
 private let maxImages = 20
 private let maxEncodedImage = (10 * 1024 * 1024 + 2) / 3 * 4
+private let maxClipBytes = 48 * 1024 * 1024
 private let maxPreview = 140
 private let maxFiles = 20
+private let maxPlaceTitle = 200
+private let maxSuggestions = 4
+private let maxRecentRows = 6
+private let maxEditedRows = 5
+private let fewRecents = 3
+private let maxFound = 60
+private let maxRemembered = 40
+private let maxDepth = 32
+private let catalogVersion = 1
 private let staleCopyAge: TimeInterval = 60 * 60
 private let closeDelay: Duration = .milliseconds(1800)
-private let destinationKey = "share.destination"
 private let modeKey = "share.mode"
+private let placesKey = "share.places"
+private let pathSeparator = " › "
 private let accentHex: UInt32 = 0x9065B0
 private let darkAccentTextHex: UInt32 = 0xB48FDB
 
@@ -35,6 +46,23 @@ private func clipped(_ text: String, _ limit: Int) -> String {
     return String(view)
 }
 
+private func plainTitle(_ text: String) -> String {
+    let visible = text.unicodeScalars.lazy.filter { $0.properties.generalCategory != .control }
+    var view = String.UnicodeScalarView()
+    view.append(contentsOf: visible.prefix(maxPlaceTitle))
+    return String(view).trimmingCharacters(in: .whitespaces)
+}
+
+private func firstLine(_ text: String) -> String {
+    let lines = text.split(whereSeparator: \.isNewline)
+    let line = lines.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    return plainTitle(line.map(String.init) ?? "")
+}
+
+private func folded(_ text: String) -> String {
+    text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+}
+
 private func webAddress(_ text: String) -> URL? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed.utf8.count <= maxAddress, !trimmed.contains(where: \.isWhitespace),
@@ -46,7 +74,6 @@ private func webAddress(_ text: String) -> URL? {
 enum ShareFailure: Error {
     case unsupported
     case fileTooLarge
-    case tooLargeForNotes
 }
 
 struct SharedFile {
@@ -57,7 +84,6 @@ struct SharedFile {
 
     var isImage: Bool { type.hasPrefix("image/") }
     var isMovie: Bool { type.hasPrefix("video/") }
-    var fitsNotes: Bool { size <= ShareQueue.limit && (type == "application/pdf" || isImage) }
 }
 
 struct Picture: Encodable {
@@ -71,12 +97,366 @@ struct WebPage {
     let html: String
     let selection: String
     var images: [Picture] = []
+
+    var shownTitle: String { plainTitle(title.isEmpty ? url.host() ?? url.absoluteString : title) }
+}
+
+enum ContentKind: String, Codable {
+    case page, text, files
 }
 
 enum Shared {
     case page(WebPage)
     case files([SharedFile])
     case text(String)
+
+    var kind: ContentKind {
+        switch self {
+        case .page: .page
+        case .files: .files
+        case .text: .text
+        }
+    }
+}
+
+enum PlaceKind: String {
+    case quickNotes, webClips, notebook, page, database, folder, driveInbox
+}
+
+struct Place: Hashable {
+    let kind: PlaceKind
+    var space: UUID?
+    var id: UUID?
+
+    init(_ kind: PlaceKind, space: UUID? = nil, id: UUID? = nil) {
+        self.kind = kind
+        self.space = space
+        self.id = id
+    }
+
+    init?(key: String) {
+        let parts = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, let kind = PlaceKind(rawValue: parts[0]) else { return nil }
+        self.init(kind, space: UUID(uuidString: parts[1]), id: UUID(uuidString: parts[2]))
+        guard isComplete else { return nil }
+    }
+
+    var key: String {
+        [kind.rawValue, space?.uuidString ?? "", id?.uuidString ?? ""].joined(separator: "/")
+    }
+
+    var isComplete: Bool {
+        switch kind {
+        case .quickNotes, .webClips: id == nil
+        case .driveInbox: space == nil && id == nil
+        case .notebook: space != nil && id == nil
+        case .page, .database, .folder: space != nil && id != nil
+        }
+    }
+
+    var header: [String: String] {
+        var place = ["kind": kind.rawValue]
+        place["space"] = space?.uuidString.lowercased()
+        place["id"] = id?.uuidString.lowercased()
+        return place
+    }
+
+    var appends: Bool { kind == .page }
+
+    var takesClipModes: Bool { kind != .quickNotes }
+
+    var namesDatabaseInSettings: Bool { kind == .quickNotes || kind == .webClips }
+
+    func takes(_ content: ContentKind) -> Bool {
+        switch kind {
+        case .folder, .driveInbox: content == .files
+        case .webClips: content == .page
+        case .quickNotes, .notebook, .page, .database: true
+        }
+    }
+}
+
+struct CatalogFile: Decodable {
+    struct Space: Decodable {
+        let id: UUID
+        let title: String
+        let drive: Bool
+    }
+
+    struct Entry: Decodable {
+        let id: UUID
+        let space: Int
+        let kind: String
+        let title: String
+        let parent: UUID?
+        let edited: Int64
+    }
+
+    let version: Int
+    let opened: Int?
+    let driveOff: Bool?
+    let spaces: [Space]
+    let places: [Entry]
+}
+
+struct PlaceLabel {
+    let title: String
+    let detail: String
+    let symbol: String
+}
+
+final class PlaceCatalog {
+    struct Node {
+        let id: UUID
+        let space: UUID
+        let kind: String
+        let title: String
+        let parent: UUID?
+        let edited: Int64
+        let folded: String
+    }
+
+    struct Book {
+        let id: UUID
+        let title: String
+    }
+
+    static let unknown = PlaceCatalog(file: nil)
+
+    let isKnown: Bool
+    let books: [Book]
+    let drive: UUID?
+    let driveOff: Bool
+    let opened: UUID?
+    private let nodes: [UUID: Node]
+    private let children: [UUID: [UUID]]
+
+    init(file: CatalogFile?) {
+        let spaces = file?.spaces ?? []
+        isKnown = file != nil
+        books = spaces.filter { !$0.drive }.map { Book(id: $0.id, title: plainTitle($0.title)) }
+        drive = spaces.first(where: \.drive)?.id
+        driveOff = file?.driveOff ?? false
+        let openedSpace = file?.opened.flatMap { spaces.indices.contains($0) ? spaces[$0] : nil }
+        opened = openedSpace?.drive == false ? openedSpace?.id : nil
+        nodes = Self.indexed(file?.places ?? [], spaces: spaces)
+        children = Self.grouped(nodes)
+    }
+
+    static func load() -> PlaceCatalog {
+        guard let data = try? ShareCatalog.read(),
+              let file = try? JSONDecoder().decode(CatalogFile.self, from: data),
+              file.version == catalogVersion else { return .unknown }
+        return PlaceCatalog(file: file)
+    }
+
+    private static func indexed(_ entries: [CatalogFile.Entry], spaces: [CatalogFile.Space]) -> [UUID: Node] {
+        var nodes: [UUID: Node] = [:]
+        for entry in entries where spaces.indices.contains(entry.space) {
+            let title = plainTitle(entry.title)
+            nodes[entry.id] = Node(id: entry.id, space: spaces[entry.space].id, kind: entry.kind, title: title,
+                                   parent: entry.parent, edited: entry.edited, folded: folded(title))
+        }
+        return nodes
+    }
+
+    private static func grouped(_ nodes: [UUID: Node]) -> [UUID: [UUID]] {
+        var groups: [UUID: [Node]] = [:]
+        for node in nodes.values {
+            let parent = node.parent.flatMap { nodes[$0] }
+            let owner = parent.map { $0.space == node.space && $0.id != node.id } == true ? parent?.id : nil
+            groups[owner ?? node.space, default: []].append(node)
+        }
+        return groups.mapValues { group in
+            group.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }.map(\.id)
+        }
+    }
+
+    func node(_ id: UUID?) -> Node? {
+        id.flatMap { nodes[$0] }
+    }
+
+    func children(of owner: UUID) -> [Node] {
+        (children[owner] ?? []).compactMap { nodes[$0] }
+    }
+
+    func hasChildren(_ owner: UUID) -> Bool {
+        !(children[owner] ?? []).isEmpty
+    }
+
+    func book(_ space: UUID?) -> Book? {
+        books.first { $0.id == space }
+    }
+
+    func ancestors(of node: Node) -> [Node] {
+        var found: [Node] = []
+        var next = self.node(node.parent)
+        while let current = next, current.space == node.space, found.count < maxDepth, current.id != node.id {
+            found.insert(current, at: 0)
+            next = self.node(current.parent)
+        }
+        return found
+    }
+
+    func path(of node: Node) -> String {
+        let root = node.space == drive ? "Drive" : book(node.space)?.title ?? ""
+        return ([root] + ancestors(of: node).map { shownTitle($0.title) }).filter { !$0.isEmpty }
+            .joined(separator: pathSeparator)
+    }
+
+    func place(of node: Node) -> Place {
+        switch node.kind {
+        case "database": Place(.database, space: node.space, id: node.id)
+        case "folder": Place(.folder, space: node.space, id: node.id)
+        default: Place(.page, space: node.space, id: node.id)
+        }
+    }
+
+    func knows(_ place: Place) -> Bool {
+        guard place.isComplete else { return false }
+        switch place.kind {
+        case .quickNotes, .webClips: return place.space == nil || book(place.space) != nil
+        case .notebook: return book(place.space) != nil
+        case .driveInbox: return !driveOff
+        case .folder where place.id == place.space: return drive != nil && place.space == drive
+        case .page, .database, .folder:
+            guard let node = node(place.id) else { return false }
+            return node.space == place.space && self.place(of: node).kind == place.kind
+        }
+    }
+
+    func search(_ query: String) -> [Node] {
+        let wanted = folded(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !wanted.isEmpty else { return [] }
+        let found = nodes.values.compactMap { node -> (Node, Int)? in
+            guard let range = node.folded.range(of: wanted) else { return nil }
+            if range.lowerBound == node.folded.startIndex { return (node, 0) }
+            let before = node.folded[node.folded.index(before: range.lowerBound)]
+            return (node, before.isLetter || before.isNumber ? 2 : 1)
+        }
+        let ranked = found.sorted { left, right in
+            if left.1 != right.1 { return left.1 < right.1 }
+            if (left.0.kind == "row") != (right.0.kind == "row") { return right.0.kind == "row" }
+            return left.0.edited > right.0.edited
+        }
+        return ranked.prefix(maxFound).map(\.0)
+    }
+
+    func recentlyEdited(_ limit: Int) -> [Node] {
+        let pages = nodes.values.filter { $0.kind == "page" || $0.kind == "database" }
+        return Array(pages.sorted { $0.edited > $1.edited }.prefix(limit))
+    }
+
+    func defaults(for content: ContentKind) -> [Place] {
+        let space = opened ?? books.first?.id
+        var places: [Place] = []
+        if content == .files, !driveOff { places.append(Place(.driveInbox)) }
+        if content == .page { places.append(Place(.webClips, space: space)) }
+        places.append(Place(.quickNotes, space: space))
+        return places
+    }
+
+    private func bookSuffix(_ space: UUID?, inTree: Bool) -> String {
+        guard !inTree, books.count > 1, let book = book(space) else { return "" }
+        return pathSeparator + book.title
+    }
+
+    func label(for place: Place, inTree: Bool = false) -> PlaceLabel {
+        switch place.kind {
+        case .quickNotes:
+            PlaceLabel(title: words("Schnellnotizen", "Quick notes"),
+                       detail: words("Neue Notiz", "New note") + bookSuffix(place.space, inTree: inTree),
+                       symbol: "note.text")
+        case .webClips:
+            PlaceLabel(title: words("Web-Clips", "Web clips"),
+                       detail: words("Neuer Clip", "New clip") + bookSuffix(place.space, inTree: inTree),
+                       symbol: "globe")
+        case .notebook:
+            PlaceLabel(title: book(place.space)?.title ?? words("Notizbuch", "Notebook"),
+                       detail: words("Neue Seite", "New page"), symbol: "book.closed")
+        case .driveInbox:
+            PlaceLabel(title: words("Eingang", "Inbox"), detail: "Drive", symbol: "tray")
+        case .folder where place.id == place.space:
+            PlaceLabel(title: "Drive", detail: words("Hauptordner", "Top folder"), symbol: "externaldrive")
+        case .page, .database, .folder:
+            nodeLabel(place, inTree: inTree)
+        }
+    }
+
+    private func nodeLabel(_ place: Place, inTree: Bool) -> PlaceLabel {
+        guard let node = node(place.id) else {
+            return PlaceLabel(title: words("Ohne Titel", "Untitled"), detail: "", symbol: "doc")
+        }
+        let path = inTree ? "" : path(of: node)
+        let title = shownTitle(node.title)
+        switch place.kind {
+        case .database:
+            return PlaceLabel(title: title, detail: joined(words("Neuer Eintrag", "New entry"), path),
+                              symbol: "tablecells")
+        case .folder:
+            return PlaceLabel(title: title, detail: path, symbol: "folder")
+        default:
+            return PlaceLabel(title: title, detail: joined(words("Anhängen", "Append"), path),
+                              symbol: node.kind == "row" ? "doc.plaintext" : "doc.text")
+        }
+    }
+
+    private func joined(_ action: String, _ path: String) -> String {
+        path.isEmpty ? action : action + pathSeparator + path
+    }
+}
+
+private func shownTitle(_ title: String) -> String {
+    title.isEmpty ? words("Ohne Titel", "Untitled") : title
+}
+
+struct UsedPlace: Codable {
+    let place: String
+    let content: ContentKind
+    var used: Double
+    var uses: Int
+}
+
+func uniquePlaces(_ places: [Place]) -> [Place] {
+    var seen = Set<String>()
+    return places.filter { seen.insert($0.key).inserted }
+}
+
+struct RecentPlaces {
+    let sameContent: [Place]
+    let otherContent: [Place]
+
+    var all: [Place] { uniquePlaces(sameContent + otherContent) }
+}
+
+enum PlaceMemory {
+    private static func all() -> [UsedPlace] {
+        guard let data = UserDefaults.standard.data(forKey: placesKey) else { return [] }
+        return (try? JSONDecoder().decode([UsedPlace].self, from: data)) ?? []
+    }
+
+    private static func places(_ used: [UsedPlace], for content: ContentKind, in catalog: PlaceCatalog) -> [Place] {
+        used.compactMap { Place(key: $0.place) }.filter { $0.takes(content) && catalog.knows($0) }
+    }
+
+    static func recent(for content: ContentKind, in catalog: PlaceCatalog) -> RecentPlaces {
+        let used = all().sorted { $0.used > $1.used }
+        return RecentPlaces(sameContent: places(used.filter { $0.content == content }, for: content, in: catalog),
+                            otherContent: places(used.filter { $0.content != content }, for: content, in: catalog))
+    }
+
+    static func remember(_ place: Place, for content: ContentKind) {
+        var used = all()
+        let now = Date().timeIntervalSince1970
+        if let index = used.firstIndex(where: { $0.place == place.key && $0.content == content }) {
+            used[index].used = now
+            used[index].uses += 1
+        } else {
+            used.append(UsedPlace(place: place.key, content: content, used: now, uses: 1))
+        }
+        let kept = used.sorted { $0.used > $1.used }.prefix(maxRemembered)
+        UserDefaults.standard.set(try? JSONEncoder().encode(Array(kept)), forKey: placesKey)
+    }
 }
 
 enum ClipMode: String {
@@ -91,11 +471,12 @@ enum ClipMode: String {
         }
     }
 
-    var detail: String {
+    func detail(appending: Bool) -> String {
         switch self {
         case .selection: words("Nur der Text, den du markiert hast", "Only the text you selected")
         case .article: words("Haupttext mit Bildern, ohne Menüs und Werbung", "Main text with images, without menus and ads")
         case .page: words("Alles, was die Seite gerade zeigt", "Everything the page shows right now")
+        case .link where appending: words("Titel und Adresse als Link", "Title and address as a link")
         case .link: words("Speichert die Adresse. Beim nächsten Öffnen holt Kladde den Artikel, sofern die Seite es zulässt.",
                           "Saves the address. Next time you open Kladde, it fetches the article if the page allows it.")
         }
@@ -122,86 +503,33 @@ enum ClipMode: String {
         if let remembered, modes.contains(remembered) { return remembered }
         return modes.first ?? .link
     }
-}
 
-enum Destination: String, CaseIterable {
-    case webClips, quickNotes, drive
-
-    var title: String {
-        switch self {
-        case .webClips: words("Web-Clips", "Web clips")
-        case .quickNotes: words("Schnellnotizen", "Quick notes")
-        case .drive: words("Drive › Eingang", "Drive › Inbox")
-        }
+    static var remembered: ClipMode? {
+        UserDefaults.standard.string(forKey: modeKey).flatMap(ClipMode.init(rawValue:))
     }
 
-    var symbol: String {
-        switch self {
-        case .webClips: "globe"
-        case .quickNotes: "note.text"
-        case .drive: "folder"
-        }
-    }
-
-    var arrival: String {
-        switch self {
-        case .webClips: words("Kladde legt den Clip beim nächsten Öffnen in „Web-Clips“ ab.",
-                              "Kladde files the clip in “Web clips” the next time you open it.")
-        case .quickNotes: words("Der Eintrag wartet in Kladde an der Schnellnotiz, bis du ihn übernimmst.",
-                                "The item waits at Kladde’s quick note until you add it.")
-        case .drive: words("Kladde legt die Dateien beim nächsten Öffnen in der Drive unter „Eingang“ ab.",
-                           "Kladde files them in the Drive under “Inbox” the next time you open it.")
-        }
-    }
-
-    func detail(for shared: Shared) -> String {
-        switch (self, shared) {
-        case (.webClips, _): words("Eigene Seite mit Text, Bildern und Quelle", "A page of its own with text, images and source")
-        case (.quickNotes, .page): words("Titel und Link als kurze Notiz", "Title and link as a short note")
-        case (.quickNotes, .files): words("Die Datei als neue Schnellnotiz", "The file as a new quick note")
-        case (.quickNotes, .text): words("Der Text als neue Schnellnotiz", "The text as a new quick note")
-        case (.drive, _): words("Unverändert und verschlüsselt in deiner Drive", "Unchanged and encrypted in your Drive")
-        }
-    }
-
-    static func available(for shared: Shared) -> [Destination] {
-        switch shared {
-        case .page: [.webClips, .quickNotes]
-        case .text: [.quickNotes]
-        case .files(let files): files.count == 1 && files[0].fitsNotes ? [.quickNotes, .drive] : [.drive]
-        }
+    static func remember(_ mode: ClipMode) {
+        guard mode != .selection else { return }
+        UserDefaults.standard.set(mode.rawValue, forKey: modeKey)
     }
 }
 
 struct ShareChoice {
-    var destination: Destination
+    var place: Place
     var mode: ClipMode
     var note = ""
 
-    static func initial(for shared: Shared) -> ShareChoice {
-        let destinations = Destination.available(for: shared)
-        let remembered = ShareMemory.destination.flatMap { destinations.contains($0) ? $0 : nil }
+    static func initial(for shared: Shared, suggestions: [Place]) -> ShareChoice {
         let modes = if case .page(let page) = shared { ClipMode.available(for: page) } else { [ClipMode.link] }
-        return ShareChoice(destination: remembered ?? destinations[0],
-                           mode: ClipMode.preferred(in: modes, remembered: ShareMemory.mode))
+        return ShareChoice(place: suggestions.first ?? Place(.quickNotes),
+                           mode: ClipMode.preferred(in: modes, remembered: ClipMode.remembered))
     }
 }
 
-enum ShareMemory {
-    static var destination: Destination? {
-        UserDefaults.standard.string(forKey: destinationKey).flatMap(Destination.init(rawValue:))
-    }
-
-    static var mode: ClipMode? {
-        UserDefaults.standard.string(forKey: modeKey).flatMap(ClipMode.init(rawValue:))
-    }
-
-    static func remember(_ choice: ShareChoice, for shared: Shared) {
-        guard case .page = shared else { return }
-        UserDefaults.standard.set(choice.destination.rawValue, forKey: destinationKey)
-        guard choice.destination == .webClips, choice.mode != .selection else { return }
-        UserDefaults.standard.set(choice.mode.rawValue, forKey: modeKey)
-    }
+func suggestedPlaces(for content: ContentKind, in catalog: PlaceCatalog) -> [Place] {
+    let recent = PlaceMemory.recent(for: content, in: catalog)
+    let candidates = recent.sameContent + catalog.defaults(for: content) + recent.otherContent
+    return Array(uniquePlaces(candidates).prefix(maxSuggestions))
 }
 
 struct Preview {
@@ -368,41 +696,75 @@ enum LeftCopies {
             try? manager.removeItem(at: file)
         }
     }
+
+    static func remove(_ shared: Shared?) {
+        guard case .files(let files) = shared else { return }
+        files.forEach { try? FileManager.default.removeItem(at: $0.copy) }
+    }
 }
 
 enum ShareStore {
+    private enum Content: String {
+        case file, text, clip
+    }
+
     static func save(_ shared: Shared, choice: ShareChoice) throws {
+        let batch = UUID()
         switch shared {
-        case .page(let page) where choice.destination == .quickNotes:
-            try saveText(quickNote(page, note: choice.note))
-        case .page(let page):
-            try ShareQueue.saveClip(JSONEncoder().encode(ClipMessage(page: page, mode: choice.mode, note: choice.note)))
+        case .page(let page): try savePage(page, choice: choice, batch: batch)
+        case .text(let text): try saveText(text, title: firstLine(text), place: choice.place, batch: batch)
         case .files(let files):
-            defer { files.forEach { try? FileManager.default.removeItem(at: $0.copy) } }
-            try saveFiles(files, to: choice.destination)
-        case .text(let text):
-            try saveText(text)
+            defer { LeftCopies.remove(shared) }
+            try saveFiles(files, place: choice.place, batch: batch)
         }
     }
 
-    private static func saveFiles(_ files: [SharedFile], to destination: Destination) throws {
-        guard destination != .drive else {
-            for file in files { try ShareQueue.saveStreamed(source: file.copy, name: file.name, type: file.type) }
-            return
-        }
-        guard files.count == 1, let file = files.first, file.fitsNotes else { throw ShareFailure.tooLargeForNotes }
-        try ShareQueue.save(name: file.name, type: file.type, bytes: Data(contentsOf: file.copy, options: .mappedIfSafe))
+    private static func route(_ content: Content, batch: UUID, index: Int, title: String, place: Place) -> [String: Any] {
+        ["content": content.rawValue, "batch": batch.uuidString.lowercased(), "index": index,
+         "title": plainTitle(title), "place": place.header]
     }
 
-    private static func saveText(_ text: String) throws {
-        try ShareQueue.save(name: "", type: "text/plain", bytes: Data(text.utf8))
+    private static func savePage(_ page: WebPage, choice: ShareChoice, batch: UUID) throws {
+        let title = page.shownTitle
+        if !choice.place.takesClipModes {
+            return try saveText(quickNote(page, note: choice.note), title: title, place: choice.place, batch: batch)
+        }
+        if choice.place.appends, choice.mode == .link {
+            return try saveText(linkNote(page, note: choice.note), title: title, place: choice.place, batch: batch)
+        }
+        let message = try JSONEncoder().encode(ClipMessage(page: page, mode: choice.mode, note: choice.note))
+        guard message.count <= maxClipBytes else { throw CocoaError(.fileReadTooLarge) }
+        try ShareQueue.saveData(message, name: "Clip.json", type: "application/json",
+                                share: route(.clip, batch: batch, index: 0, title: title, place: choice.place))
+    }
+
+    private static func saveText(_ text: String, title: String, place: Place, batch: UUID) throws {
+        try ShareQueue.saveData(Data(text.utf8), name: "Text.txt", type: "text/plain",
+                                share: route(.text, batch: batch, index: 0, title: title, place: place))
+    }
+
+    private static func saveFiles(_ files: [SharedFile], place: Place, batch: UUID) throws {
+        let title = files.count == 1 ? files[0].name : words("\(files.count) Dateien", "\(files.count) files")
+        for (index, file) in files.enumerated() {
+            try ShareQueue.saveStreamed(source: file.copy, name: file.name, type: file.type,
+                                        share: route(.file, batch: batch, index: index, title: title, place: place))
+        }
+    }
+
+    private static func cleanNote(_ note: String) -> String {
+        clipped(note.trimmingCharacters(in: .whitespacesAndNewlines), maxNote)
     }
 
     private static func quickNote(_ page: WebPage, note: String) -> String {
         let title = page.title.split(whereSeparator: \.isNewline).joined(separator: " ")
-        let lines = [clipped(title, maxTitle), page.url.absoluteString,
-                     clipped(note.trimmingCharacters(in: .whitespacesAndNewlines), maxNote)]
+        let lines = [clipped(title, maxTitle), page.url.absoluteString, cleanNote(note)]
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private static func linkNote(_ page: WebPage, note: String) -> String {
+        let label = page.shownTitle.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+        let link = "[\(label)](<\(page.url.absoluteString)>)"
+        return [link, cleanNote(note)].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     static func message(for error: Error) -> String {
@@ -411,9 +773,6 @@ enum ShareStore {
             words("Dieser Inhalt lässt sich nicht in Kladde speichern.", "This content can’t be saved to Kladde.")
         case ShareFailure.fileTooLarge:
             words("Die Datei ist größer als 2 GB.", "The file is larger than 2 GB.")
-        case ShareFailure.tooLargeForNotes:
-            words("Für eine Schnellnotiz ist das zu groß. Sichere es in der Drive.",
-                  "This is too large for a quick note. Save it to the Drive instead.")
         case ShareQueueError.deviceFull:
             words("Auf diesem iPhone ist nicht genug Speicher frei.", "There isn’t enough free storage on this iPhone.")
         case CocoaError.fileWriteOutOfSpace:
@@ -430,11 +789,44 @@ enum ShareStore {
     }
 }
 
+protocol ShareHost: AnyObject {
+    var providers: [NSItemProvider] { get }
+    func complete()
+    func cancel()
+}
+
+private let barInset: CGFloat = 12
+
+final class ShareController: UIViewController, ShareHost {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        LeftCopies.sweep()
+        let navigation = UINavigationController(rootViewController: ShareForm(host: self))
+        navigation.additionalSafeAreaInsets.top = barInset
+        addChild(navigation)
+        navigation.view.frame = view.bounds
+        navigation.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(navigation.view)
+        navigation.didMove(toParent: self)
+    }
+
+    var providers: [NSItemProvider] {
+        (extensionContext?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
+    }
+
+    func complete() {
+        extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    func cancel() {
+        extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
+    }
+}
+
 private let cellID = "option"
 private let statusIconSize: CGFloat = 48
 private let rowPadding: CGFloat = 3
 private let buttonInset: CGFloat = 10
-private let barInset: CGFloat = 12
 private let minimumNoteHeight: CGFloat = 32
 private let reloadDuration = 0.2
 
@@ -442,17 +834,34 @@ private struct Option {
     let title: String
     let detail: String
     let symbol: String
-    let selected: Bool
-    let selectable: Bool
 }
 
-final class ShareController: UIViewController {
-    private enum Section { case preview, destination, content, note }
+private func optionContent(_ option: Option) -> UIListContentConfiguration {
+    var content = UIListContentConfiguration.subtitleCell()
+    content.text = option.title
+    content.secondaryText = option.detail
+    content.secondaryTextProperties.color = .secondaryLabel
+    content.image = UIImage(systemName: option.symbol)
+    content.textToSecondaryTextVerticalPadding = rowPadding
+    return content
+}
 
+private func placeContent(_ label: PlaceLabel) -> UIListContentConfiguration {
+    var content = optionContent(Option(title: label.title, detail: label.detail, symbol: label.symbol))
+    content.secondaryTextProperties.numberOfLines = 1
+    content.secondaryTextProperties.lineBreakMode = .byTruncatingHead
+    return content
+}
+
+final class ShareForm: UIViewController {
+    private enum Section { case preview, place, content, note }
+
+    private weak var host: ShareHost?
     private var started = false
     private var shared: Shared?
-    private var choice = ShareChoice(destination: .quickNotes, mode: .link)
-    private let navigationBar = UINavigationBar()
+    private var catalog = PlaceCatalog.unknown
+    private var suggestions: [Place] = []
+    private var choice = ShareChoice(place: Place(.quickNotes), mode: .link)
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let buttonBar = UIView()
     private let saveButton = UIButton(configuration: .filled())
@@ -464,11 +873,18 @@ final class ShareController: UIViewController {
     private let statusTitle = UILabel()
     private let statusDetail = UILabel()
 
+    init(host: ShareHost) {
+        self.host = host
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        LeftCopies.sweep()
         view.backgroundColor = .systemGroupedBackground
         view.tintColor = accentTint
+        navigationController?.view.tintColor = accentTint
         prepareNavigation()
         prepareTable()
         prepareNote()
@@ -478,20 +894,31 @@ final class ShareController: UIViewController {
         showStatus(symbol: nil, color: .label, title: words("Inhalt wird gelesen …", "Reading content…"), detail: "")
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard shared != nil else { return }
+        tableView.reloadData()
+        updateSaveButton()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !started else { return }
         started = true
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
+        let providers = host?.providers ?? []
         Task { @MainActor in
-            do { show(try await SharedLoader.load(providers)) } catch { fail(error) }
+            async let loadedCatalog = Task.detached(priority: .userInitiated) { PlaceCatalog.load() }.value
+            do {
+                let content = try await SharedLoader.load(providers)
+                show(content, catalog: await loadedCatalog)
+            } catch { fail(error) }
         }
     }
 
     private func prepareNavigation() {
         navigationItem.title = words("In Kladde sichern", "Save to Kladde")
+        navigationItem.backButtonDisplayMode = .minimal
         setCloseTitle(words("Abbrechen", "Cancel"))
-        navigationBar.setItems([navigationItem], animated: false)
     }
 
     private func setCloseTitle(_ title: String) {
@@ -554,19 +981,16 @@ final class ShareController: UIViewController {
     }
 
     private func layout() {
-        for part in [navigationBar, tableView, buttonBar, saveButton, statusStack] as [UIView] {
+        for part in [tableView, buttonBar, saveButton, statusStack] as [UIView] {
             part.translatesAutoresizingMaskIntoConstraints = false
         }
-        for part in [navigationBar, tableView, buttonBar, statusStack] as [UIView] { view.addSubview(part) }
+        for part in [tableView, buttonBar, statusStack] as [UIView] { view.addSubview(part) }
         NSLayoutConstraint.activate(frameConstraints() + buttonConstraints() + statusConstraints())
     }
 
     private func frameConstraints() -> [NSLayoutConstraint] {
         [
-            navigationBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: barInset),
-            navigationBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            navigationBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.topAnchor.constraint(equalTo: navigationBar.bottomAnchor),
+            tableView.topAnchor.constraint(equalTo: view.topAnchor),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: buttonBar.topAnchor),
@@ -577,7 +1001,7 @@ final class ShareController: UIViewController {
     }
 
     private func buttonConstraints() -> [NSLayoutConstraint] {
-        let margins = buttonBar.layoutMarginsGuide
+        let margins = tableView.layoutMarginsGuide
         return [
             saveButton.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
             saveButton.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
@@ -595,9 +1019,11 @@ final class ShareController: UIViewController {
         ]
     }
 
-    private func show(_ shared: Shared) {
+    private func show(_ shared: Shared, catalog: PlaceCatalog) {
         self.shared = shared
-        choice = ShareChoice.initial(for: shared)
+        self.catalog = catalog
+        suggestions = suggestedPlaces(for: shared.kind, in: catalog)
+        choice = ShareChoice.initial(for: shared, suggestions: suggestions)
         tableView.reloadData()
         updateSaveButton()
         tableView.isHidden = false
@@ -627,9 +1053,10 @@ final class ShareController: UIViewController {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
 
+    private var placeTitle: String { catalog.label(for: choice.place).title }
+
     private func updateSaveButton() {
-        let place = choice.destination.title
-        saveButton.configuration?.title = words("In „\(place)“ sichern", "Save to \(place)")
+        saveButton.configuration?.title = words("In „\(placeTitle)“ sichern", "Save to \(placeTitle)")
     }
 
     private func save() {
@@ -659,16 +1086,23 @@ final class ShareController: UIViewController {
     }
 
     private func succeed() {
-        if let shared { ShareMemory.remember(choice, for: shared) }
-        let place = choice.destination
+        rememberChoice()
         showStatus(symbol: "checkmark.circle.fill", color: .systemGreen,
-                   title: words("In „\(place.title)“ gesichert", "Saved to \(place.title)"), detail: place.arrival)
+                   title: words("In „\(placeTitle)“ gesichert", "Saved to \(placeTitle)"),
+                   detail: words("Kladde legt es beim nächsten Öffnen dort ab.",
+                                 "Kladde files it there the next time you open it."))
         navigationItem.leftBarButtonItem = nil
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         Task { @MainActor in
             try? await Task.sleep(for: closeDelay)
-            extensionContext?.completeRequest(returningItems: nil)
+            host?.complete()
         }
+    }
+
+    private func rememberChoice() {
+        guard let shared else { return }
+        PlaceMemory.remember(choice.place, for: shared.kind)
+        if case .page = shared, choice.place.takesClipModes { ClipMode.remember(choice.mode) }
     }
 
     private func warn(_ error: Error) {
@@ -680,18 +1114,18 @@ final class ShareController: UIViewController {
     }
 
     private func cancel() {
-        if case .files(let files) = shared { files.forEach { try? FileManager.default.removeItem(at: $0.copy) } }
-        extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
+        LeftCopies.remove(shared)
+        host?.cancel()
     }
 
     private var sections: [Section] {
         guard let shared else { return [] }
-        guard case .page = shared else { return [.preview, .destination] }
-        return choice.destination == .webClips ? [.preview, .destination, .content, .note] : [.preview, .destination, .note]
+        guard case .page = shared else { return [.preview, .place] }
+        return choice.place.takesClipModes ? [.preview, .place, .content, .note] : [.preview, .place, .note]
     }
 
-    private var destinations: [Destination] {
-        shared.map(Destination.available(for:)) ?? []
+    private var placeRows: [Place] {
+        suggestions.contains(choice.place) ? suggestions : [choice.place] + suggestions.prefix(maxSuggestions - 1)
     }
 
     private var modes: [ClipMode] {
@@ -700,15 +1134,21 @@ final class ShareController: UIViewController {
     }
 
     private var footer: String {
-        guard choice.destination != .drive else { return choice.destination.arrival }
-        return choice.destination.arrival + " "
-            + words("Die Zieldatenbank wählst du in Kladde unter Einstellungen › Ablage.",
-                    "Pick the target database in Kladde under Settings › Destinations.")
+        var lines = [words("Kladde legt es beim nächsten Öffnen dort ab.", "Kladde files it there the next time you open it.")]
+        if choice.place.namesDatabaseInSettings {
+            lines.append(words("Die Zieldatenbank wählst du in Kladde unter Einstellungen › Ablage.",
+                               "Pick the target database in Kladde under Settings › Destinations."))
+        }
+        if !catalog.isKnown {
+            lines.append(words("Öffne Kladde einmal, damit hier alle Seiten, Datenbanken und Ordner zur Wahl stehen.",
+                               "Open Kladde once to choose from all pages, databases and folders here."))
+        }
+        return lines.joined(separator: " ")
     }
 
-    private func choose(_ destination: Destination) {
-        guard destination != choice.destination else { return }
-        choice.destination = destination
+    private func choose(_ place: Place) {
+        guard place != choice.place else { return }
+        choice.place = place
         reloadChoices()
     }
 
@@ -725,14 +1165,13 @@ final class ShareController: UIViewController {
         updateSaveButton()
     }
 
-    private func destinationOption(_ destination: Destination) -> Option {
-        Option(title: destination.title, detail: shared.map(destination.detail(for:)) ?? "",
-               symbol: destination.symbol, selected: destination == choice.destination,
-               selectable: destinations.count > 1)
-    }
-
-    private func modeOption(_ mode: ClipMode) -> Option {
-        Option(title: mode.label, detail: mode.detail, symbol: mode.symbol, selected: mode == choice.mode, selectable: true)
+    private func openPicker() {
+        guard let shared else { return }
+        let picker = PlacePicker(catalog: catalog, content: shared.kind, chosen: choice.place) { [weak self] place in
+            self?.choose(place)
+            self?.navigationController?.popViewController(animated: true)
+        }
+        navigationController?.pushViewController(picker, animated: true)
     }
 
     private func previewCell(at indexPath: IndexPath) -> UITableViewCell {
@@ -755,23 +1194,40 @@ final class ShareController: UIViewController {
         return cell
     }
 
-    private func optionCell(_ option: Option, at indexPath: IndexPath) -> UITableViewCell {
+    private func optionCell(_ content: UIListContentConfiguration, selected: Bool,
+                            at indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: cellID, for: indexPath)
-        var content = UIListContentConfiguration.subtitleCell()
-        content.text = option.title
-        content.secondaryText = option.detail
-        content.secondaryTextProperties.color = .secondaryLabel
-        content.image = UIImage(systemName: option.symbol)
-        content.textToSecondaryTextVerticalPadding = rowPadding
         cell.contentConfiguration = content
-        cell.accessoryType = option.selected ? .checkmark : .none
-        cell.selectionStyle = option.selectable ? .default : .none
-        cell.accessibilityTraits = option.selected ? [.button, .selected] : .button
+        cell.accessoryType = selected ? .checkmark : .none
+        cell.selectionStyle = .default
+        cell.accessibilityTraits = selected ? [.button, .selected] : .button
         return cell
+    }
+
+    private func moreCell(at indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: cellID, for: indexPath)
+        var content = UIListContentConfiguration.cell()
+        content.text = words("Anderer Ort …", "Other place…")
+        content.textProperties.color = accentTint
+        content.image = UIImage(systemName: "magnifyingglass")
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        cell.selectionStyle = .default
+        cell.accessibilityTraits = .button
+        return cell
+    }
+
+    private func placeCell(_ place: Place, at indexPath: IndexPath) -> UITableViewCell {
+        optionCell(placeContent(catalog.label(for: place)), selected: place == choice.place, at: indexPath)
+    }
+
+    private func modeCell(_ mode: ClipMode, at indexPath: IndexPath) -> UITableViewCell {
+        let option = Option(title: mode.label, detail: mode.detail(appending: choice.place.appends), symbol: mode.symbol)
+        return optionCell(optionContent(option), selected: mode == choice.mode, at: indexPath)
     }
 }
 
-extension ShareController: UITableViewDataSource, UITableViewDelegate {
+extension ShareForm: UITableViewDataSource, UITableViewDelegate {
     func numberOfSections(in tableView: UITableView) -> Int {
         sections.count
     }
@@ -779,7 +1235,7 @@ extension ShareController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case .preview, .note: 1
-        case .destination: destinations.count
+        case .place: placeRows.count + 1
         case .content: modes.count
         }
     }
@@ -787,21 +1243,22 @@ extension ShareController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch sections[section] {
         case .preview: nil
-        case .destination: words("Ablegen in", "Save to")
+        case .place: words("Ablegen in", "Save to")
         case .content: words("Was gespeichert wird", "What gets saved")
         case .note: words("Notiz", "Note")
         }
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == sections.count - 1 ? footer : nil
+        sections[section] == .place ? footer : nil
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         switch sections[indexPath.section] {
         case .preview: previewCell(at: indexPath)
-        case .destination: optionCell(destinationOption(destinations[indexPath.row]), at: indexPath)
-        case .content: optionCell(modeOption(modes[indexPath.row]), at: indexPath)
+        case .place where indexPath.row == placeRows.count: moreCell(at: indexPath)
+        case .place: placeCell(placeRows[indexPath.row], at: indexPath)
+        case .content: modeCell(modes[indexPath.row], at: indexPath)
         case .note: noteCell
         }
     }
@@ -809,17 +1266,240 @@ extension ShareController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         switch sections[indexPath.section] {
         case .preview, .note: false
-        case .destination: destinations.count > 1
-        case .content: true
+        case .place, .content: true
         }
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section] {
-        case .destination: choose(destinations[indexPath.row])
+        case .place where indexPath.row == placeRows.count: openPicker()
+        case .place: choose(placeRows[indexPath.row])
         case .content: choose(modes[indexPath.row])
         case .preview, .note: break
         }
+    }
+}
+
+private enum PickNode: Hashable {
+    case book(UUID)
+    case quickNotes(UUID?)
+    case webClips(UUID?)
+    case node(UUID)
+    case drive(UUID)
+    case driveInbox
+}
+
+private struct PickRow {
+    let place: Place
+    var depth = 0
+    var node: PickNode?
+    var expandable = false
+    var expanded = false
+}
+
+private struct PickSection {
+    let title: String
+    let rows: [PickRow]
+}
+
+private let indentStep: CGFloat = 18
+private let disclosureSize: CGFloat = 44
+
+final class PlacePicker: UIViewController {
+    private let catalog: PlaceCatalog
+    private let content: ContentKind
+    private let chosen: Place
+    private let picked: (Place) -> Void
+    private let recents: [Place]
+    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private let search = UISearchController(searchResultsController: nil)
+    private var expanded: Set<PickNode> = []
+    private var query = ""
+    private var sections: [PickSection] = []
+
+    init(catalog: PlaceCatalog, content: ContentKind, chosen: Place, picked: @escaping (Place) -> Void) {
+        self.catalog = catalog
+        self.content = content
+        self.chosen = chosen
+        self.picked = picked
+        recents = Array(PlaceMemory.recent(for: content, in: catalog).all.prefix(maxRecentRows))
+        super.init(nibName: nil, bundle: nil)
+        expanded = initiallyExpanded()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.title = words("Ort wählen", "Choose a place")
+        view.backgroundColor = .systemGroupedBackground
+        prepareSearch()
+        prepareTable()
+        rebuild()
+    }
+
+    private func prepareSearch() {
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.hidesNavigationBarDuringPresentation = false
+        search.searchBar.placeholder = words("Seiten, Datenbanken, Ordner", "Pages, databases, folders")
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
+        definesPresentationContext = true
+    }
+
+    private func prepareTable() {
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.keyboardDismissMode = .onDrag
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: cellID)
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(tableView)
+        NSLayoutConstraint.activate([
+            tableView.topAnchor.constraint(equalTo: view.topAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+    }
+
+    private func initiallyExpanded() -> Set<PickNode> {
+        var open: Set<PickNode> = []
+        if catalog.books.count == 1, let book = catalog.books.first { open.insert(.book(book.id)) }
+        guard let node = catalog.node(chosen.id) else { return open }
+        open.insert(node.space == catalog.drive ? .drive(node.space) : .book(node.space))
+        catalog.ancestors(of: node).forEach { open.insert(.node($0.id)) }
+        return open
+    }
+
+    private func rebuild() {
+        sections = query.isEmpty ? browsingSections() : [foundSection()]
+        tableView.reloadData()
+    }
+
+    private func browsingSections() -> [PickSection] {
+        var built: [PickSection] = []
+        let recent = recents.map { PickRow(place: $0) }
+        if !recent.isEmpty { built.append(PickSection(title: words("Zuletzt verwendet", "Recently used"), rows: recent)) }
+        let edited = editedRows()
+        if !edited.isEmpty { built.append(PickSection(title: words("Zuletzt bearbeitet", "Recently edited"), rows: edited)) }
+        built.append(PickSection(title: words("Notizbücher", "Notebooks"), rows: notebookRows()))
+        if content == .files, !catalog.driveOff {
+            built.append(PickSection(title: "Drive", rows: driveRows()))
+        }
+        return built.filter { !$0.rows.isEmpty }
+    }
+
+    private func editedRows() -> [PickRow] {
+        guard recents.count < fewRecents else { return [] }
+        let places = catalog.recentlyEdited(maxEditedRows).map(catalog.place(of:))
+        return places.filter { !recents.contains($0) && $0.takes(content) }.map { PickRow(place: $0) }
+    }
+
+    private func notebookRows() -> [PickRow] {
+        guard catalog.isKnown, !catalog.books.isEmpty else { return virtualRows(space: nil, depth: 0) }
+        return catalog.books.flatMap { book -> [PickRow] in
+            let node = PickNode.book(book.id)
+            let row = PickRow(place: Place(.notebook, space: book.id), node: node, expandable: true,
+                              expanded: expanded.contains(node))
+            guard row.expanded else { return [row] }
+            return [row] + virtualRows(space: book.id, depth: 1) + nodeRows(of: book.id, depth: 1)
+        }
+    }
+
+    private func virtualRows(space: UUID?, depth: Int) -> [PickRow] {
+        var rows = [PickRow(place: Place(.quickNotes, space: space), depth: depth)]
+        if content == .page { rows.append(PickRow(place: Place(.webClips, space: space), depth: depth)) }
+        return rows
+    }
+
+    private func nodeRows(of owner: UUID, depth: Int) -> [PickRow] {
+        guard depth <= maxDepth else { return [] }
+        return catalog.children(of: owner).flatMap { child -> [PickRow] in
+            let node = PickNode.node(child.id)
+            let row = PickRow(place: catalog.place(of: child), depth: depth, node: node,
+                              expandable: catalog.hasChildren(child.id), expanded: expanded.contains(node))
+            return row.expanded ? [row] + nodeRows(of: child.id, depth: depth + 1) : [row]
+        }
+    }
+
+    private func driveRows() -> [PickRow] {
+        let inbox = PickRow(place: Place(.driveInbox))
+        guard let drive = catalog.drive else { return [inbox] }
+        let node = PickNode.drive(drive)
+        let root = PickRow(place: Place(.folder, space: drive, id: drive), node: node,
+                           expandable: catalog.hasChildren(drive), expanded: expanded.contains(node))
+        return [inbox, root] + (root.expanded ? nodeRows(of: drive, depth: 1) : [])
+    }
+
+    private func foundSection() -> PickSection {
+        let books = catalog.books.filter { folded($0.title).contains(folded(query)) }
+            .map { Place(.notebook, space: $0.id) }
+        let nodes = catalog.search(query).map(catalog.place(of:))
+        let rows = (books + nodes).filter { $0.takes(content) }.map { PickRow(place: $0) }
+        return PickSection(title: rows.isEmpty ? words("Keine Treffer", "No results") : words("Treffer", "Results"),
+                           rows: rows)
+    }
+
+    private func toggle(_ node: PickNode) {
+        if expanded.contains(node) { expanded.remove(node) } else { expanded.insert(node) }
+        rebuild()
+    }
+
+    private func disclosure(for row: PickRow) -> UIView? {
+        guard row.expandable, let node = row.node else { return nil }
+        let symbol = row.expanded ? "chevron.down" : "chevron.right"
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: symbol), for: .normal)
+        button.tintColor = .tertiaryLabel
+        button.frame = CGRect(x: 0, y: 0, width: disclosureSize, height: disclosureSize)
+        button.accessibilityLabel = row.expanded ? words("Zuklappen", "Collapse") : words("Aufklappen", "Expand")
+        button.addAction(UIAction { [weak self] _ in self?.toggle(node) }, for: .primaryActionTriggered)
+        return button
+    }
+
+    private func cell(for row: PickRow, at indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: cellID, for: indexPath)
+        let selected = row.place == chosen
+        var configuration = placeContent(catalog.label(for: row.place, inTree: row.depth > 0))
+        configuration.directionalLayoutMargins.leading += CGFloat(row.depth) * indentStep
+        if selected { configuration.textProperties.color = accentTint }
+        cell.contentConfiguration = configuration
+        cell.accessoryView = disclosure(for: row)
+        cell.accessoryType = selected && !row.expandable ? .checkmark : .none
+        cell.accessibilityTraits = selected ? [.button, .selected] : .button
+        return cell
+    }
+}
+
+extension PlacePicker: UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
+    func numberOfSections(in tableView: UITableView) -> Int {
+        sections.count
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        sections[section].rows.count
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        sections[section].title
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        cell(for: sections[indexPath.section].rows[indexPath.row], at: indexPath)
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        search.isActive = false
+        picked(sections[indexPath.section].rows[indexPath.row].place)
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let next = searchController.searchBar.text ?? ""
+        guard next != query else { return }
+        query = next
+        rebuild()
     }
 }

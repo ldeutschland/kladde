@@ -5,6 +5,7 @@ import { boundedTime, driveName, listRevision } from "./drive";
 import { recordRevision, validType, type RevisionMeta } from "./revisions";
 import { fixedDriveId } from "./fixedDriveFolders";
 import { checkedSaved } from "./nativePicking";
+import { checkedRouting, type Routing } from "../capture/shareRouting";
 
 export interface SharedDriveItem {
   id: string;
@@ -12,9 +13,10 @@ export interface SharedDriveItem {
   type: string;
   size: number;
   modified: number;
+  share?: Routing;
 }
 
-const MAX_SHARED = 64;
+export const MAX_SHARED = 64;
 const MAX_NAME = 255;
 const UNREADABLE = "Shared file unreadable";
 
@@ -35,8 +37,12 @@ function checkedItem(value: unknown): SharedDriveItem | null {
   if ([...raw.name].length > MAX_NAME || typeof raw.type !== "string")
     return null;
   if (!size || modified === null) return null;
+  const item = { id: raw.id, name: raw.name, type: raw.type, size, modified };
 
-  return { id: raw.id, name: raw.name, type: raw.type, size, modified };
+  if (raw.share === undefined || raw.share === null) return item;
+  const share = checkedRouting(raw.share);
+
+  return share ? { ...item, share } : null;
 }
 
 export function checkedSharedItems(value: unknown): SharedDriveItem[] {
@@ -58,20 +64,20 @@ export async function ensureInbox(drive: Notebook, name: string) {
   return id;
 }
 
-function finish(id: string) {
+export function finishShared(id: string) {
   return command("finish_shared_drive_item", { id });
 }
 
 async function storeShared(
   drive: Notebook,
   item: SharedDriveItem,
-  inbox: string,
+  folder: string | null,
 ) {
   const name = driveName(item.name);
   const known = drive.pages.get(item.id);
   const entry = known
     ? await drive.load(item.id)
-    : drive.add(name, "file", inbox, item.id);
+    : drive.add(name, "file", folder, item.id);
 
   await drive.flush();
   const saved = checkedSaved(
@@ -98,27 +104,27 @@ async function storeShared(
 async function importOne(
   drive: Notebook,
   item: SharedDriveItem,
-  inbox: string,
+  folder: string | null,
 ) {
   const known = drive.pages.get(item.id);
 
   if (known?.revision || known?.archived) {
-    await finish(item.id);
+    await finishShared(item.id);
 
     return false;
   }
 
   try {
-    await storeShared(drive, item, inbox);
+    await storeShared(drive, item, folder);
   } catch (error) {
     if (!String(error).includes(UNREADABLE)) throw error;
     await drive.trashBranch(item.id, Date.now()).catch(() => undefined);
-    await finish(item.id);
+    await finishShared(item.id);
 
     return false;
   }
 
-  await finish(item.id);
+  await finishShared(item.id);
 
   return true;
 }
@@ -126,14 +132,12 @@ async function importOne(
 export async function importShared(
   drive: Notebook,
   items: SharedDriveItem[],
-  inboxName: string,
+  folder: string | null,
 ) {
-  if (!items.length) return 0;
-  const inbox = await ensureInbox(drive, inboxName);
   let imported = 0;
 
   for (const item of items) {
-    if (await importOne(drive, item, inbox)) imported += 1;
+    if (await importOne(drive, item, folder)) imported += 1;
   }
 
   return imported;

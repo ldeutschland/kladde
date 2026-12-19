@@ -33,9 +33,9 @@ type Thumbnail = Option<(usize, String)>;
 
 #[derive(Serialize)]
 pub struct DriveStatus {
-    local: Option<Uuid>,
+    pub(crate) local: Option<Uuid>,
     stray: Vec<Uuid>,
-    off: bool,
+    pub(crate) off: bool,
 }
 
 #[derive(Serialize)]
@@ -71,7 +71,7 @@ pub(super) fn choose(drives: &BTreeSet<Uuid>, remote: &BTreeSet<Uuid>) -> DriveS
     }
 }
 
-pub(super) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
+pub(crate) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
     let roots = vault.access(app, |store| store.roots())?;
     let drives = roots
         .into_iter()

@@ -25,7 +25,7 @@ async function showPage(model: WorkspaceModel, id: string) {
   await model.navigation.open(id);
 }
 
-async function openPage(model: WorkspaceModel, page: PageRef) {
+export async function openPage(model: WorkspaceModel, page: PageRef) {
   if (page.space === model.book.id) return showPage(model, page.id);
   if (!model.books.some(([id]) => id === page.space)) throw Error(NOT_FOUND);
   await model.book.flush();
