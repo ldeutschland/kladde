@@ -13,6 +13,7 @@ pub fn error_code(error: &Error) -> &'static str {
         Error::Storage => "storage",
         Error::Url => "address",
         Error::Full => "full",
+        Error::CloudReset => "icloud_reset",
         Error::Outdated(Side::App) | Error::Newer => "outdated_app",
         Error::Outdated(Side::Server) => "outdated_server",
         Error::Conflict

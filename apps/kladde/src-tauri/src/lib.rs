@@ -108,6 +108,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 
     #[cfg(target_os = "ios")]
     attachments::downloads_folder::discard_shared(app.handle());
+    sync::icloud::sweep();
     sync::live_watch::start(app.handle().clone());
     sync::drive_sync::start(app.handle().clone());
     platform::menu_bar::start(app.handle().clone());
@@ -197,6 +198,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         local_ai::models::local_model_delete,
         sync::account_setup::connect_account,
         sync::account_setup::phrase,
+        sync::icloud_account::icloud_status,
+        sync::icloud_account::icloud_connect,
         sync::document_sync::sync_now,
         sync::document_sync::sync_others,
         sync::workspaces::remote_spaces,

@@ -50,6 +50,8 @@ pub enum Error {
     Unreadable,
     #[error("History from before a key change is not covered by a closing list")]
     Uncovered,
+    #[error("Kladde's data in iCloud was deleted")]
+    CloudReset,
     #[error(transparent)]
     Crypto(#[from] c::Invalid),
     #[error(transparent)]

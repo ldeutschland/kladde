@@ -11,6 +11,61 @@ import type { Stored } from "../notebook/notebook";
 interface SimulatedSync {
   error?: string;
   report?: Record<string, unknown>;
+  backend?: "relay" | "icloud";
+}
+
+interface SimulatedIcloud {
+  offered: boolean;
+  account: string;
+  exists: boolean | null;
+}
+
+const ICLOUD = "kladde-test-icloud";
+const TEST_PHRASE = Array.from(
+  { length: 24 },
+  (_, index) => `wort${index + 1}`,
+);
+const WRONG_PASSWORD = "falsches-passwort";
+
+function simulatedIcloud(): SimulatedIcloud {
+  return JSON.parse(
+    localStorage.getItem(ICLOUD) ??
+      '{"offered":false,"account":"unknown","exists":null}',
+  );
+}
+
+interface IcloudInput {
+  action: string;
+  password: string | null;
+  recovery: string | null;
+  confirm: [string, string];
+}
+
+function icloudRefusal(icloud: SimulatedIcloud, input: IcloudInput) {
+  if (icloud.account !== "available") return "sync:icloud_signed_out";
+  if (input.action === "create" && icloud.exists) return "sync:icloud_exists";
+  if (input.action !== "create" && !icloud.exists) return "sync:icloud_missing";
+  if (input.password === WRONG_PASSWORD) return "sync:icloud_password";
+  if (input.action !== "create") return null;
+  const [first, second] = input.confirm;
+
+  return first === TEST_PHRASE[2] && second === TEST_PHRASE[15]
+    ? null
+    : "Recovery confirmation incorrect";
+}
+
+function simulatedIcloudConnect(input: IcloudInput, space: string) {
+  const icloud = simulatedIcloud();
+  const refusal = icloudRefusal(icloud, input);
+
+  if (refusal) throw new Error(refusal);
+  localStorage.setItem(ICLOUD, JSON.stringify({ ...icloud, exists: true }));
+  localStorage.setItem(
+    "kladde-test-sync",
+    JSON.stringify({ backend: "icloud" }),
+  );
+
+  return space;
 }
 
 function simulatedSync(): SimulatedSync | null {
@@ -840,12 +895,38 @@ export async function mock<T>(
   let result: unknown;
 
   switch (name) {
-    case "account_info":
+    case "account_info": {
+      const sync = simulatedSync();
+      const icloud = sync?.backend === "icloud";
+
       result =
-        simulatedSync() &&
-        !simulatedBooks().excluded.includes(String(args.space))
-          ? ["https://sync.example.org", "test", args.space ?? "", "device"]
+        sync && !simulatedBooks().excluded.includes(String(args.space))
+          ? [
+              icloud ? "" : "https://sync.example.org",
+              icloud ? "" : "test",
+              args.space ?? "",
+              "device",
+              icloud ? "icloud" : "relay",
+            ]
           : null;
+      break;
+    }
+    case "icloud_status": {
+      const icloud = simulatedIcloud();
+
+      result = args.deep
+        ? icloud
+        : { ...icloud, account: "unknown", exists: null };
+      break;
+    }
+    case "icloud_connect":
+      result = simulatedIcloudConnect(
+        args.input as IcloudInput,
+        String(args.space),
+      );
+      break;
+    case "phrase":
+      result = [TEST_PHRASE.join(" "), 2, 15];
       break;
     case "sync_choices":
       if (!simulatedSync()) throw Error("Not connected");

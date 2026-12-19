@@ -21,7 +21,7 @@ mod tests;
 pub use channel::CloudChannel;
 pub use db::{Changes, CloudDb, Failure, Modify, Record, Value};
 pub use remote::CloudRemote;
-pub use shared::Memo;
+pub use shared::{Memo, error_of};
 
 use crate::account::Access;
 use uuid::Uuid;

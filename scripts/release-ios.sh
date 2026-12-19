@@ -15,9 +15,24 @@ case "$method" in
   app-store-connect|release-testing) ;;
   *) exit 2 ;;
 esac
-share_info=apps/kladde/src-tauri/gen/apple/Share/Info.plist
-share_backup=$(mktemp)
-cp "$share_info" "$share_backup"
-trap 'cp "$share_backup" "$share_info"; rm -f "$share_backup"' EXIT
+apple=apps/kladde/src-tauri/gen/apple
+share_info=$apple/Share/Info.plist
+app_entitlements=$apple/kladde_iOS/kladde_iOS.entitlements
+app_info=$apple/kladde_iOS/Info.plist
+backups=$(mktemp -d)
+cp "$share_info" "$backups/share-info"
+cp "$app_entitlements" "$backups/entitlements"
+cp "$app_info" "$backups/app-info"
+trap 'cp "$backups/share-info" "$share_info"; cp "$backups/entitlements" "$app_entitlements"; cp "$backups/app-info" "$app_info"; rm -rf "$backups"' EXIT
 plutil -replace CFBundleVersion -string "$KLADDE_BUILD_NUMBER" "$share_info"
+if [ -n "${KLADDE_ICLOUD_CONTAINER:-}" ]; then
+  printf '%s' "$KLADDE_ICLOUD_CONTAINER" | grep -Eqx 'iCloud\.[A-Za-z0-9.-]{1,120}' || { echo "KLADDE_ICLOUD_CONTAINER must be an iCloud container identifier" >&2; exit 2; }
+  security cms -D -i "$KLADDE_PROVISIONING_PROFILE" | plutil -extract 'Entitlements.com\.apple\.developer\.icloud-container-identifiers' json -o - - | grep -Fq "\"$KLADDE_ICLOUD_CONTAINER\"" || { echo "The provisioning profile does not allow $KLADDE_ICLOUD_CONTAINER" >&2; exit 2; }
+  plutil -replace 'com\.apple\.developer\.icloud-services' -json '["CloudKit"]' "$app_entitlements"
+  plutil -replace 'com\.apple\.developer\.icloud-container-identifiers' -json "[\"$KLADDE_ICLOUD_CONTAINER\"]" "$app_entitlements"
+  plutil -replace 'com\.apple\.developer\.icloud-container-environment' -string Production "$app_entitlements"
+  plutil -replace aps-environment -string production "$app_entitlements"
+  plutil -insert UIBackgroundModes.1 -string remote-notification "$app_info"
+  export KLADDE_ICLOUD_CONTAINER
+fi
 pnpm --filter kladde exec tauri ios build --ci --target aarch64 --export-method "$method" --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$KLADDE_BUILD_NUMBER\"}}}"

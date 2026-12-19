@@ -3,7 +3,10 @@ use std::{
     process::Command,
 };
 
-const SHARED_SWIFT: &str = "src/native/audio_notes.swift";
+const SHARED_SWIFT: [&str; 2] = ["src/native/audio_notes.swift", "src/native/cloudkit.swift"];
+const CLOUD_CONTAINER_ENV: &str = "KLADDE_ICLOUD_CONTAINER";
+const CLOUD_CONTAINER_PREFIX: &str = "iCloud.";
+const CLOUD_CONTAINER_LIMIT: usize = 128;
 const MAC_SWIFT: &str = "src/native/app_shortcuts.swift";
 const MAC_FINDER_SWIFT: [&str; 2] = [
     "src/native/finder_trust.swift",
@@ -125,7 +128,7 @@ impl SwiftBuild {
 
 fn swift_build(target: &str) -> SwiftBuild {
     let platform = apple(target).expect("Apple target");
-    let mut sources = vec![SHARED_SWIFT];
+    let mut sources = SHARED_SWIFT.to_vec();
 
     match platform.sdk {
         MAC_SDK => {
@@ -282,7 +285,13 @@ fn link_swift(build: &SwiftBuild, object: &str) {
     println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
     println!("cargo:rustc-link-search=native={}", runtime.display());
 
-    for framework in ["AVFoundation", "AVFAudio", "Speech", "CoreMedia"] {
+    for framework in [
+        "AVFoundation",
+        "AVFAudio",
+        "Speech",
+        "CoreMedia",
+        "CloudKit",
+    ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 
@@ -329,7 +338,33 @@ fn link_frameworks(frameworks: &[&str]) {
     }
 }
 
+fn valid_container(identifier: &str) -> bool {
+    let name = identifier
+        .strip_prefix(CLOUD_CONTAINER_PREFIX)
+        .unwrap_or_default();
+
+    identifier.len() <= CLOUD_CONTAINER_LIMIT
+        && !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+}
+
+fn publish_cloud_container() {
+    println!("cargo:rerun-if-env-changed={CLOUD_CONTAINER_ENV}");
+    let Ok(identifier) = std::env::var(CLOUD_CONTAINER_ENV) else {
+        return;
+    };
+
+    assert!(
+        valid_container(&identifier),
+        "{CLOUD_CONTAINER_ENV} is not an iCloud container"
+    );
+    println!("cargo:rustc-env={CLOUD_CONTAINER_ENV}={identifier}");
+}
+
 fn compile_native() {
+    publish_cloud_container();
     compile_swift(&std::env::var("TARGET").expect("TARGET"));
     compile_objective_c(&DOCUMENT_SOURCES, "kladde_documents");
     link_frameworks(&["Foundation", "PDFKit", "Vision", "ImageIO", "CoreGraphics"]);
@@ -437,6 +472,8 @@ fn build_tauri() {
         "local_model_cancel",
         "local_model_delete",
         "connect_account",
+        "icloud_status",
+        "icloud_connect",
         "phrase",
         "sync_now",
         "sync_others",

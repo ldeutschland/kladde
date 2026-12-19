@@ -29,8 +29,9 @@ impl<D: CloudDb> CloudChannel<D> {
         }
     }
 
-    fn subscriptions_from(&self, queued: &[Client]) -> Result<Vec<(Uuid, i64)>, Error> {
+    fn subscriptions_from(queued: &[Client]) -> (Option<Uuid>, Vec<(Uuid, i64)>) {
         let mut wanted = Vec::new();
+        let mut shared_space = None;
 
         for message in queued {
             let Client::Subscribe {
@@ -43,18 +44,32 @@ impl<D: CloudDb> CloudChannel<D> {
                 break;
             };
 
-            if *space != self.scope.space {
-                return Err(Error::Denied);
+            if shared_space.is_some_and(|known| known != *space) {
+                break;
             }
 
+            shared_space = Some(*space);
             wanted.push((*doc, *last_seq));
         }
 
-        Ok(wanted)
+        (shared_space, wanted)
     }
 
-    async fn answer_subscriptions(&mut self, wanted: &[(Uuid, i64)]) -> Result<bool, Error> {
-        for served in serve(&self.shared, &self.scope, wanted).await? {
+    fn scope_in(&self, space: Uuid) -> Scope {
+        Scope {
+            space,
+            ..self.scope
+        }
+    }
+
+    async fn answer_subscriptions(
+        &mut self,
+        space: Uuid,
+        wanted: &[(Uuid, i64)],
+    ) -> Result<bool, Error> {
+        let scope = self.scope_in(space);
+
+        for served in serve(&self.shared, &scope, wanted).await? {
             match served {
                 Served::Replies(replies) => self.replies.extend(replies),
                 Served::Refused => {
@@ -85,7 +100,9 @@ impl<D: CloudDb> CloudChannel<D> {
             _ => return Err(Error::Denied),
         };
 
-        push(&self.shared, &self.scope, pushed).await
+        let scope = self.scope_in(pushed.envelope.header.space);
+
+        push(&self.shared, &scope, pushed).await
     }
 
     async fn answer(&mut self) -> Result<(), Error> {
@@ -93,17 +110,17 @@ impl<D: CloudDb> CloudChannel<D> {
         let mut index = 0;
 
         while index < queued.len() {
-            let wanted = self.subscriptions_from(&queued[index..])?;
+            let (space, wanted) = Self::subscriptions_from(&queued[index..]);
 
-            if wanted.is_empty() {
+            let Some(space) = space else {
                 let reply = self.answer_push(&queued[index]).await?;
 
                 self.replies.push_back(reply);
                 index += 1;
                 continue;
-            }
+            };
 
-            if !self.answer_subscriptions(&wanted).await? {
+            if !self.answer_subscriptions(space, &wanted).await? {
                 self.closed = true;
 
                 return Ok(());

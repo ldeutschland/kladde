@@ -1,6 +1,9 @@
 use crate::{
     notebook::vault::Vault,
-    sync::stored_account::{excluded_here, for_space},
+    sync::{
+        icloud::uses_icloud,
+        stored_account::{excluded_here, for_space},
+    },
 };
 
 use kladde_sync::{
@@ -77,7 +80,7 @@ async fn watch_loop(app: AppHandle) {
             continue;
         };
 
-        if excluded_here(&app.state::<Vault>(), &app, space).unwrap_or(false) {
+        if without_socket(&app, space) {
             let _ = app.emit("sync-live", Live { space, live: false });
 
             watching.wake.notified().await;
@@ -101,6 +104,12 @@ async fn watch_loop(app: AppHandle) {
             _ = watching.wake.notified() => {}
         }
     }
+}
+
+fn without_socket(app: &AppHandle, space: Uuid) -> bool {
+    let vault = app.state::<Vault>();
+
+    excluded_here(&vault, app, space).unwrap_or(false) || uses_icloud(&vault, app).unwrap_or(false)
 }
 
 async fn watch_space(

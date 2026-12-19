@@ -1,13 +1,15 @@
 use super::{
     SyncState,
     error_messages::{sync_error, to_message},
-    session::{end_session, fresh_access},
+    icloud::{AppBackend, backend, forget_icloud, uses_icloud},
+    icloud_account::cloud_error,
+    session::{backend_access, end_session},
     stored_account::{confirmed_access, for_space, forget_account, stored_access},
 };
 
 use crate::notebook::vault::Vault;
 use kladde_sync::{
-    Origin,
+    Backend, Origin,
     account::{self, Access},
     engine,
 };
@@ -16,37 +18,44 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+type AccountInfo = (String, String, Uuid, Uuid, &'static str);
+
+const RELAY: &str = "relay";
+
+const ICLOUD: &str = "icloud";
+
+fn info(access: &Access, kind: &'static str) -> AccountInfo {
+    (
+        access.origin.clone(),
+        access.username.clone(),
+        access.space,
+        access.cert.device,
+        kind,
+    )
+}
+
 #[tauri::command(async)]
 pub fn account_info(
     app: AppHandle,
     vault: State<Vault>,
     space: Option<Uuid>,
-) -> Result<Option<(String, String, Uuid, Uuid)>, String> {
-    if let Some(space) = space {
-        if confirmed_access(&vault, &app)?.is_none() {
-            return Ok(None);
-        }
+) -> Result<Option<AccountInfo>, String> {
+    let kind = match uses_icloud(&vault, &app)? {
+        true => ICLOUD,
+        false => RELAY,
+    };
 
-        let Ok(access) = for_space(&vault, &app, space) else {
-            return Ok(None);
-        };
+    let Some(space) = space else {
+        return Ok(confirmed_access(&vault, &app)?.map(|access| info(&access, kind)));
+    };
 
-        return Ok(Some((
-            access.origin.clone(),
-            access.username.clone(),
-            access.space,
-            access.cert.device,
-        )));
+    if confirmed_access(&vault, &app)?.is_none() {
+        return Ok(None);
     }
 
-    Ok(confirmed_access(&vault, &app)?.map(|access| {
-        (
-            access.origin.clone(),
-            access.username.clone(),
-            access.space,
-            access.cert.device,
-        )
-    }))
+    Ok(for_space(&vault, &app, space)
+        .ok()
+        .map(|access| info(&access, kind)))
 }
 
 #[tauri::command]
@@ -68,35 +77,43 @@ pub async fn device_action(
         return Err("Invalid action".into());
     }
 
-    let http = kladde_sync::http().map_err(to_message)?;
-    let auth = fresh_access(&vault, &app, &http).await?;
+    let backend = backend(&vault, &app)?;
+    let auth = backend_access(&vault, &app, &backend).await?;
 
     if action == "list" {
-        return list_devices(&http, &auth).await;
+        return list_devices(&backend, &auth).await;
     }
 
     let password = password.ok_or("Current password required")?;
 
-    erase_account(&http, &auth, &password).await?;
+    erase_account(&backend, &auth, &password).await?;
     forget_account(&vault, &app)?;
+    forget_icloud(&vault, &app)?;
 
     Ok(vec![])
 }
 
 fn disconnect(app: &AppHandle, vault: &Vault, sync: &SyncState) -> Result<Vec<Uuid>, String> {
     let session = stored_access(vault, app).ok().flatten();
+    let relay = !uses_icloud(vault, app)?;
 
     forget_account(vault, app)?;
+    forget_icloud(vault, app)?;
     sync.phrase.lock().map_err(|_| "Recovery")?.take();
 
-    if let Some(session) = session {
+    if let Some(session) = session.filter(|_| relay) {
         end_session(session);
     }
 
     Ok(vec![])
 }
 
-async fn list_devices(http: &reqwest::Client, auth: &Access) -> Result<Vec<Uuid>, String> {
+async fn list_devices(backend: &AppBackend, auth: &Access) -> Result<Vec<Uuid>, String> {
+    let http = match backend {
+        Backend::Relay(http) => http,
+        Backend::Cloud(remote) => return account::cloud_devices(remote).await.map_err(cloud_error),
+    };
+
     let r = engine::call(http, auth, reqwest::Method::GET, "v1/devices")
         .await
         .map_err(|e| sync_error(&e))?;
@@ -105,11 +122,16 @@ async fn list_devices(http: &reqwest::Client, auth: &Access) -> Result<Vec<Uuid>
         .map_err(to_message)
 }
 
-async fn erase_account(
-    http: &reqwest::Client,
-    auth: &Access,
-    password: &str,
-) -> Result<(), String> {
+async fn erase_account(backend: &AppBackend, auth: &Access, password: &str) -> Result<(), String> {
+    let http = match backend {
+        Backend::Relay(http) => http,
+        Backend::Cloud(remote) => {
+            return account::erase_cloud_account(remote, auth, password)
+                .await
+                .map_err(cloud_error);
+        }
+    };
+
     let origin = Origin::parse(&auth.origin).map_err(to_message)?;
 
     account::erase(http, &origin, auth, password)

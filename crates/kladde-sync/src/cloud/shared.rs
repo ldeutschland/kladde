@@ -45,6 +45,7 @@ pub fn error_of(failure: &Failure) -> Error {
         Failure::Busy(_) => Error::Busy,
         Failure::Network => Error::Network,
         Failure::Account => Error::Auth,
+        Failure::ZoneDeleted => Error::CloudReset,
         Failure::Expired => Error::Stale,
         Failure::Partial(failures) => worst(failures.values()),
         _ => Error::Denied,
@@ -228,6 +229,12 @@ impl<D: CloudDb> Shared<D> {
             Ok(()) | Err(Failure::ZoneMissing) => Ok(()),
             Err(failure) => Err(self.lost(failure)),
         }
+    }
+
+    pub async fn zone_names(&self) -> Result<Vec<String>, Error> {
+        self.check_ready()?;
+
+        self.db.zones().await.map_err(|failure| self.lost(failure))
     }
 
     pub fn forget_zone(&self, zone: &str) {

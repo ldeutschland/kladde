@@ -484,6 +484,10 @@ impl CloudDb for FakeCloudDb {
 
         Ok(())
     }
+
+    async fn zones(&self) -> Result<Vec<String>, Failure> {
+        Ok(self.lock().zones.keys().cloned().collect())
+    }
 }
 
 #[derive(Default)]

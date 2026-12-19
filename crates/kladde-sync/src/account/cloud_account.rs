@@ -2,7 +2,7 @@ use super::{
     access::{Access, Ring, extend_keyset},
     credentials::unlock_ring,
     fresh_keys::Fresh,
-    space_keys::{SpaceKeys, new_space, open_space},
+    space_keys::new_space,
 };
 
 use crate::{
@@ -100,18 +100,7 @@ pub async fn join_cloud_account<D: CloudDb>(
     password: &str,
     previous: Option<&Access>,
 ) -> Result<Access, Error> {
-    check_password(password)?;
-    let (record, bundle) = stored_account(remote).await?;
-    let cost: Cost = decode(&record.cost)?;
-    let stretched = password::stretch(password.as_bytes(), &record.salt, cost)?;
-    let ring: Ring = decode(&bundle.keys)?;
-    let master = c::unwrap(
-        stretched.as_ref(),
-        bundle.account,
-        Purpose::CloudPassword,
-        &ring.password,
-    )
-    .map_err(|_| Error::Auth)?;
+    let (bundle, master) = unlocked_master(remote, password).await?;
 
     enroll_device(remote, &bundle, &master, previous).await
 }
@@ -184,47 +173,70 @@ pub async fn link_cloud_space<D: CloudDb>(
     access: &Access,
     space: Uuid,
     format: u8,
-) -> Result<SpaceKeys, Error> {
+) -> Result<(), Error> {
     let created = new_space(access, space)?;
 
-    account_zone::save_space(remote.shared(), space, Some(&created.wrapped), format).await?;
-
-    Ok((
-        space,
-        open_space(&access.master, &access.identity, space, &created.wrapped)?,
-    ))
+    account_zone::save_space(remote.shared(), space, Some(&created.wrapped), format).await
 }
 
-pub struct CloudSpace {
-    pub space: Uuid,
-    pub keys: Option<SpaceKeys>,
-    pub format: u8,
+pub type CloudSpaceList = Vec<(Uuid, Option<Vec<u8>>)>;
+
+pub async fn cloud_space_list<D: CloudDb>(
+    remote: &CloudRemote<D>,
+) -> Result<CloudSpaceList, Error> {
+    let removed = account_zone::removed_spaces(remote.shared()).await?;
+
+    Ok(account_zone::spaces(remote.shared())
+        .await?
+        .into_iter()
+        .filter(|entry| !removed.contains(&entry.space) && entry.format <= compat::FORMAT)
+        .map(|entry| (entry.space, entry.keys))
+        .collect())
 }
 
-pub async fn cloud_spaces<D: CloudDb>(
+pub async fn cloud_devices<D: CloudDb>(remote: &CloudRemote<D>) -> Result<Vec<Uuid>, Error> {
+    Ok(account_zone::devices(remote.shared())
+        .await?
+        .into_iter()
+        .filter(|entry| !entry.revoked)
+        .map(|entry| entry.cert.device)
+        .collect())
+}
+
+async fn unlocked_master<D: CloudDb>(
+    remote: &CloudRemote<D>,
+    password: &str,
+) -> Result<(AccountBundle, Zeroizing<Vec<u8>>), Error> {
+    check_password(password)?;
+    let (record, bundle) = stored_account(remote).await?;
+    let cost: Cost = decode(&record.cost)?;
+    let stretched = password::stretch(password.as_bytes(), &record.salt, cost)?;
+    let ring: Ring = decode(&bundle.keys)?;
+    let master = c::unwrap(
+        stretched.as_ref(),
+        bundle.account,
+        Purpose::CloudPassword,
+        &ring.password,
+    )
+    .map_err(|_| Error::Auth)?;
+
+    Ok((bundle, master))
+}
+
+pub async fn erase_cloud_account<D: CloudDb>(
     remote: &CloudRemote<D>,
     access: &Access,
-) -> Result<Vec<CloudSpace>, Error> {
-    let removed = account_zone::removed_spaces(remote.shared()).await?;
-    let mut spaces = Vec::new();
+    password: &str,
+) -> Result<(), Error> {
+    let (bundle, _) = unlocked_master(remote, password).await?;
 
-    for entry in account_zone::spaces(remote.shared()).await? {
-        if removed.contains(&entry.space) || entry.format > compat::FORMAT {
-            continue;
-        }
-
-        let keys = entry
-            .keys
-            .map(|raw| open_space(&access.master, &access.identity, entry.space, &raw))
-            .transpose()?
-            .map(|set| (entry.space, set));
-
-        spaces.push(CloudSpace {
-            space: entry.space,
-            keys,
-            format: entry.format,
-        });
+    if bundle.account != access.account {
+        return Err(Error::Auth);
     }
 
-    Ok(spaces)
+    for zone in remote.shared().zone_names().await? {
+        remote.shared().drop_zone(&zone).await?;
+    }
+
+    Ok(())
 }

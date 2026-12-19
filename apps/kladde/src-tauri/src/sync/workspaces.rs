@@ -1,14 +1,15 @@
 use super::{
     SyncState,
-    error_messages::{success_or_message, to_message},
-    session::fresh_access,
+    error_messages::{success_or_message, sync_error, to_message},
+    icloud::{AppBackend, backend},
+    session::backend_access,
     stored_account::{space_keyset, space_state, unlisted_spaces},
 };
 
 use crate::notebook::vault::Vault;
-use kladde_protocol::account::MAX_JSON_KEYS;
+use kladde_protocol::{account::MAX_JSON_KEYS, compat};
 use kladde_sync::{
-    Origin,
+    Backend, Origin,
     account::{self, Access},
 };
 
@@ -39,6 +40,21 @@ pub async fn fetch_spaces(client: &reqwest::Client, access: &Access) -> Result<S
     let spaces: SpaceList = kladde_sync::json_limited(response, SPACES_REPLY_LIMIT)
         .await
         .map_err(to_message)?;
+
+    if spaces.len() > MAX_SPACES {
+        return Err("Invalid workspace list".into());
+    }
+
+    Ok(spaces)
+}
+
+pub async fn listed_spaces(backend: &AppBackend, access: &Access) -> Result<SpaceList, String> {
+    let spaces = match backend {
+        Backend::Relay(client) => return fetch_spaces(client, access).await,
+        Backend::Cloud(remote) => account::cloud_space_list(remote)
+            .await
+            .map_err(|e| sync_error(&e))?,
+    };
 
     if spaces.len() > MAX_SPACES {
         return Err("Invalid workspace list".into());
@@ -87,20 +103,40 @@ pub fn store_space_keys(
     Ok(listed)
 }
 
+fn space_format(kind: &str) -> u8 {
+    match kind == kladde_store::DRIVE {
+        true => compat::DRIVE_FORMAT,
+        false => compat::NOTEBOOK_FORMAT,
+    }
+}
+
 async fn link_space(
     vault: &Vault,
     app: &AppHandle,
+    backend: &AppBackend,
+    access: &Access,
+    space: Uuid,
+) -> Result<(), String> {
+    let root = vault
+        .access(app, |store| store.get(space))?
+        .filter(|n| n.space == space && kladde_store::is_root(&n.kind))
+        .ok_or("Unknown workspace")?;
+
+    match backend {
+        Backend::Relay(client) => link_relay_space(client, access, space).await,
+        Backend::Cloud(remote) => {
+            account::link_cloud_space(remote, access, space, space_format(&root.kind))
+                .await
+                .map_err(|e| sync_error(&e))
+        }
+    }
+}
+
+async fn link_relay_space(
     client: &reqwest::Client,
     access: &Access,
     space: Uuid,
 ) -> Result<(), String> {
-    if vault
-        .access(app, |store| store.get(space))?
-        .is_none_or(|n| n.space != space || !kladde_store::is_root(&n.kind))
-    {
-        return Err("Unknown workspace".into());
-    }
-
     let response = client
         .post(workspaces_url(access)?)
         .bearer_auth(&access.token)
@@ -117,11 +153,11 @@ pub async fn refreshed_spaces(
     vault: &Vault,
     app: &AppHandle,
     sync: &SyncState,
-    client: &reqwest::Client,
+    backend: &AppBackend,
 ) -> Result<(Access, SpaceList), String> {
     let _guard = sync.share().await;
-    let access = fresh_access(vault, app, client).await?;
-    let spaces = fetch_spaces(client, &access).await?;
+    let access = backend_access(vault, app, backend).await?;
+    let spaces = listed_spaces(backend, &access).await?;
 
     store_space_keys(vault, app, &access, &spaces)?;
 
@@ -136,14 +172,14 @@ pub async fn remote_spaces(
     link: Option<Uuid>,
 ) -> Result<Vec<Uuid>, String> {
     let _guard = sync.hold().await;
-    let client = kladde_sync::http().map_err(to_message)?;
-    let access = fresh_access(&vault, &app, &client).await?;
+    let backend = backend(&vault, &app)?;
+    let access = backend_access(&vault, &app, &backend).await?;
 
     if let Some(space) = link {
-        link_space(&vault, &app, &client, &access, space).await?;
+        link_space(&vault, &app, &backend, &access, space).await?;
     }
 
-    let spaces = fetch_spaces(&client, &access).await?;
+    let spaces = listed_spaces(&backend, &access).await?;
 
     store_space_keys(&vault, &app, &access, &spaces)
 }

@@ -47,7 +47,12 @@ pub(super) async fn exchange_doc(
         Err(Error::Full) => stop_for_full_storage(report, id),
         Err(Error::Newer) => report_newer_format(local, report, id),
         Err(
-            e @ (Error::Network | Error::Busy | Error::Auth | Error::Storage | Error::Outdated(_)),
+            e @ (Error::Network
+            | Error::Busy
+            | Error::Auth
+            | Error::Storage
+            | Error::Outdated(_)
+            | Error::CloudReset),
         ) => return Err(e),
         Err(_) => report.failed.push(id),
     }

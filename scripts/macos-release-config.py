@@ -17,6 +17,11 @@ APP_GROUPS = "com.apple.security.application-groups"
 APP_IDENTIFIER = "com.apple.application-identifier"
 TEAM_IDENTIFIER = "com.apple.developer.team-identifier"
 SANDBOX = "com.apple.security.app-sandbox"
+CONTAINER = re.compile(r"iCloud\.[A-Za-z0-9.-]{1,120}")
+CLOUD_SERVICES = "com.apple.developer.icloud-services"
+CLOUD_CONTAINERS = "com.apple.developer.icloud-container-identifiers"
+CLOUD_ENVIRONMENT = "com.apple.developer.icloud-container-environment"
+PUSH_ENVIRONMENT = "com.apple.developer.aps-environment"
 
 
 def authorized_id(profile_path, team, identifier):
@@ -41,6 +46,18 @@ def checked(pattern, value, problem):
     if not pattern.fullmatch(value):
         sys.exit(problem)
     return value
+
+
+def with_icloud(entitlements, profile_path, container):
+    if profile_path.exists():
+        profile = plistlib.loads(profile_path.read_bytes())
+        if container not in profile["Entitlements"].get(CLOUD_CONTAINERS, []):
+            sys.exit("Provisioning profile does not allow the iCloud container " + container)
+    entitlements[CLOUD_SERVICES] = ["CloudKit"]
+    entitlements[CLOUD_CONTAINERS] = [container]
+    entitlements[CLOUD_ENVIRONMENT] = "Production"
+    entitlements[PUSH_ENVIRONMENT] = "production"
+    return entitlements
 
 
 def write_extension(directory, team, identifier, group, versions):
@@ -71,6 +88,10 @@ if build_number is not None:
 
 granted = plistlib.loads((APP_DIR / "macos.entitlements").read_bytes())
 identified(granted, directory / APP_PROFILE, team, identifier)
+container = os.environ.get("KLADDE_ICLOUD_CONTAINER")
+if container is not None:
+    checked(CONTAINER, container, "KLADDE_ICLOUD_CONTAINER must be an iCloud container identifier")
+    with_icloud(granted, directory / APP_PROFILE, container)
 files = {}
 if (directory / APP_PROFILE).exists():
     files["embedded.provisionprofile"] = str(directory / "embedded.provisionprofile")

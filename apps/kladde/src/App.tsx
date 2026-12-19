@@ -8,6 +8,8 @@ import { Panel } from "./ui/dialog";
 import { ContextMenuHost } from "./ui/ContextMenu";
 import { Workspace } from "./workspace/Workspace";
 import { SnapshotsPanel, useHasSnapshots } from "./files/SnapshotPanel";
+import { icloudStatus } from "./sync/useIcloud";
+import { preferDestination, type Destination } from "./sync/destination";
 import appIcon from "../icon.svg";
 
 async function startingBook(list: [string, string][]) {
@@ -25,6 +27,16 @@ function Loading({ label }: { label: string }) {
   );
 }
 
+function useIcloudOffered() {
+  const [offered, setOffered] = useState(false);
+
+  useEffect(() => {
+    void icloudStatus(false).then((state) => setOffered(state.offered));
+  }, []);
+
+  return offered;
+}
+
 function StartScreen({
   ready,
   t,
@@ -37,6 +49,11 @@ function StartScreen({
   recover: () => void;
 }) {
   const recoverable = useHasSnapshots();
+  const icloud = useIcloudOffered();
+  const startSyncing = (destination: Destination) => {
+    preferDestination(destination);
+    start(true);
+  };
 
   useAppShortcutsBeforeSetup(ready);
   if (!ready) return <Loading label={t("loading")} />;
@@ -51,7 +68,14 @@ function StartScreen({
           <button className="primary" onClick={() => start(false)}>
             {t("local")}
           </button>
-          <button onClick={() => start(true)}>{t("connect")}</button>
+          {icloud && (
+            <button onClick={() => startSyncing("icloud")}>
+              {t("syncWithIcloud")}
+            </button>
+          )}
+          <button onClick={() => startSyncing("server")}>
+            {t("ownServer")}
+          </button>
           {recoverable && (
             <button onClick={recover}>{t("snapshotRecover")}</button>
           )}

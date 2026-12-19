@@ -20,12 +20,19 @@ export const ACTION_WORDS = {
 
 export type SyncAction = keyof typeof ACTION_WORDS;
 
+export type SyncBackend = "relay" | "icloud";
+
 export type AccountInfo = [
   origin: string,
   user: string,
   space: string,
   device: string,
+  backend: SyncBackend,
 ];
+
+export function usesIcloud(info: AccountInfo | null | undefined) {
+  return info?.[4] === "icloud";
+}
 
 export type RecoveryPhrase = [words: string, first: number, second: number];
 

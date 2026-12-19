@@ -1,5 +1,6 @@
 use super::{
     document_sync::run_sync,
+    icloud::uses_icloud,
     stored_account::{for_space, syncs_here},
 };
 
@@ -394,8 +395,22 @@ async fn synced(app: &AppHandle, space: Uuid, full: bool, hints: &[(Uuid, i64)])
     }
 }
 
+fn quiet() -> mpsc::Receiver<Notice> {
+    let (sender, receiver) = mpsc::channel(NOTICE_BACKLOG);
+
+    tauri::async_runtime::spawn(async move { sender.closed().await });
+
+    receiver
+}
+
 async fn watched(app: &AppHandle, space: Uuid) -> Result<mpsc::Receiver<Notice>, ()> {
-    let access = for_space(&app.state::<Vault>(), app, space).map_err(|_| ())?;
+    let vault = app.state::<Vault>();
+    let access = for_space(&vault, app, space).map_err(|_| ())?;
+
+    if uses_icloud(&vault, app).map_err(|_| ())? {
+        return Ok(quiet());
+    }
+
     let watch = Watch::open(&access).await.map_err(|_| ())?;
     let (sender, receiver) = mpsc::channel(NOTICE_BACKLOG);
 

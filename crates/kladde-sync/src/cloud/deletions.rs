@@ -3,6 +3,7 @@ use super::db::{CloudDb, Failure, Modify, Record, Value};
 use super::names::{
     self, AUTHOR, BASE, HEAD, PROOF, SEQ, TOMBSTONE, expect_kind, int, optional_int, text_of,
 };
+
 use super::pushes::update_names;
 use super::shared::Shared;
 use super::{BATCH_RECORDS, Scope};

@@ -82,6 +82,8 @@
     "allow-local-model-cancel",
     "allow-local-model-delete",
     "allow-connect-account",
+    "allow-icloud-status",
+    "allow-icloud-connect",
     "allow-phrase",
     "allow-sync-now",
     "allow-sync-others",

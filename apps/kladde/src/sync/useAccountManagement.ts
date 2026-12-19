@@ -1,26 +1,42 @@
 import { useState } from "react";
 import { command } from "../platform/native";
 import { SYNC_OFF } from "./sync";
-import { readableError, type SyncPanelProps } from "./accountTypes";
+import { readableError, usesIcloud, type SyncPanelProps } from "./accountTypes";
+import type { Word } from "../locale/locale";
 import type { SyncAccount } from "./useSyncAccount";
 
 type Removal = "disconnect" | "erase";
 
-function removalQuestion(props: SyncPanelProps, removal: Removal) {
+const REMOVAL_TEXT: Record<
+  Removal,
+  Record<"relay" | "icloud", [Word, Word]>
+> = {
+  erase: {
+    relay: ["eraseAccountQuestion", "eraseAccountDetail"],
+    icloud: ["eraseIcloudQuestion", "eraseIcloudDetail"],
+  },
+  disconnect: {
+    relay: ["disconnectQuestion", "disconnectDetail"],
+    icloud: ["disconnectQuestion", "disconnectIcloudDetail"],
+  },
+};
+
+function removalQuestion(
+  props: SyncPanelProps,
+  removal: Removal,
+  icloud: boolean,
+) {
   const { t } = props;
   const erase = removal === "erase";
+  const [question, detail] = REMOVAL_TEXT[removal][icloud ? "icloud" : "relay"];
 
-  return props.ask(
-    t(erase ? "eraseAccountQuestion" : "disconnectQuestion"),
-    erase ? "" : undefined,
-    {
-      detail: t(erase ? "eraseAccountDetail" : "disconnectDetail"),
-      action: t(erase ? "delete" : "remove"),
-      danger: erase,
-      secret: erase,
-      placeholder: erase ? t("password") : undefined,
-    },
-  );
+  return props.ask(t(question), erase ? "" : undefined, {
+    detail: t(detail),
+    action: t(erase ? "delete" : "remove"),
+    danger: erase,
+    secret: erase,
+    placeholder: erase ? t("password") : undefined,
+  });
 }
 
 export function useAccountManagement(
@@ -52,7 +68,11 @@ export function useAccountManagement(
   }
 
   async function removeAccount(removal: Removal) {
-    const answer = await removalQuestion(props, removal);
+    const answer = await removalQuestion(
+      props,
+      removal,
+      usesIcloud(account.info),
+    );
 
     if (!answer) return;
     account.setBusy(true);

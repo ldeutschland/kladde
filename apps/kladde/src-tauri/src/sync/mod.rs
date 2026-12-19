@@ -1,8 +1,11 @@
 pub mod account_setup;
+pub mod cloudkit;
 pub mod devices;
 pub mod document_sync;
 pub mod drive_sync;
 pub mod error_messages;
+pub mod icloud;
+pub mod icloud_account;
 pub mod live_watch;
 pub mod session;
 pub mod shared_versions;

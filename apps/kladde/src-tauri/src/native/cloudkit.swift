@@ -1,0 +1,414 @@
+import CloudKit
+import Foundation
+
+typealias CloudReply = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
+
+private let maxRequestBytes = 64 * 1024 * 1024
+private let pageSize = 400
+private let incomingFolder = "cloudkit-in"
+
+private struct WireValue: Codable {
+    var int: Int64?
+    var text: String?
+    var bytes: String?
+    var asset: String?
+}
+
+private struct WireRecord: Codable {
+    var name: String
+    var kind: String
+    var tag: String?
+    var fields: [String: WireValue]
+}
+
+private struct WireFailure: Codable {
+    var kind: String
+    var retry: Int?
+    var partial: [String: WireFailure]?
+}
+
+private struct Request: Decodable {
+    var op: String
+    var container: String
+    var zone: String?
+    var names: [String]?
+    var keys: [String]?
+    var save: [WireRecord]?
+    var delete: [String]?
+    var atomic: Bool?
+    var overwrite: Bool?
+    var token: String?
+}
+
+private struct Reply: Encodable {
+    var failure: WireFailure?
+    var records: [WireRecord?]?
+    var changed: [WireRecord]?
+    var deleted: [String]?
+    var token: String?
+    var more: Bool?
+    var status: String?
+    var zones: [String]?
+}
+
+private final class Answer {
+    private let context: UnsafeMutableRawPointer?
+    private let reply: CloudReply
+    private let lock = NSLock()
+    private var sent = false
+
+    init(_ context: UnsafeMutableRawPointer?, _ reply: CloudReply) {
+        self.context = context
+        self.reply = reply
+    }
+
+    func send(_ answer: Reply) {
+        lock.lock()
+        let first = !sent
+        sent = true
+        lock.unlock()
+        guard first else { return }
+        let data = (try? JSONEncoder().encode(answer)) ?? Data()
+        data.withUnsafeBytes { raw in
+            reply(context, raw.bindMemory(to: UInt8.self).baseAddress, data.count)
+        }
+    }
+
+    func fail(_ kind: String) {
+        send(Reply(failure: WireFailure(kind: kind)))
+    }
+}
+
+private enum Containers {
+    static let lock = NSLock()
+    static var known: [String: CKContainer] = [:]
+
+    static func named(_ identifier: String) -> CKContainer {
+        lock.lock()
+        defer { lock.unlock() }
+        if let container = known[identifier] { return container }
+        let container = CKContainer(identifier: identifier)
+        known[identifier] = container
+        return container
+    }
+}
+
+private func zoneID(_ name: String) -> CKRecordZone.ID {
+    CKRecordZone.ID(zoneName: name, ownerName: CKCurrentUserDefaultName)
+}
+
+private func failureKind(_ code: CKError.Code) -> String {
+    switch code {
+    case .serverRecordChanged: return "changed"
+    case .unknownItem: return "missing"
+    case .zoneNotFound: return "zoneMissing"
+    case .userDeletedZone: return "zoneDeleted"
+    case .quotaExceeded: return "full"
+    case .requestRateLimited, .zoneBusy, .serviceUnavailable: return "busy"
+    case .networkUnavailable, .networkFailure: return "network"
+    case .notAuthenticated, .accountTemporarilyUnavailable, .managedAccountRestricted: return "account"
+    case .limitExceeded: return "limit"
+    case .changeTokenExpired: return "expired"
+    case .partialFailure: return "partial"
+    default: return "refused"
+    }
+}
+
+private func wireFailure(_ error: Error, partial: [String: WireFailure]? = nil) -> WireFailure {
+    guard let cloud = error as? CKError else { return WireFailure(kind: "network") }
+    let retry = cloud.retryAfterSeconds.map { Int($0.rounded(.up)) }
+    return WireFailure(kind: failureKind(cloud.code), retry: retry, partial: partial)
+}
+
+private func itemFailure(_ error: Error) -> WireFailure? {
+    guard (error as? CKError)?.code != .batchRequestFailed else { return nil }
+    return wireFailure(error)
+}
+
+private func systemFields(_ record: CKRecord) -> String {
+    let coder = NSKeyedArchiver(requiringSecureCoding: true)
+    record.encodeSystemFields(with: coder)
+    coder.finishEncoding()
+    return coder.encodedData.base64EncodedString()
+}
+
+private func restored(_ tag: String) -> CKRecord? {
+    guard let data = Data(base64Encoded: tag),
+          let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
+    coder.requiresSecureCoding = true
+    defer { coder.finishDecoding() }
+    return CKRecord(coder: coder)
+}
+
+private func incomingURL() -> URL? {
+    guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+    let folder = caches.appendingPathComponent(incomingFolder, isDirectory: true)
+    let attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: attributes)
+    return folder.appendingPathComponent(UUID().uuidString)
+}
+
+private func keptAsset(_ asset: CKAsset) -> String? {
+    guard let source = asset.fileURL, let target = incomingURL() else { return nil }
+    guard (try? FileManager.default.copyItem(at: source, to: target)) != nil else { return nil }
+    return target.path
+}
+
+private func wireValue(_ value: Any) -> WireValue? {
+    switch value {
+    case let asset as CKAsset: return keptAsset(asset).map { WireValue(asset: $0) }
+    case let data as Data: return WireValue(bytes: data.base64EncodedString())
+    case let text as String: return WireValue(text: text)
+    case let number as NSNumber: return WireValue(int: number.int64Value)
+    default: return nil
+    }
+}
+
+private func wireRecord(_ record: CKRecord) -> WireRecord {
+    var fields: [String: WireValue] = [:]
+    for key in record.allKeys() {
+        if let value = record[key], let wire = wireValue(value) { fields[key] = wire }
+    }
+    let name = record.recordID.recordName
+    return WireRecord(name: name, kind: record.recordType, tag: systemFields(record), fields: fields)
+}
+
+private func recordValue(_ wire: WireValue) -> CKRecordValue? {
+    if let int = wire.int { return NSNumber(value: int) }
+    if let text = wire.text { return text as NSString }
+    if let bytes = wire.bytes, let data = Data(base64Encoded: bytes) { return data as NSData }
+    if let path = wire.asset { return CKAsset(fileURL: URL(fileURLWithPath: path)) }
+    return nil
+}
+
+private func ckRecord(_ wire: WireRecord, zone: CKRecordZone.ID) -> CKRecord? {
+    let id = CKRecord.ID(recordName: wire.name, zoneID: zone)
+    let record = wire.tag.flatMap(restored) ?? CKRecord(recordType: wire.kind, recordID: id)
+    guard record.recordID == id, record.recordType == wire.kind else { return nil }
+    for (key, value) in wire.fields {
+        guard let converted = recordValue(value) else { return nil }
+        record[key] = converted
+    }
+    return record
+}
+
+private func run(_ operation: CKDatabaseOperation, in database: CKDatabase) {
+    operation.qualityOfService = .userInitiated
+    database.add(operation)
+}
+
+private func fetch(_ request: Request, _ database: CKDatabase, _ answer: Answer) {
+    guard let zone = request.zone, let names = request.names else { return answer.fail("refused") }
+    let ids = names.map { CKRecord.ID(recordName: $0, zoneID: zoneID(zone)) }
+    let operation = CKFetchRecordsOperation(recordIDs: ids)
+    let lock = NSLock()
+    var found: [String: WireRecord] = [:]
+    var failure: WireFailure?
+    operation.desiredKeys = request.keys
+    operation.perRecordResultBlock = { id, result in
+        lock.lock()
+        defer { lock.unlock() }
+        switch result {
+        case .success(let record): found[id.recordName] = wireRecord(record)
+        case .failure(let error) where (error as? CKError)?.code == .unknownItem: break
+        case .failure(let error): failure = failure ?? itemFailure(error)
+        }
+    }
+    operation.fetchRecordsResultBlock = { result in
+        lock.lock()
+        defer { lock.unlock() }
+        if let failure { return answer.send(Reply(failure: failure)) }
+        if case .failure(let error) = result, (error as? CKError)?.code != .partialFailure {
+            return answer.send(Reply(failure: wireFailure(error)))
+        }
+        answer.send(Reply(records: names.map { found[$0] }))
+    }
+    run(operation, in: database)
+}
+
+private func modify(_ request: Request, _ database: CKDatabase, _ answer: Answer) {
+    guard let name = request.zone else { return answer.fail("refused") }
+    let zone = zoneID(name)
+    let saves = (request.save ?? []).compactMap { ckRecord($0, zone: zone) }
+    guard saves.count == request.save?.count ?? 0 else { return answer.fail("refused") }
+    let deletes = (request.delete ?? []).map { CKRecord.ID(recordName: $0, zoneID: zone) }
+    let operation = CKModifyRecordsOperation(recordsToSave: saves, recordIDsToDelete: deletes)
+    let lock = NSLock()
+    var failures: [String: WireFailure] = [:]
+    operation.isAtomic = request.atomic ?? false
+    operation.savePolicy = request.overwrite == true ? .allKeys : .ifServerRecordUnchanged
+    operation.perRecordSaveBlock = { id, result in
+        guard case .failure(let error) = result, let failure = itemFailure(error) else { return }
+        lock.lock()
+        failures[id.recordName] = failure
+        lock.unlock()
+    }
+    operation.perRecordDeleteBlock = { id, result in
+        guard case .failure(let error) = result, let failure = itemFailure(error) else { return }
+        lock.lock()
+        failures[id.recordName] = failure
+        lock.unlock()
+    }
+    operation.modifyRecordsResultBlock = { result in
+        lock.lock()
+        defer { lock.unlock() }
+        guard case .failure(let error) = result else { return answer.send(Reply()) }
+        let partial = (error as? CKError)?.code == .partialFailure
+        answer.send(Reply(failure: wireFailure(error, partial: partial ? failures : nil)))
+    }
+    run(operation, in: database)
+}
+
+private func changeToken(_ text: String?) -> CKServerChangeToken? {
+    guard let text, let data = Data(base64Encoded: text) else { return nil }
+    return try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: data)
+}
+
+private func archived(_ token: CKServerChangeToken?) -> String? {
+    guard let token else { return nil }
+    let data = try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
+    return data?.base64EncodedString()
+}
+
+private func changes(_ request: Request, _ database: CKDatabase, _ answer: Answer) {
+    guard let name = request.zone else { return answer.fail("refused") }
+    let zone = zoneID(name)
+    let configuration = CKFetchRecordZoneChangesOperation.ZoneConfiguration(
+        previousServerChangeToken: changeToken(request.token),
+        resultsLimit: pageSize,
+        desiredKeys: request.keys
+    )
+    let operation = CKFetchRecordZoneChangesOperation(
+        recordZoneIDs: [zone],
+        configurationsByRecordZoneID: [zone: configuration]
+    )
+    let lock = NSLock()
+    var changed: [WireRecord] = []
+    var deleted: [String] = []
+    var token: String?
+    var more = false
+    var failure: WireFailure?
+    operation.fetchAllChanges = false
+    operation.recordWasChangedBlock = { _, result in
+        lock.lock()
+        defer { lock.unlock() }
+        switch result {
+        case .success(let record): changed.append(wireRecord(record))
+        case .failure(let error): failure = failure ?? itemFailure(error)
+        }
+    }
+    operation.recordWithIDWasDeletedBlock = { id, _ in
+        lock.lock()
+        deleted.append(id.recordName)
+        lock.unlock()
+    }
+    operation.recordZoneFetchResultBlock = { _, result in
+        lock.lock()
+        defer { lock.unlock() }
+        switch result {
+        case .success(let fetched):
+            token = archived(fetched.serverChangeToken)
+            more = fetched.moreComing
+        case .failure(let error):
+            failure = failure ?? wireFailure(error)
+        }
+    }
+    operation.fetchRecordZoneChangesResultBlock = { result in
+        lock.lock()
+        defer { lock.unlock() }
+        if let failure { return answer.send(Reply(failure: failure)) }
+        if case .failure(let error) = result { return answer.send(Reply(failure: wireFailure(error))) }
+        guard let token else { return answer.fail("refused") }
+        answer.send(Reply(changed: changed, deleted: deleted, token: token, more: more))
+    }
+    run(operation, in: database)
+}
+
+private func zones(_ request: Request, _ database: CKDatabase, _ answer: Answer, saving: Bool) {
+    guard let name = request.zone else { return answer.fail("refused") }
+    let zone = zoneID(name)
+    let operation = CKModifyRecordZonesOperation(
+        recordZonesToSave: saving ? [CKRecordZone(zoneID: zone)] : nil,
+        recordZoneIDsToDelete: saving ? nil : [zone]
+    )
+    operation.modifyRecordZonesResultBlock = { result in
+        switch result {
+        case .success: answer.send(Reply())
+        case .failure(let error): answer.send(Reply(failure: wireFailure(error)))
+        }
+    }
+    run(operation, in: database)
+}
+
+private func allZones(_ database: CKDatabase, _ answer: Answer) {
+    let operation = CKFetchRecordZonesOperation.fetchAllRecordZonesOperation()
+    let lock = NSLock()
+    var names: [String] = []
+    operation.perRecordZoneResultBlock = { id, result in
+        guard case .success = result else { return }
+        lock.lock()
+        names.append(id.zoneName)
+        lock.unlock()
+    }
+    operation.fetchRecordZonesResultBlock = { result in
+        lock.lock()
+        defer { lock.unlock() }
+        switch result {
+        case .success: answer.send(Reply(zones: names.filter { $0 != CKRecordZone.ID.defaultZoneName }))
+        case .failure(let error): answer.send(Reply(failure: wireFailure(error)))
+        }
+    }
+    run(operation, in: database)
+}
+
+private func statusName(_ status: CKAccountStatus) -> String {
+    switch status {
+    case .available: return "available"
+    case .noAccount: return "noAccount"
+    case .restricted: return "restricted"
+    case .temporarilyUnavailable: return "temporarilyUnavailable"
+    default: return "unknown"
+    }
+}
+
+private func account(_ container: CKContainer, _ answer: Answer) {
+    container.accountStatus { status, error in
+        if let error { return answer.send(Reply(failure: wireFailure(error))) }
+        answer.send(Reply(status: statusName(status)))
+    }
+}
+
+private func dispatch(_ request: Request, _ answer: Answer) {
+    let container = Containers.named(request.container)
+    let database = container.privateCloudDatabase
+    switch request.op {
+    case "fetch": fetch(request, database, answer)
+    case "modify": modify(request, database, answer)
+    case "changes": changes(request, database, answer)
+    case "createZone": zones(request, database, answer, saving: true)
+    case "deleteZone": zones(request, database, answer, saving: false)
+    case "account": account(container, answer)
+    case "zones": allZones(database, answer)
+    default: answer.fail("refused")
+    }
+}
+
+@_cdecl("kladde_cloud_call")
+func cloudCall(
+    _ request: UnsafePointer<UInt8>?,
+    _ length: Int,
+    _ context: UnsafeMutableRawPointer?,
+    _ reply: CloudReply
+) {
+    let answer = Answer(context, reply)
+    guard let request, length > 0, length <= maxRequestBytes else { return answer.fail("refused") }
+    let data = Data(bytes: request, count: length)
+    guard let decoded = try? JSONDecoder().decode(Request.self, from: data) else { return answer.fail("refused") }
+    dispatch(decoded, answer)
+}
+
+@_cdecl("kladde_cloud_sweep")
+func cloudSweep() {
+    guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+    try? FileManager.default.removeItem(at: caches.appendingPathComponent(incomingFolder, isDirectory: true))
+}

@@ -1,12 +1,16 @@
 import { LogOut, Trash2 } from "lucide-react";
+import { useState } from "react";
 import type { T } from "../locale/locale";
-import type { SyncPanelProps } from "./accountTypes";
+import { usesIcloud, type SyncPanelProps } from "./accountTypes";
 import { useSyncAccount, type SyncAccount } from "./useSyncAccount";
 import { useAccountManagement } from "./useAccountManagement";
 import { useAccountForm } from "./useAccountForm";
 import { useSyncBooks } from "./useSyncBooks";
+import { useIcloud, type Icloud } from "./useIcloud";
+import { takeDestination, type Destination } from "./destination";
 import { AccountOverview } from "./AccountOverview";
 import { AccountForm } from "./AccountForm";
+import { IcloudForm } from "./IcloudForm";
 
 const START_ACTIONS = ["login", "register"] as const;
 
@@ -33,14 +37,87 @@ function NoAccount({ t, account }: { t: T; account: SyncAccount }) {
   );
 }
 
+function DestinationChoice({
+  t,
+  destination,
+  choose,
+}: {
+  t: T;
+  destination: Destination;
+  choose: (next: Destination) => void;
+}) {
+  const options: [Destination, "icloud" | "ownServer"][] = [
+    ["icloud", "icloud"],
+    ["server", "ownServer"],
+  ];
+
+  return (
+    <div
+      className="segmented wide"
+      role="radiogroup"
+      aria-label={t("syncDestination")}
+    >
+      {options.map(([key, word]) => (
+        <button
+          key={key}
+          type="button"
+          role="radio"
+          aria-checked={destination === key}
+          onClick={() => choose(key)}
+        >
+          {t(word)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SignedOut(props: {
+  t: T;
+  account: SyncAccount;
+  icloud: Icloud;
+  connect: () => Promise<void>;
+}) {
+  const { t, account, icloud } = props;
+  const [destination, setDestination] = useState<Destination>(
+    () => takeDestination() ?? "icloud",
+  );
+  const offered = icloud.state?.offered ?? false;
+  const shown = offered ? destination : "server";
+
+  function choose(next: Destination) {
+    setDestination(next);
+    account.fail("");
+    account.setPhrase(null);
+  }
+
+  return (
+    <>
+      {offered && (
+        <DestinationChoice t={t} destination={shown} choose={choose} />
+      )}
+      {shown === "icloud" ? (
+        <IcloudForm t={t} account={account} icloud={icloud} />
+      ) : (
+        <>
+          <NoAccount t={t} account={account} />
+          <AccountForm t={t} account={account} connect={props.connect} />
+        </>
+      )}
+    </>
+  );
+}
+
 export function SyncPanel(props: SyncPanelProps) {
   const { t } = props;
   const account = useSyncAccount(props);
   const management = useAccountManagement(props, account);
   const books = useSyncBooks(props, account);
+  const icloud = useIcloud(props, account, management);
   const { connect } = useAccountForm(props, account, management);
   const { info, busy, error } = account;
-  const showForm = !info || account.action !== "login";
+  const relay = info && !usesIcloud(info);
+  const showForm = relay && account.action !== "login";
 
   return (
     <div className="syncpanel">
@@ -53,10 +130,10 @@ export function SyncPanel(props: SyncPanelProps) {
           books={books}
         />
       ) : (
-        <NoAccount t={t} account={account} />
+        <SignedOut t={t} account={account} icloud={icloud} connect={connect} />
       )}
       {showForm && <AccountForm t={t} account={account} connect={connect} />}
-      {!showForm && error && (
+      {info && !showForm && error && (
         <p className="formerror" role="alert">
           {error}
         </p>
@@ -78,7 +155,7 @@ export function SyncPanel(props: SyncPanelProps) {
           onClick={() => management.removeAccount("erase")}
         >
           <Trash2 />
-          {t("eraseAccount")}
+          {t(usesIcloud(info) ? "eraseIcloud" : "eraseAccount")}
         </button>
       )}
     </div>

@@ -26,6 +26,13 @@ export type SyncProblem =
   | "full"
   | "outdated_app"
   | "outdated_server"
+  | "icloud_exists"
+  | "icloud_missing"
+  | "icloud_password"
+  | "icloud_password_short"
+  | "icloud_signed_out"
+  | "icloud_reset"
+  | "relay_connected"
   | "unknown";
 export type SyncBehind = "server" | "device";
 export interface SyncReport {
@@ -85,6 +92,13 @@ const PROBLEMS: SyncProblem[] = [
   "full",
   "outdated_app",
   "outdated_server",
+  "icloud_exists",
+  "icloud_missing",
+  "icloud_password",
+  "icloud_password_short",
+  "icloud_signed_out",
+  "icloud_reset",
+  "relay_connected",
 ];
 const PROBLEM_TEXT: Record<SyncProblem, Word> = {
   offline: "syncOfflineDetail",
@@ -99,6 +113,13 @@ const PROBLEM_TEXT: Record<SyncProblem, Word> = {
   full: "syncFullDetail",
   outdated_app: "syncOutdatedAppDetail",
   outdated_server: "syncOutdatedServerDetail",
+  icloud_exists: "syncIcloudExistsDetail",
+  icloud_missing: "syncIcloudMissingDetail",
+  icloud_password: "syncIcloudPasswordDetail",
+  icloud_password_short: "syncIcloudPasswordShortDetail",
+  icloud_signed_out: "syncIcloudSignedOutDetail",
+  icloud_reset: "syncIcloudResetDetail",
+  relay_connected: "syncRelayConnectedDetail",
   unknown: "syncUnknownDetail",
 };
 const BEHIND_TEXT: Record<SyncBehind, Word> = {
@@ -129,7 +150,7 @@ function problemOf(code: string): SyncProblem {
 
 function phaseOf(problem: SyncProblem): SyncPhase {
   if (problem === "offline" || problem === "busy") return "offline";
-  if (problem === "auth") return "auth";
+  if (problem === "auth" || problem === "icloud_signed_out") return "auth";
   if (problem === "outdated_app" || problem === "outdated_server")
     return "outdated";
 

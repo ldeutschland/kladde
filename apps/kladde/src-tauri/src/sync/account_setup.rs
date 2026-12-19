@@ -32,7 +32,10 @@ pub fn phrase(sync: State<SyncState>) -> Result<(String, usize, usize), String> 
     Ok((words.to_string(), first_word, second_word))
 }
 
-fn confirmed_phrase(sync: &SyncState, confirm: Option<(String, String)>) -> Result<Key, String> {
+pub(super) fn confirmed_phrase(
+    sync: &SyncState,
+    confirm: Option<(String, String)>,
+) -> Result<Key, String> {
     let (key, a, b) = sync
         .phrase
         .lock()

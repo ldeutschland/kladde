@@ -10,8 +10,9 @@ mod space_keys;
 
 pub use access::{Access, MAX_EPOCHS, Ring, extend_keyset, keyset};
 pub use cloud_account::{
-    CLOUD_KSF, CloudSpace, cloud_spaces, create_cloud_account, has_cloud_account,
-    join_cloud_account, link_cloud_space, recover_cloud_account,
+    CLOUD_KSF, CloudSpaceList, cloud_devices, cloud_space_list, create_cloud_account,
+    erase_cloud_account, has_cloud_account, join_cloud_account, link_cloud_space,
+    recover_cloud_account,
 };
 
 pub use erase::erase;

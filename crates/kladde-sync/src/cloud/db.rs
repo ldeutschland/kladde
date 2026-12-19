@@ -117,4 +117,6 @@ pub trait CloudDb: Send + Sync + 'static {
     fn create_zone(&self, zone: &str) -> impl Future<Output = Result<(), Failure>> + Send;
 
     fn delete_zone(&self, zone: &str) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    fn zones(&self) -> impl Future<Output = Result<Vec<String>, Failure>> + Send;
 }

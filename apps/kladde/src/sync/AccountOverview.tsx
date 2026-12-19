@@ -8,7 +8,11 @@ import {
 } from "lucide-react";
 import { firstLetter } from "../workspace/commands";
 import { needsRepair, syncDetails, syncLabel } from "./sync";
-import type { AccountInfo, SyncPanelProps } from "./accountTypes";
+import {
+  usesIcloud,
+  type AccountInfo,
+  type SyncPanelProps,
+} from "./accountTypes";
 import type { SyncAccount } from "./useSyncAccount";
 import type { AccountManagement } from "./useAccountManagement";
 import type { SyncBooks } from "./useSyncBooks";
@@ -26,13 +30,15 @@ export interface OverviewProps {
 
 function AccountCard({ panel, info, account, books }: OverviewProps) {
   const { t } = panel;
+  const icloud = usesIcloud(info);
+  const name = icloud ? t("icloud") : info[1];
 
   return (
     <div className="accountcard">
-      <span className="avatar">{firstLetter(info[1])}</span>
+      <span className="avatar">{firstLetter(name)}</span>
       <span className="grow accountname">
-        <strong>{info[1]}</strong>
-        <small>{info[0]}</small>
+        <strong>{name}</strong>
+        <small>{icloud ? t("icloudAccountLabel") : info[0]}</small>
       </span>
       <button
         disabled={account.busy}
@@ -46,7 +52,7 @@ function AccountCard({ panel, info, account, books }: OverviewProps) {
   );
 }
 
-function SyncState({ panel, account }: OverviewProps) {
+function SyncState({ panel, account, info }: OverviewProps) {
   const { book, t, status } = panel;
   const titleOf = (id: string) => book.pages.get(id)?.title || t("untitled");
 
@@ -60,15 +66,17 @@ function SyncState({ panel, account }: OverviewProps) {
       {syncDetails(status, t, titleOf).map((line) => (
         <span key={line}>{line}</span>
       ))}
-      {status.phase === "auth" && account.action !== "renew" && (
-        <button
-          className="outline"
-          onClick={() => account.chooseAction("renew")}
-        >
-          <LogIn />
-          {t("signInAgain")}
-        </button>
-      )}
+      {status.phase === "auth" &&
+        account.action !== "renew" &&
+        !usesIcloud(info) && (
+          <button
+            className="outline"
+            onClick={() => account.chooseAction("renew")}
+          >
+            <LogIn />
+            {t("signInAgain")}
+          </button>
+        )}
       {needsRepair(status) && (
         <button
           className="outline"
@@ -83,16 +91,12 @@ function SyncState({ panel, account }: OverviewProps) {
   );
 }
 
-function AccountButtons({ panel, account, management }: OverviewProps) {
+function RelayButtons({ panel, account }: OverviewProps) {
   const { t } = panel;
   const { action, chooseAction } = account;
 
   return (
-    <div className="syncactions">
-      <button disabled={account.busy} onClick={management.listDevices}>
-        <MonitorSmartphone />
-        {t("devices")}
-      </button>
+    <>
       <button
         aria-pressed={action === "renew"}
         onClick={() => chooseAction(action === "renew" ? "login" : "renew")}
@@ -107,6 +111,21 @@ function AccountButtons({ panel, account, management }: OverviewProps) {
         <KeyRound />
         {t("changePassword")}
       </button>
+    </>
+  );
+}
+
+function AccountButtons(props: OverviewProps) {
+  const { panel, account, management, info } = props;
+  const { t } = panel;
+
+  return (
+    <div className="syncactions">
+      <button disabled={account.busy} onClick={management.listDevices}>
+        <MonitorSmartphone />
+        {t("devices")}
+      </button>
+      {!usesIcloud(info) && <RelayButtons {...props} />}
       <button disabled={account.busy} onClick={account.repair}>
         <Wrench />
         {t("repairSync")}
@@ -115,12 +134,16 @@ function AccountButtons({ panel, account, management }: OverviewProps) {
   );
 }
 
-function DeviceList({ panel, management }: OverviewProps) {
+function DeviceList({ panel, management, info }: OverviewProps) {
+  const removable = !usesIcloud(info);
+
   return management.devices.map((id) => (
     <div className="line" key={id}>
       <MonitorSmartphone />
       <code className="grow">{id.slice(0, DEVICE_ID_LENGTH)}</code>
-      <button onClick={management.removeDevice}>{panel.t("remove")}</button>
+      {removable && (
+        <button onClick={management.removeDevice}>{panel.t("remove")}</button>
+      )}
     </div>
   ));
 }
