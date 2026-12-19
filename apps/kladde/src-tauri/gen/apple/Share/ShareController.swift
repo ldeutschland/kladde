@@ -1616,8 +1616,9 @@ extension PlacePicker: UITableViewDataSource, UITableViewDelegate, UISearchResul
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        let place = sections[indexPath.section].rows[indexPath.row].place
         search.isActive = false
-        picked(sections[indexPath.section].rows[indexPath.row].place)
+        picked(place)
     }
 
     func updateSearchResults(for searchController: UISearchController) {
