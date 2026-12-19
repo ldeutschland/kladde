@@ -70,8 +70,10 @@ function TrashRow({
         <Icon />
         <span>{item.name}</span>
       </span>
-      <span className="drivemeta">{formatDate(page.archived ?? 0, lang)}</span>
-      <span className="drivemeta">
+      <span className="drivemeta" data-column="deleted">
+        {formatDate(page.archived ?? 0, lang)}
+      </span>
+      <span className="drivemeta" data-column="size">
         {item.kind === "file" ? formatBytes(item.size, lang) : "—"}
       </span>
       <span className="driverowactions">
@@ -172,8 +174,8 @@ export function DriveTrash({
         >
           <div className="drivehead drivetrashrow" aria-hidden="true">
             <span>{t("name")}</span>
-            <span>{t("driveDeletedAt")}</span>
-            <span>{t("driveSize")}</span>
+            <span data-column="deleted">{t("driveDeletedAt")}</span>
+            <span data-column="size">{t("driveSize")}</span>
             <span />
           </div>
           {entries.map((entry) => (

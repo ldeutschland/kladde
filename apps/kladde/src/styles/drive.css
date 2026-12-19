@@ -39,6 +39,16 @@
     display: none;
   }
 }
+@container drivebar (width < 840px) {
+  .driveview:has(> .drivebody > .driveinspector) .drivetreebutton {
+    display: none;
+  }
+}
+@container drivebar (width < 560px) {
+  .drivetreebutton {
+    display: none;
+  }
+}
 .drivebarline {
   display: flex;
   flex-wrap: wrap;
@@ -244,9 +254,39 @@
   gap: 12px;
   padding: 0 8px;
 }
+.drivelistframe {
+  container: drivelist / inline-size;
+}
 .drivecolumns,
 .driveentry > .driverow {
-  grid-template-columns: minmax(0, 1fr) 120px 170px 100px 28px;
+  grid-template-columns: minmax(0, 1fr) 100px 160px 90px 28px;
+}
+@container drivelist (width < 640px) {
+  .drivecolumns,
+  .driveentry > .driverow {
+    grid-template-columns: minmax(0, 1fr) 100px 160px 28px;
+  }
+  .drivelistframe [data-column="size"] {
+    display: none;
+  }
+}
+@container drivelist (width < 540px) {
+  .drivecolumns,
+  .driveentry > .driverow {
+    grid-template-columns: minmax(0, 1fr) 160px 28px;
+  }
+  .drivelistframe [data-column="kind"] {
+    display: none;
+  }
+}
+@container drivelist (width < 430px) {
+  .drivecolumns,
+  .driveentry > .driverow {
+    grid-template-columns: minmax(0, 1fr) 28px;
+  }
+  .drivelistframe [data-column="modified"] {
+    display: none;
+  }
 }
 .drivecolumns {
   position: sticky;
@@ -273,7 +313,7 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.drivecolumns button:nth-child(4) {
+.drivecolumns [data-column="size"] {
   justify-content: flex-end;
 }
 .drivecolumns button[aria-pressed="true"] {
@@ -418,7 +458,7 @@
   font-size: 12px;
 }
 .drivetrashrow {
-  grid-template-columns: minmax(0, 1fr) 180px 100px 64px;
+  grid-template-columns: minmax(0, 1fr) 160px 90px 64px;
 }
 .driveview .drivetrashrow:hover {
   background: transparent;
@@ -498,6 +538,7 @@
   height: 26px;
 }
 .drivebody {
+  container: drivebody / inline-size;
   display: flex;
   align-items: flex-start;
   gap: 24px;
@@ -734,6 +775,22 @@
   border-radius: 10px;
   background: var(--grouped);
   font-size: 13px;
+}
+@container drivebody (width < 840px) {
+  .drivetree:has(~ .driveinspector) {
+    display: none;
+  }
+}
+@container drivebody (width < 560px) {
+  .drivetree {
+    display: none;
+  }
+  .driveinspector {
+    z-index: 3;
+    margin-left: -260px;
+    background: var(--popover);
+    box-shadow: var(--shadow);
+  }
 }
 .driveinspectclose {
   display: grid;
@@ -1172,7 +1229,7 @@
   margin: 4px 0 0;
 }
 .driverecentrow {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 170px 40px;
+  grid-template-columns: minmax(0, 1fr) 200px 160px 40px;
 }
 .driverecentrow button.drivename {
   height: 100%;
@@ -1319,7 +1376,7 @@
   box-shadow: none;
 }
 .drivefoundrow {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 170px 64px;
+  grid-template-columns: minmax(0, 1fr) 200px 160px 64px;
   height: auto;
   min-height: 44px;
   padding-block: 4px;
@@ -1359,6 +1416,41 @@
   border-radius: 3px;
   background: var(--found);
   color: inherit;
+}
+.desktop .drivelist {
+  container: driverows / inline-size;
+}
+.desktop .drivelist [data-column="place"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container driverows (width < 680px) {
+  .driverecentrow {
+    grid-template-columns: minmax(0, 1fr) 160px 40px;
+  }
+  .drivefoundrow,
+  .drivetrashrow {
+    grid-template-columns: minmax(0, 1fr) 160px 64px;
+  }
+  .driverecentrow > [data-column="place"],
+  .drivefoundrow > [data-column="place"],
+  .drivetrashrow > [data-column="size"] {
+    display: none;
+  }
+}
+@container driverows (width < 460px) {
+  .driverecentrow {
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+  .drivefoundrow,
+  .drivetrashrow {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+  .driverecentrow > [data-column],
+  .drivefoundrow > [data-column],
+  .drivetrashrow > [data-column] {
+    display: none;
+  }
 }
 .drivemore {
   display: block;

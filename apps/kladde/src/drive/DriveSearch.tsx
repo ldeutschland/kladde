@@ -368,8 +368,12 @@ function ResultRow({
           {match && <span className="drivesnippet">{match}</span>}
         </span>
       </button>
-      <span className="drivemeta">{found.place}</span>
-      <span className="drivemeta">{formatDate(item.modified, lang)}</span>
+      <span className="drivemeta" data-column="place" title={found.place}>
+        {found.place}
+      </span>
+      <span className="drivemeta" data-column="modified">
+        {formatDate(item.modified, lang)}
+      </span>
       <span className="driverowactions">
         <button
           aria-label={t("driveShowInFolder") + ": " + item.name}

@@ -5,7 +5,7 @@
   background: var(--bg);
   color: var(--text);
 }
-.shell aside {
+.shell > aside {
   position: relative;
   flex: none;
   display: flex;
@@ -17,7 +17,7 @@
   font-size: 14px;
 }
 @media (hover: hover) {
-  .shell aside:has(.resizer:hover) {
+  .shell > aside:has(.resizer:hover) {
     box-shadow: inset -2px 0 0 var(--border-strong);
   }
 }
