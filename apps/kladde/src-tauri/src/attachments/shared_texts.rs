@@ -4,7 +4,14 @@ use super::{
     text_and_previews::{Extraction, TEXT_LIMIT},
 };
 
-use crate::{notebook::vault::Vault, sync::stored_account::for_space};
+use crate::{
+    notebook::vault::Vault,
+    sync::{
+        icloud::{AppBackend, backend},
+        stored_account::for_space,
+    },
+};
+
 use ed25519_dalek::{Signer, SigningKey};
 use kladde_crypto::{self as c, Wrapped, files::File};
 use kladde_protocol::{Certificate, decode_attachment, encode};
@@ -177,7 +184,7 @@ fn opened_text(access: &Access, doc: Uuid, file: Uuid, bytes: &[u8]) -> Option<S
 }
 
 pub async fn relay_holds_valid(
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
     doc: Uuid,
     file: Uuid,
@@ -200,7 +207,7 @@ pub async fn received_text(
 ) -> Option<Extraction> {
     let access = for_space(vault, app, job.space).ok()?;
     let id = access.text_id(job.doc, job.file).ok()?;
-    let client = kladde_sync::http().ok()?;
+    let client = backend(vault, app).ok()?;
     let bytes = fetch_bytes(&client, &access, id).await.ok()?;
     let mut shared = opened_text(&access, job.doc, job.file, &bytes)?;
     let status = SHARED_STATUSES

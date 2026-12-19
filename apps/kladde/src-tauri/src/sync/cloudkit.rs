@@ -67,6 +67,10 @@ struct Request<'a> {
     overwrite: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     token: Option<String>,
+    #[serde(rename = "longLived", skip_serializing_if = "Option::is_none")]
+    long_lived: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cellular: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -205,6 +209,40 @@ async fn call(request: &Request<'_>) -> Result<Answer, Failure> {
         Some(failure) => Err(failure_of(failure)),
         None => Ok(answer),
     }
+}
+
+extern "C" fn ignored(_: *mut c_void, _: *const u8, _: usize) {}
+
+pub fn submit_detached(
+    db: &SwiftCloudDb,
+    zone: &str,
+    records: Vec<Record>,
+    cellular: bool,
+) -> bool {
+    let Ok(save) = records
+        .into_iter()
+        .map(wire_record)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return false;
+    };
+
+    let request = Request {
+        save: Some(save),
+        atomic: Some(false),
+        overwrite: Some(false),
+        long_lived: Some(true),
+        cellular: Some(cellular),
+        ..db.request("modify", Some(zone))
+    };
+
+    let Ok(body) = serde_json::to_vec(&request) else {
+        return false;
+    };
+
+    unsafe { kladde_cloud_call(body.as_ptr(), body.len(), std::ptr::null_mut(), ignored) };
+
+    true
 }
 
 pub fn sweep_incoming() {

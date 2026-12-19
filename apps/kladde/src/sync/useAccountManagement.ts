@@ -48,7 +48,9 @@ export function useAccountManagement(
 
   async function removeDevice() {
     const confirmed = await props.ask(t("revokeQuestion"), undefined, {
-      detail: t("revokeDetail"),
+      detail: t(
+        usesIcloud(account.info) ? "icloudRevokeDetail" : "revokeDetail",
+      ),
       action: t("remove"),
       danger: true,
     });

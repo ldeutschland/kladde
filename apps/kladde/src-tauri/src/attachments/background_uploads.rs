@@ -1,6 +1,6 @@
 use super::{
     encrypted_files::{read_local, seal_for_upload},
-    part_files,
+    network, part_files,
     relay_blobs::endpoint,
     transfers,
     uploads::{Uploads, upload_marker},
@@ -10,10 +10,18 @@ use crate::{
     drive::{local_drive, offline::transfer_rules},
     notebook::vault::{self, Vault},
     platform::app_lifecycle::{Hold, away},
-    sync::stored_account::for_space,
+    sync::{
+        cloudkit::{SwiftCloudDb, submit_detached},
+        icloud::uses_icloud,
+        stored_account::for_space,
+    },
 };
 
-use kladde_sync::account::Access;
+use kladde_sync::{
+    account::Access,
+    cloud::{Record, blob_record, parts_zone},
+};
+
 use std::{
     fs,
     io::Write,
@@ -36,11 +44,13 @@ const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
 const STAGING_FAILED: &str = "Upload could not be prepared";
 const FORGOTTEN_AFTER: Duration = Duration::from_secs(2 * 24 * 60 * 60);
+const DETACHED_BATCH: usize = 16;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static HANDED_OFF: AtomicBool = AtomicBool::new(false);
 static STORED_SINCE_HAND_OFF: AtomicBool = AtomicBool::new(false);
 static STAGING: Mutex<()> = Mutex::new(());
+static HANDED_TO_ICLOUD: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Sent {
@@ -218,6 +228,35 @@ pub fn cancel() {
 pub fn take_back() {
     HANDED_OFF.store(false, Ordering::SeqCst);
     native::cancel();
+
+    if HANDED_TO_ICLOUD.swap(false, Ordering::SeqCst)
+        && let Some(app) = APP.get().cloned()
+    {
+        take_back_from_icloud(app);
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn take_back_from_icloud(app: AppHandle) {
+    let returned = std::time::SystemTime::now();
+
+    super::uploads::verify_all_again(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _staging = STAGING.lock();
+
+        for body in staged_bodies(&app) {
+            if written_before(&body, returned) {
+                let _ = fs::remove_file(body);
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "ios")]
+fn written_before(body: &Path, moment: std::time::SystemTime) -> bool {
+    fs::metadata(body)
+        .and_then(|meta| meta.modified())
+        .is_ok_and(|written| written <= moment)
 }
 
 #[cfg(target_os = "ios")]
@@ -377,6 +416,8 @@ struct Prepared {
     part: Uuid,
     doc: Uuid,
     file: PathBuf,
+    size: usize,
+    hash: [u8; 32],
 }
 
 fn prepare(staging: &Staging<'_>, part: Uuid) -> Result<Option<Prepared>, String> {
@@ -389,7 +430,13 @@ fn prepare(staging: &Staging<'_>, part: Uuid) -> Result<Option<Prepared>, String
     part_files::ensure_room(staging.app, body.len() as u64)?;
     write_body(&file, &body).map_err(|_| STAGING_FAILED)?;
 
-    Ok(Some(Prepared { part, doc, file }))
+    Ok(Some(Prepared {
+        part,
+        doc,
+        file,
+        size: body.len(),
+        hash: kladde_crypto::digest(&body),
+    }))
 }
 
 fn prepare_all(staging: &Staging<'_>, waiting: impl Iterator<Item = Uuid>) -> Vec<Prepared> {
@@ -439,6 +486,12 @@ fn stage_waiting(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<usize, S
     let (waiting, rules) = vault.access(app, |store| {
         Ok((store.unsent_parts(space, &sent)?, transfer_rules(store)?))
     })?;
+    let icloud = uses_icloud(vault, app)?;
+
+    if icloud && rules.low_data && network::current().constrained {
+        return Ok(0);
+    }
+
     let staging = Staging {
         app,
         vault,
@@ -451,10 +504,38 @@ fn stage_waiting(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<usize, S
 
     let prepared = prepare_all(&staging, waiting.into_keys());
 
+    if icloud {
+        return Ok(handed_to_icloud(&staging, &prepared));
+    }
+
     Ok(prepared
         .iter()
         .filter(|body| enqueue(&staging, body))
         .count())
+}
+
+fn detached_records(batch: &[Prepared]) -> Vec<Record> {
+    batch
+        .iter()
+        .map(|body| blob_record(body.part, body.size, body.hash, body.file.clone()))
+        .collect()
+}
+
+fn handed_to_icloud(staging: &Staging<'_>, prepared: &[Prepared]) -> usize {
+    let Some(db) = SwiftCloudDb::configured() else {
+        return 0;
+    };
+
+    let zone = parts_zone(staging.access.space);
+    let handed: usize = prepared
+        .chunks(DETACHED_BATCH)
+        .filter(|batch| submit_detached(&db, &zone, detached_records(batch), staging.cellular))
+        .map(<[Prepared]>::len)
+        .sum();
+
+    HANDED_TO_ICLOUD.fetch_or(handed > 0, Ordering::SeqCst);
+
+    handed
 }
 
 pub fn hand_off(app: &AppHandle) {

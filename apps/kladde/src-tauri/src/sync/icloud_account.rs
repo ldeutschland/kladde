@@ -151,15 +151,14 @@ async fn signed_in(
 
             rotated(remote, sync, CloudProof::Recovery(&old), &mut input).await
         }
-        "change" => {
+        "change" | "revoke" => {
             let old = Zeroizing::new(input.previous.take().ok_or("sync:icloud_password")?);
 
-            rotated(remote, sync, CloudProof::Password(&old), &mut input).await
-        }
-        "revoke" => {
-            let current = Zeroizing::new(input.password.clone().ok_or("sync:icloud_password")?);
+            if input.password.as_deref() == Some(old.as_str()) {
+                return Err("sync:icloud_same_password".into());
+            }
 
-            rotated(remote, sync, CloudProof::Password(&current), &mut input).await
+            rotated(remote, sync, CloudProof::Password(&old), &mut input).await
         }
         _ => Err("Invalid action".into()),
     }

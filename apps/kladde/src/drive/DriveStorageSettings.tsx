@@ -47,6 +47,25 @@ function usedText(server: ServerUsage, t: T, lang: string) {
     .replace("{quota}", formatBytes(server.quota, lang));
 }
 
+function IcloudPart({
+  storage,
+  t,
+  lang,
+}: { storage: DriveStorage } & Omit<StorageProps, "ask">) {
+  const { server } = storage;
+
+  return (
+    <>
+      {server ? (
+        <Fact label={t("drive")} value={formatBytes(server.drive, lang)} />
+      ) : (
+        <p className="settinghint">{t("driveIcloudUnknown")}</p>
+      )}
+      <p className="settinghint">{t("driveIcloudFreeHint")}</p>
+    </>
+  );
+}
+
 function ServerPart({
   storage,
   t,
@@ -56,6 +75,7 @@ function ServerPart({
 
   if (!storage.signedIn)
     return <p className="settinghint">{t("driveOnlyHere")}</p>;
+  if (storage.icloud) return <IcloudPart storage={storage} t={t} lang={lang} />;
   if (!server) return <p className="settinghint">{t("driveStorageUnknown")}</p>;
 
   return (
@@ -220,7 +240,13 @@ export function DriveStorageSettings(props: StorageProps) {
       <SearchPart {...props} />
       <DriveOfflineSettings {...props} />
       <VersionPart {...props} />
-      <h3>{t("driveStorageServer")}</h3>
+      <h3>
+        {t(
+          storage.signedIn && storage.icloud
+            ? "driveStorageIcloud"
+            : "driveStorageServer",
+        )}
+      </h3>
       <ServerPart storage={storage} t={t} lang={lang} />
       <h3>{t("driveStorageHere")}</h3>
       <Fact

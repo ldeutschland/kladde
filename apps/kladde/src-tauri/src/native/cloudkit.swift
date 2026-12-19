@@ -38,6 +38,8 @@ private struct Request: Decodable {
     var atomic: Bool?
     var overwrite: Bool?
     var token: String?
+    var longLived: Bool?
+    var cellular: Bool?
 }
 
 private struct Reply: Encodable {
@@ -237,6 +239,13 @@ private func modify(_ request: Request, _ database: CKDatabase, _ answer: Answer
     var failures: [String: WireFailure] = [:]
     operation.isAtomic = request.atomic ?? false
     operation.savePolicy = request.overwrite == true ? .allKeys : .ifServerRecordUnchanged
+    if request.longLived == true {
+        operation.configuration.isLongLived = true
+        operation.configuration.allowsCellularAccess = request.cellular ?? false
+        operation.qualityOfService = .utility
+        database.add(operation)
+        return answer.send(Reply())
+    }
     operation.perRecordSaveBlock = { id, result in
         guard case .failure(let error) = result, let failure = itemFailure(error) else { return }
         lock.lock()

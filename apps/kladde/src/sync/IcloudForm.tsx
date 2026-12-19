@@ -55,9 +55,10 @@ function PasswordField({
 }
 
 function SecretFields({ t, action }: { t: T; action: IcloudAction }) {
-  const fresh = action !== "join" && action !== "revoke";
+  const fresh = action !== "join";
+  const rekeys = action === "change" || action === "revoke";
   const label: Word =
-    action === "recover" || action === "change" ? "newPassword" : "password";
+    action === "recover" || rekeys ? "newPassword" : "password";
 
   return (
     <>
@@ -67,7 +68,7 @@ function SecretFields({ t, action }: { t: T; action: IcloudAction }) {
           <input name="recovery" type="password" required autoComplete="off" />
         </label>
       )}
-      {action === "change" && (
+      {rekeys && (
         <PasswordField
           t={t}
           label="oldPassword"

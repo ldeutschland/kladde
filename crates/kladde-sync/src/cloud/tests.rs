@@ -477,3 +477,59 @@ async fn a_space_left_on_the_old_key_after_an_interrupted_change_is_repaired() {
         Err(Error::Auth)
     ));
 }
+
+#[tokio::test]
+async fn drive_parts_are_stored_once_and_read_back_only_when_intact() {
+    use super::BlobPut;
+
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let part = Uuid::new_v4();
+    let body = vec![42u8; 300_000];
+
+    assert_eq!(
+        remote.put_blob(&access, part, &body).await.unwrap(),
+        BlobPut::Stored
+    );
+    assert_eq!(
+        remote.put_blob(&access, part, &body).await.unwrap(),
+        BlobPut::Exists
+    );
+    let other = device_remote(&cloud);
+
+    assert_eq!(
+        other.get_blob(&access, part, 1 << 20).await.unwrap(),
+        Some(body)
+    );
+    assert_eq!(
+        other
+            .get_blob(&access, Uuid::new_v4(), 1 << 20)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(other.get_blob(&access, part, 1000).await.is_err());
+    cloud.db.tamper(
+        &Scope::of(&access).parts(),
+        &names::blob(part),
+        names::DIGEST,
+        Value::Bytes(vec![1; 32]),
+    );
+    assert!(matches!(
+        other.get_blob(&access, part, 1 << 20).await,
+        Err(Error::Protocol(_))
+    ));
+    let listed = engine::remote_blobs(&other, &access, &[part].into())
+        .await
+        .unwrap();
+
+    assert_eq!(listed, Some([part].into()));
+    assert_eq!(other.stored_bytes(&access).await.unwrap(), 300_000);
+    cloud.db.tamper(
+        &Scope::of(&access).parts(),
+        &names::blob(part),
+        names::SIZE,
+        Value::Int(-1),
+    );
+    assert!(other.stored_bytes(&access).await.is_err());
+}

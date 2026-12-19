@@ -11,13 +11,14 @@ use crate::{
     notebook::vault::Vault,
     platform::app_lifecycle::power_constrained,
     sync::{
+        icloud::{AppBackend, backend},
         session::renewed_access,
         stored_account::{UNCONFIRMED, for_space},
     },
 };
 
 use kladde_store::{Direction, JobState, Listing, PREFETCH, TransferJob};
-use kladde_sync::account::Access;
+use kladde_sync::{Backend, account::Access};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -195,10 +196,23 @@ async fn after_open_reads() {
     }
 }
 
+async fn renewed(
+    app: &AppHandle,
+    vault: &Vault,
+    backend: &AppBackend,
+    access: &Access,
+) -> Result<Access, String> {
+    let Backend::Relay(client) = backend else {
+        return Err(Refusal::Expired.reason().into());
+    };
+
+    renewed_access(app, vault, client, access).await
+}
+
 pub async fn fetch_opened(
     app: &AppHandle,
     vault: &Vault,
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
     id: Uuid,
     doc: Uuid,
@@ -221,7 +235,7 @@ pub async fn fetch_opened(
                 tokio::time::sleep(Duration::from_secs(*seconds)).await;
             }
             (Err(Refusal::Expired), Some(_)) if fresh.is_none() => {
-                let renewed = renewed_access(app, vault, client, current).await;
+                let renewed = renewed(app, vault, client, current).await;
 
                 fresh = Some(renewed.map_err(|_| Refusal::Expired.reason())?);
             }
@@ -328,7 +342,7 @@ async fn fetch_parts(
         return Err(Refusal::Invalid.into());
     }
 
-    let client = kladde_sync::http().map_err(|_| Refusal::Unreachable)?;
+    let client = backend(&vault, app).map_err(|_| Refusal::Unreachable)?;
     let missing = vault
         .with(app, |store| {
             missing_parts(store, &dir, job.space, &revision.parts)
@@ -363,7 +377,7 @@ async fn fetch_parts(
 
         match fetch_one(app, &vault, &access, &client, job, *part, token).await {
             Err(Stop::Refused(Refusal::Expired)) => {
-                access = renewed_access(app, &vault, &client, &access)
+                access = renewed(app, &vault, &client, &access)
                     .await
                     .map_err(|_| Refusal::Expired)?;
                 fetch_one(app, &vault, &access, &client, job, *part, token).await?;
@@ -379,7 +393,7 @@ async fn fetch_one(
     app: &AppHandle,
     vault: &Vault,
     access: &Access,
-    client: &reqwest::Client,
+    client: &AppBackend,
     job: &TransferJob,
     part: Uuid,
     token: &CancellationToken,

@@ -1480,6 +1480,10 @@ const copy = {
     "Dafür werden alle Kontoschlüssel erneuert. Das entfernte Gerät kennt die neuen Schlüssel nicht; alle anderen Geräte müssen sich danach neu anmelden.",
     "All account keys are renewed for this. The removed device does not know the new keys; all other devices have to sign in again afterwards.",
   ],
+  icloudRevokeDetail: [
+    "Dafür werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an. Entferne das Gerät auch aus deiner Apple-ID, damit es nichts mehr in iCloud schreiben kann.",
+    "All account keys are renewed for this, and you choose a new Kladde password. The removed device knows neither; all other devices sign in again with the new password afterwards. Also remove the device from your Apple ID so it can no longer write to iCloud.",
+  ],
   removeDevice: ["Gerät entfernen", "Remove device"],
   signInAgain: ["Neu anmelden", "Sign in again"],
   rekeyNotice: [
@@ -1833,6 +1837,15 @@ const copy = {
   driveNewFolderIn: ["In „{name}“", "In “{name}”"],
   driveQuotedName: ["„{name}“", "“{name}”"],
   driveStorageServer: ["Auf dem Server", "On the server"],
+  driveStorageIcloud: ["In iCloud", "In iCloud"],
+  driveIcloudUnknown: [
+    "iCloud ist gerade nicht erreichbar.",
+    "iCloud cannot be reached right now.",
+  ],
+  driveIcloudFreeHint: [
+    "Wie viel iCloud-Speicher noch frei ist, zeigen die iCloud-Einstellungen deines Geräts.",
+    "Your device’s iCloud settings show how much iCloud storage is left.",
+  ],
   driveStorageAccount: ["Konto", "Account"],
   driveStorageUsed: ["{used} belegt", "{used} used"],
   driveStorageUsedOf: ["{used} von {quota} belegt", "{used} of {quota} used"],
@@ -2399,6 +2412,10 @@ const copy = {
     "The keys are being changed on another device. Try again in a moment.",
   ],
   icloudReconnect: ["Erneut mit iCloud verbinden", "Connect with iCloud again"],
+  syncIcloudSamePasswordDetail: [
+    "Wähle ein neues Kladde-Passwort, das sich vom bisherigen unterscheidet. Nur so kommt ein entferntes Gerät nicht wieder hinein.",
+    "Choose a new Kladde password that differs from the current one. Only then can a removed device not get back in.",
+  ],
   syncRelayConnectedDetail: [
     "Trenne zuerst die Verbindung zum Kladde-Server.",
     "Disconnect from the Kladde server first.",

@@ -32,9 +32,9 @@ test("sets up iCloud sync from the start screen with a confirmed recovery key", 
   await page.getByLabel("Wort 16").fill("wort16");
   await page.getByRole("button", { name: "iCloud-Sync einrichten" }).click();
   await expect(page.locator(".accountcard")).toContainText("iCloud");
-  await expect(
-    page.getByRole("button", { name: "Neu anmelden" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Neu anmelden" })).toHaveCount(
+    0,
+  );
   await expect(
     page.getByRole("button", { name: "Kladde-Daten in iCloud löschen" }),
   ).toBeVisible();
@@ -106,6 +106,55 @@ test("changes the Kladde password of a connected iCloud account with a new recov
   await page
     .locator("form")
     .getByRole("button", { name: "Passwort ändern" })
+    .click();
+  await expect(page.locator(".phrase")).toHaveCount(0);
+  const stored = await page.evaluate(() =>
+    localStorage.getItem("kladde-test-icloud"),
+  );
+
+  expect(JSON.parse(stored ?? "{}").rotated).toBe(true);
+});
+
+test("removes a device from iCloud only with a new Kladde password", async ({
+  page,
+}) => {
+  await startWith(page, { offered: true, account: "available", exists: true });
+  await openIcloudFromStart(page);
+  await page.getByLabel("Passwort", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Mit iCloud verbinden" }).click();
+  await expect(page.locator(".accountcard")).toContainText("iCloud");
+  await page.getByRole("button", { name: "Geräte" }).click();
+  await page.getByRole("button", { name: "Entfernen", exact: true }).click();
+  await expect(
+    page.getByText("Entferne das Gerät auch aus deiner Apple-ID"),
+  ).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Entfernen" })
+    .click();
+  await page.getByLabel("Bisheriges Passwort").fill(PASSWORD);
+  await page.getByLabel("Neues Passwort").fill(PASSWORD);
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Gerät entfernen" })
+    .click();
+  await expect(page.getByRole("alert")).toContainText(
+    "das sich vom bisherigen unterscheidet",
+  );
+  await expect(page.locator(".phrase")).toHaveCount(0);
+  await page.getByLabel("Bisheriges Passwort").fill(PASSWORD);
+  await page.getByLabel("Neues Passwort").fill("ein neuer langer satz");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Gerät entfernen" })
+    .click();
+  await page.getByLabel("Bisheriges Passwort").fill(PASSWORD);
+  await page.getByLabel("Neues Passwort").fill("ein neuer langer satz");
+  await page.getByLabel("Wort 3").fill("wort3");
+  await page.getByLabel("Wort 16").fill("wort16");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Gerät entfernen" })
     .click();
   await expect(page.locator(".phrase")).toHaveCount(0);
   const stored = await page.evaluate(() =>

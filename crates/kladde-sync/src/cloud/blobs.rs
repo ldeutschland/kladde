@@ -1,10 +1,24 @@
 use super::Scope;
-use super::db::{CloudDb, Failure};
-use super::names::named_id;
+use super::db::{CloudDb, Failure, Modify, Record, Value};
+use super::files::{outgoing, take};
+use super::names::{
+    self, BLOB, DIGEST, FILE, SIZE, asset, digest, expect_kind, int, invalid, named_id,
+};
+
 use super::shared::Shared;
 use crate::Error;
+use kladde_crypto as c;
 use kladde_protocol::account::{BLOB_PAGE, BlobPage};
+use std::path::PathBuf;
 use uuid::Uuid;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BlobPut {
+    Stored,
+    Exists,
+}
+
+const BLOB_KEYS: [&str; 3] = [FILE, DIGEST, SIZE];
 
 const MAX_LISTED: usize = 4_000_000;
 
@@ -58,4 +72,77 @@ pub async fn blob_page<D: CloudDb>(
         next: more.then(|| blobs.last().copied()).flatten(),
         blobs,
     }))
+}
+
+pub async fn stored_bytes<D: CloudDb>(shared: &Shared<D>, scope: &Scope) -> Result<u64, Error> {
+    let records = match shared.collect_changes(&scope.parts(), None, &[SIZE]).await {
+        Ok(collected) => collected.changed,
+        Err(Failure::ZoneMissing) => return Ok(0),
+        Err(failure) => return Err(shared.lost(failure)),
+    };
+
+    records
+        .iter()
+        .filter(|record| named_id(&record.name, "b.").is_some())
+        .try_fold(0_u64, |sum, record| {
+            let size = u64::try_from(int(record, SIZE)?).map_err(|_| invalid())?;
+
+            Ok(sum.saturating_add(size))
+        })
+}
+
+pub fn blob_record(id: Uuid, size: usize, hash: [u8; 32], file: PathBuf) -> Record {
+    Record::new(names::blob(id), BLOB)
+        .with(SIZE, Value::Int(size as i64))
+        .with(DIGEST, Value::Bytes(hash.to_vec()))
+        .with(FILE, Value::Asset(file))
+}
+
+pub async fn put_blob<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    id: Uuid,
+    body: &[u8],
+) -> Result<BlobPut, Error> {
+    shared
+        .ensure_space_zone(&scope.parts(), scope.space)
+        .await?;
+    let file = outgoing(&shared.folder, body).await?;
+    let record = blob_record(id, body.len(), c::digest(body), file.path());
+    let modify = Modify {
+        zone: scope.parts(),
+        save: vec![record],
+        atomic: true,
+        ..Modify::default()
+    };
+
+    match shared.modify(modify).await {
+        Ok(()) => Ok(BlobPut::Stored),
+        Err(failure) if failure.of_single() == Some(&Failure::Changed) => Ok(BlobPut::Exists),
+        Err(failure) => Err(shared.lost(failure)),
+    }
+}
+
+pub async fn get_blob<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    id: Uuid,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, Error> {
+    let found = shared
+        .fetch_one(&scope.parts(), names::blob(id), Some(&BLOB_KEYS))
+        .await?;
+    let Some(record) = found else {
+        return Ok(None);
+    };
+
+    expect_kind(&record, BLOB)?;
+    let path = asset(&record, FILE)?.ok_or_else(invalid)?;
+    let body = take(path, limit).await?;
+
+    if c::digest(&body) != digest(&record)? {
+        return Err(invalid());
+    }
+
+    Ok(Some(body))
 }

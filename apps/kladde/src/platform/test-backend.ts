@@ -51,6 +51,11 @@ function icloudRefusal(icloud: SimulatedIcloud, input: IcloudInput) {
   if ([input.password, input.previous].includes(WRONG_PASSWORD))
     return "sync:icloud_password";
   if (input.action === "join") return null;
+  if (
+    ["change", "revoke"].includes(input.action) &&
+    input.previous === input.password
+  )
+    return "sync:icloud_same_password";
   const [first, second] = input.confirm;
 
   return first === TEST_PHRASE[2] && second === TEST_PHRASE[15]
@@ -328,6 +333,7 @@ function simulatedStorage(data: Record<string, Stored>) {
     stored: sizes.reduce((sum, size) => sum + size, 0),
     waiting: 0,
     signed_in: false,
+    icloud: false,
     server: null,
   };
 }
@@ -935,6 +941,10 @@ export async function mock<T>(
         args.input as IcloudInput,
         String(args.space),
       );
+      break;
+    case "device_action":
+      if (!simulatedSync()) throw Error("Not connected");
+      result = args.action === "list" ? ["5f0c2a9e41d7b3c8"] : null;
       break;
     case "phrase":
       result = [TEST_PHRASE.join(" "), 2, 15];

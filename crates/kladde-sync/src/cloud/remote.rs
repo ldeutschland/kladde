@@ -1,6 +1,6 @@
 use super::Scope;
 use super::account_zone::{recent_formats, touch};
-use super::blobs::blob_page;
+use super::blobs::{BlobPut, blob_page, get_blob, put_blob, stored_bytes};
 use super::channel::CloudChannel;
 use super::closings;
 use super::db::CloudDb;
@@ -46,6 +46,23 @@ impl<D: CloudDb> CloudRemote<D> {
 
     pub fn db(&self) -> &D {
         &self.shared.db
+    }
+
+    pub async fn put_blob(&self, access: &Access, id: Uuid, body: &[u8]) -> Result<BlobPut, Error> {
+        put_blob(&self.shared, &Scope::of(access), id, body).await
+    }
+
+    pub async fn get_blob(
+        &self,
+        access: &Access,
+        id: Uuid,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        get_blob(&self.shared, &Scope::of(access), id, limit).await
+    }
+
+    pub async fn stored_bytes(&self, access: &Access) -> Result<u64, Error> {
+        stored_bytes(&self.shared, &Scope::of(access)).await
     }
 }
 

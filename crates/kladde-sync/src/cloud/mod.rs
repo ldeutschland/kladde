@@ -19,8 +19,10 @@ pub mod fake;
 #[cfg(test)]
 mod tests;
 
+pub use blobs::{BlobPut, blob_record};
 pub use channel::CloudChannel;
 pub use db::{Changes, CloudDb, Failure, Modify, Record, Value};
+pub use names::parts_zone;
 pub use remote::CloudRemote;
 pub use shared::{Memo, error_of};
 

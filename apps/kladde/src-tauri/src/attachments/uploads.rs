@@ -1,5 +1,6 @@
 use super::{
     background_uploads,
+    cloud_parts::put_sealed,
     counted_upload::send_part,
     downloads,
     encrypted_files::{Local, read_local, seal_for_upload},
@@ -15,13 +16,14 @@ use crate::{
     notebook::vault::Vault,
     platform::app_lifecycle::may_derive,
     sync::{
+        icloud::{AppBackend, backend},
         session::{current_token, renew_session},
         stored_account::for_space,
     },
 };
 
 use kladde_store::DRIVE;
-use kladde_sync::account::Access;
+use kladde_sync::{Backend, account::Access};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
@@ -100,7 +102,7 @@ struct Job<'a> {
     app: &'a AppHandle,
     uploads: &'a Uploads,
     lease: CancellationToken,
-    client: reqwest::Client,
+    client: AppBackend,
 }
 
 struct Sending {
@@ -141,6 +143,15 @@ pub fn verify_again(app: &AppHandle, space: Uuid) {
         && let Ok(mut verified) = uploads.verified.lock()
     {
         verified.remove(&space);
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub fn verify_all_again(app: &AppHandle) {
+    if let Some(uploads) = app.try_state::<Uploads>()
+        && let Ok(mut verified) = uploads.verified.lock()
+    {
+        verified.clear();
     }
 }
 
@@ -234,7 +245,7 @@ async fn upload_asked(app: &AppHandle, uploads: &Uploads) -> bool {
         return false;
     };
 
-    let Ok(client) = kladde_sync::http() else {
+    let Ok(client) = backend(&app.state::<Vault>(), app) else {
         return false;
     };
 
@@ -300,7 +311,11 @@ async fn renewed_upload(job: &Job<'_>, space: Uuid) -> Result<Round, String> {
         return outcome;
     }
 
-    match renew_session(&vault, job.app, &job.client, &used).await {
+    let Backend::Relay(http) = &job.client else {
+        return outcome;
+    };
+
+    match renew_session(&vault, job.app, http, &used).await {
         Ok(()) => upload_all(job, space).await,
         Err(_) => outcome,
     }
@@ -768,7 +783,7 @@ async fn share_texts(job: &Job<'_>, vault: &Vault, access: &Access) -> Result<()
 }
 
 async fn send_text(
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
     doc: Uuid,
     file: Uuid,
@@ -806,11 +821,16 @@ fn shared_outcome(status: reqwest::StatusCode) -> Result<(), String> {
 }
 
 async fn send_blob(
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
     id: Uuid,
     body: Vec<u8>,
 ) -> Result<reqwest::StatusCode, String> {
+    let client = match client {
+        Backend::Relay(client) => client,
+        Backend::Cloud(remote) => return put_sealed(remote, access, id, &body).await,
+    };
+
     transfer_gate::pass().await;
     let response = client
         .put(endpoint(access, id)?)
@@ -847,7 +867,7 @@ struct Checked {
 }
 
 async fn stored_on_server(
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
     wanted: &BTreeSet<Uuid>,
 ) -> Result<Option<BTreeSet<Uuid>>, String> {
@@ -862,7 +882,7 @@ async fn stored_on_server(
 async fn checked_parts(
     app: &AppHandle,
     vault: &Vault,
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
 ) -> Result<Option<Checked>, String> {
     let parts = stored_parts(app, vault, access)?;
@@ -1011,8 +1031,14 @@ async fn upload_one(
         .uploads
         .while_leased(&job.lease, || seal_for_upload(access, &local))?;
     let watched = Watched::existing(Direction::Up, part);
-    let url = endpoint(access, part)?;
-    let status = send_part(&job.client, url, &access.token, body, &watched).await?;
+    let status = match &job.client {
+        Backend::Relay(client) => {
+            let url = endpoint(access, part)?;
+
+            send_part(client, url, &access.token, body, &watched).await?
+        }
+        Backend::Cloud(remote) => put_sealed(remote, access, part, &body).await?,
+    };
 
     check_upload_status(&job.client, access, &local, status).await?;
     watched.finish();
@@ -1048,7 +1074,7 @@ fn note_sent(
 }
 
 async fn check_upload_status(
-    client: &reqwest::Client,
+    client: &AppBackend,
     access: &Access,
     local: &Local,
     status: reqwest::StatusCode,
