@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-clip"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "dom_query",
  "futures-util",
@@ -1474,7 +1474,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-crypto"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "argon2",
  "bip39",
@@ -1496,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-files"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "flate2",
  "quick-xml",
@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-protocol"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "postcard",
  "serde",
@@ -1542,7 +1542,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-server"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-store"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "hex",
  "kladde-protocol",
@@ -1583,7 +1583,7 @@ dependencies = [
 
 [[package]]
 name = "kladde-sync"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "ed25519-dalek",
  "futures-util",
