@@ -1,4 +1,4 @@
-use super::relay_requests::{call, require_success, send_request, signed_request};
+use super::relay_requests::{call, fetch_large, require_success, signed_request};
 use crate::remote::{Channel, Discard, Erased, Remote};
 use crate::{Error, Origin, Socket, account::Access, json_limited};
 use kladde_protocol::{
@@ -86,7 +86,7 @@ impl Remote for reqwest::Client {
 
     async fn space_state(&self, access: &Access, after: i64) -> Result<Option<SpaceState>, Error> {
         let path = format!("v1/spaces/{}/state?after={after}", access.space);
-        let response = send_request(self, access, Method::GET, &path).await?;
+        let response = fetch_large(self, access, &path, STATE_LIMIT).await?;
 
         if is_missing(&response) {
             return Ok(None);
@@ -100,7 +100,9 @@ impl Remote for reqwest::Client {
     async fn doc_ids(&self, access: &Access) -> Result<Vec<Uuid>, Error> {
         let path = format!("v1/spaces/{}/docs", access.space);
 
-        json_limited(call(self, access, Method::GET, &path).await?, STATE_LIMIT).await
+        let response = fetch_large(self, access, &path, STATE_LIMIT).await?;
+
+        json_limited(require_success(response)?, STATE_LIMIT).await
     }
 
     async fn blob_page(
@@ -110,7 +112,7 @@ impl Remote for reqwest::Client {
     ) -> Result<Option<BlobPage<Uuid>>, Error> {
         let from = after.map_or(String::new(), |id| format!("&after={id}"));
         let path = format!("v1/spaces/{}/blobs?limit={BLOB_PAGE}{from}", access.space);
-        let response = send_request(self, access, Method::GET, &path).await?;
+        let response = fetch_large(self, access, &path, STATE_LIMIT).await?;
 
         if is_missing(&response) {
             return Ok(None);
@@ -136,9 +138,9 @@ impl Remote for reqwest::Client {
 
     async fn closings(&self, access: &Access) -> Result<Vec<Closing>, Error> {
         let path = format!("v1/spaces/{}/closings", access.space);
-        let reply = call(self, access, Method::GET, &path).await?;
+        let reply = fetch_large(self, access, &path, CLOSINGS_LIMIT).await?;
 
-        json_limited(reply, CLOSINGS_LIMIT).await
+        json_limited(require_success(reply)?, CLOSINGS_LIMIT).await
     }
 
     async fn erase(

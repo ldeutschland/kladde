@@ -18,22 +18,16 @@ use crate::{
 
 use kladde_protocol::{MAX_ENCODED_ATTACHMENT, decode_attachment, encode};
 use kladde_store::Listing;
-use kladde_sync::{Backend, account::Access};
+use kladde_sync::{Backend, account::Access, transfer_time};
 use std::time::Duration;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-const TRANSFER_START: Duration = Duration::from_secs(30);
-const SLOWEST_BYTES_PER_SECOND: usize = 32 * 1024;
 const STALL_LIMIT: Duration = Duration::from_secs(30);
 const DOWNLOAD_FAILED: &str = "Download failed";
 const DOWNLOAD_DENIED: &str = "Download denied";
 const INVALID_BLOB: &str = "Invalid blob";
 const BLOB_TOO_LARGE: &str = "Blob too large";
-
-pub fn transfer_time(bytes: usize) -> Duration {
-    TRANSFER_START + Duration::from_secs((bytes / SLOWEST_BYTES_PER_SECOND) as u64)
-}
 
 pub fn endpoint(access: &Access, id: Uuid) -> Result<url::Url, String> {
     kladde_sync::Origin::parse(&access.origin)

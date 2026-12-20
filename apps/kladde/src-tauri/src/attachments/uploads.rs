@@ -6,7 +6,7 @@ use super::{
     encrypted_files::{Local, read_local, seal_for_upload},
     network::{self, Hold, Network, Rules},
     part_files,
-    relay_blobs::{endpoint, fetch_blob, transfer_time},
+    relay_blobs::{endpoint, fetch_blob},
     shared_texts, transfer_gate,
     transfers::{self, Direction, Planned, Watched},
 };
@@ -23,7 +23,7 @@ use crate::{
 };
 
 use kladde_store::DRIVE;
-use kladde_sync::{Backend, account::Access};
+use kladde_sync::{Backend, account::Access, transfer_time};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},

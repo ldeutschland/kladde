@@ -1,7 +1,7 @@
-use crate::{Error, Origin, account::Access};
+use crate::{Error, Origin, REPLY_TIMEOUT, account::Access, transfer_time};
 use ed25519_dalek::{Signer, SigningKey};
 use kladde_protocol::account::PROOF_HEADER;
-use reqwest::{Method, StatusCode};
+use reqwest::{Method, RequestBuilder, StatusCode};
 
 pub fn require_success(response: reqwest::Response) -> Result<reqwest::Response, Error> {
     let status = response.status();
@@ -23,21 +23,45 @@ pub fn require_success(response: reqwest::Response) -> Result<reqwest::Response,
     })
 }
 
+fn authorized(
+    client: &reqwest::Client,
+    access: &Access,
+    method: Method,
+    path: &str,
+) -> Result<RequestBuilder, Error> {
+    let url = Origin::parse(&access.origin)?
+        .0
+        .join(path)
+        .map_err(|_| Error::Url)?;
+
+    Ok(client.request(method, url).bearer_auth(&access.token))
+}
+
 pub(super) async fn send_request(
     client: &reqwest::Client,
     access: &Access,
     method: Method,
     path: &str,
 ) -> Result<reqwest::Response, Error> {
-    let url = Origin::parse(&access.origin)?
-        .0
-        .join(path)
-        .map_err(|_| Error::Url)?;
-    client
-        .request(method, url)
-        .bearer_auth(&access.token)
+    authorized(client, access, method, path)?
         .send()
         .await
+        .map_err(|_| Error::Network)
+}
+
+pub(super) async fn fetch_large(
+    client: &reqwest::Client,
+    access: &Access,
+    path: &str,
+    limit: usize,
+) -> Result<reqwest::Response, Error> {
+    let sending = authorized(client, access, Method::GET, path)?
+        .timeout(transfer_time(limit))
+        .send();
+
+    tokio::time::timeout(REPLY_TIMEOUT, sending)
+        .await
+        .map_err(|_| Error::Network)?
         .map_err(|_| Error::Network)
 }
 
@@ -66,13 +90,7 @@ pub(super) async fn signed_request(
     path: &str,
     proof: &str,
 ) -> Result<reqwest::Response, Error> {
-    let url = Origin::parse(&access.origin)?
-        .0
-        .join(path)
-        .map_err(|_| Error::Url)?;
-    client
-        .request(method, url)
-        .bearer_auth(&access.token)
+    authorized(client, access, method, path)?
         .header(PROOF_HEADER, proof)
         .send()
         .await

@@ -1,9 +1,9 @@
 use super::{
-    relay_blobs::transfer_time,
     transfer_gate,
     transfers::{self, Direction, Watched},
 };
 
+use kladde_sync::transfer_time;
 use reqwest::{StatusCode, header::CONTENT_LENGTH};
 use std::{sync::Arc, time::Duration};
 use uuid::Uuid;

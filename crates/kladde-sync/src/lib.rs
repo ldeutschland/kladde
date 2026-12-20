@@ -1,4 +1,5 @@
 pub mod account;
+mod arrivals;
 mod backend;
 mod closing_lists;
 pub mod cloud;
@@ -94,6 +95,12 @@ fn plaintext_loopback(_: &url::Url) -> bool {
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+const SLOWEST_BYTES_PER_SECOND: usize = 32 * 1024;
+
+pub fn transfer_time(bytes: usize) -> std::time::Duration {
+    REPLY_TIMEOUT + std::time::Duration::from_secs((bytes / SLOWEST_BYTES_PER_SECOND) as u64)
+}
 
 fn outdated(side: Option<&str>) -> Error {
     match side.and_then(Side::parse) {
@@ -193,7 +200,10 @@ pub async fn json_limited<T: DeserializeOwned>(
     let mut bytes = vec![];
     let mut stream = response.bytes_stream();
 
-    while let Some(chunk) = stream.next().await {
+    while let Some(chunk) = tokio::time::timeout(REPLY_TIMEOUT, stream.next())
+        .await
+        .map_err(|_| Error::Network)?
+    {
         let chunk = chunk.map_err(|_| Error::Network)?;
 
         if bytes.len() + chunk.len() > limit {
