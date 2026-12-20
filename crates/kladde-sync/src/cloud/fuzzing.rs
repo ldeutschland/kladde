@@ -204,6 +204,6 @@ async fn read_all(folder: &Path, stored: Vec<(Zone, Record)>) {
     let _ = stored_bytes(shared, &SCOPE).await;
 
     for blob in blobs {
-        let _ = get_blob(shared, &SCOPE, blob, READ_LIMIT).await;
+        let _ = get_blob(shared, &SCOPE, blob, READ_LIMIT, None).await;
     }
 }

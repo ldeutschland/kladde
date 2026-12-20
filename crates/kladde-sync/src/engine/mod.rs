@@ -56,6 +56,10 @@ pub trait Local {
     fn pulling(&self, _docs: usize) {}
 
     fn pushing(&self, _docs: usize) {}
+
+    fn pause_requested(&self) -> bool {
+        false
+    }
 }
 
 pub fn local_error(error: kladde_store::Error) -> Error {

@@ -69,6 +69,14 @@ impl Failure {
         }
     }
 
+    pub fn lacks_zone(&self) -> bool {
+        match self {
+            Failure::ZoneMissing => true,
+            Failure::Partial(failures) => failures.values().any(|f| *f == Failure::ZoneMissing),
+            _ => false,
+        }
+    }
+
     pub fn only_lost_races(&self) -> bool {
         match self {
             Failure::Partial(failures) => failures
@@ -161,4 +169,8 @@ pub trait CloudDb: Send + Sync + 'static {
         &self,
         token: Option<&[u8]>,
     ) -> impl Future<Output = Result<ZoneChanges, Failure>> + Send;
+
+    fn pause_requested(&self) -> bool {
+        false
+    }
 }

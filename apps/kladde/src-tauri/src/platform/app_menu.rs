@@ -37,7 +37,7 @@ pub fn chosen(app: &AppHandle, event: MenuEvent) {
     }
 
     if !menu_bar::is_shown() {
-        return app.exit(0);
+        return super::app_lifecycle::quit(app);
     }
 
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {

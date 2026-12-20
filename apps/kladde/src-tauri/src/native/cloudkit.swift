@@ -15,6 +15,7 @@ private let pageSize = 400
 private let incomingFolder = "cloudkit-in"
 private let subscriptionID = "kladde-changes"
 private let pushGrace: TimeInterval = 10
+private let operationLimit: TimeInterval = 600
 
 private struct WireValue: Codable {
     var int: Int64?
@@ -127,9 +128,10 @@ private func failureKind(_ code: CKError.Code) -> String {
     case .zoneNotFound: return "zoneMissing"
     case .userDeletedZone: return "zoneDeleted"
     case .quotaExceeded: return "full"
-    case .requestRateLimited, .zoneBusy, .serviceUnavailable: return "busy"
-    case .networkUnavailable, .networkFailure: return "network"
-    case .notAuthenticated, .accountTemporarilyUnavailable, .managedAccountRestricted: return "account"
+    case .requestRateLimited, .zoneBusy, .serviceUnavailable, .accountTemporarilyUnavailable: return "busy"
+    case .networkUnavailable, .networkFailure, .serverResponseLost, .operationCancelled, .assetFileModified:
+        return "network"
+    case .notAuthenticated, .managedAccountRestricted: return "account"
     case .limitExceeded: return "limit"
     case .changeTokenExpired: return "expired"
     case .partialFailure: return "partial"
@@ -218,6 +220,7 @@ private func ckRecord(_ wire: WireRecord, zone: CKRecordZone.ID) -> CKRecord? {
 
 private func run(_ operation: CKDatabaseOperation, in database: CKDatabase) {
     operation.qualityOfService = .userInitiated
+    operation.configuration.timeoutIntervalForResource = operationLimit
     database.add(operation)
 }
 

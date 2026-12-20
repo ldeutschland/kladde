@@ -3,7 +3,7 @@ use super::names::{self, ACCOUNT_ZONE, invalid};
 use crate::Error;
 use kladde_protocol::Certificate;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::Mutex,
     time::{Duration, Instant},
@@ -25,6 +25,12 @@ pub struct Collected {
     pub token: Vec<u8>,
 }
 
+#[derive(Default)]
+struct Listed {
+    token: Option<Vec<u8>>,
+    blobs: BTreeSet<Uuid>,
+}
+
 pub trait Memo: Send + Sync {
     fn recall(&self, key: &str) -> Result<Option<Vec<u8>>, Error>;
 
@@ -38,7 +44,7 @@ pub struct Shared<D: CloudDb> {
     pub memo: Box<dyn Memo>,
     pub folder: PathBuf,
     pub certs: Mutex<HashMap<Uuid, Certificate>>,
-    pub listings: Mutex<HashMap<Uuid, Vec<Uuid>>>,
+    listings: Mutex<HashMap<Uuid, Listed>>,
     zones: Mutex<HashSet<String>>,
     paused: Mutex<Option<Instant>>,
 }
@@ -186,11 +192,24 @@ impl<D: CloudDb> Shared<D> {
             return Err(Failure::Busy(0));
         }
 
-        self.db.modify(modify).await.inspect_err(|failure| {
-            if let Failure::Busy(seconds) = failure {
-                self.lost(Failure::Busy(*seconds));
-            }
-        })
+        let zone = modify.zone.clone();
+
+        self.db
+            .modify(modify)
+            .await
+            .map_err(|failure| self.modify_failed(&zone, failure))
+    }
+
+    fn modify_failed(&self, zone: &str, failure: Failure) -> Failure {
+        if let Failure::Busy(seconds) = failure {
+            self.lost(Failure::Busy(seconds));
+        }
+
+        if failure.lacks_zone() {
+            self.forget_zone(zone);
+        }
+
+        failure
     }
 
     pub async fn changes(
@@ -311,11 +330,37 @@ impl<D: CloudDb> Shared<D> {
         locked(&self.certs).insert(cert.device, cert);
     }
 
-    pub fn keep_listing(&self, space: Uuid, blobs: Vec<Uuid>) {
-        locked(&self.listings).insert(space, blobs);
+    pub fn listing_token(&self, space: Uuid) -> Option<Vec<u8>> {
+        locked(&self.listings).get(&space)?.token.clone()
+    }
+
+    pub fn update_listing(
+        &self,
+        space: Uuid,
+        token: Vec<u8>,
+        added: Vec<Uuid>,
+        gone: Vec<Uuid>,
+    ) -> usize {
+        let mut listings = locked(&self.listings);
+        let listed = listings.entry(space).or_default();
+
+        listed.blobs.extend(added);
+        listed.token = Some(token);
+
+        for id in gone {
+            listed.blobs.remove(&id);
+        }
+
+        listed.blobs.len()
+    }
+
+    pub fn forget_listing(&self, space: Uuid) {
+        locked(&self.listings).remove(&space);
     }
 
     pub fn listing(&self, space: Uuid) -> Option<Vec<Uuid>> {
-        locked(&self.listings).get(&space).cloned()
+        let listings = locked(&self.listings);
+
+        Some(listings.get(&space)?.blobs.iter().copied().collect())
     }
 }

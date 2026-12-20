@@ -615,6 +615,10 @@ impl CloudDb for SwiftCloudDb {
             token: STANDARD.decode(token).map_err(|_| Failure::Refused)?,
         })
     }
+
+    fn pause_requested(&self) -> bool {
+        crate::platform::app_lifecycle::pause_requested()
+    }
 }
 
 #[cfg(test)]

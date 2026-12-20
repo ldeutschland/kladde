@@ -143,7 +143,7 @@ async fn watch_space(
     }
 }
 
-pub fn icloud_changed(app: &AppHandle) {
+pub fn announce_open(app: &AppHandle) {
     if let Some(space) = target(app) {
         announce(app, space, Vec::new(), true);
     }

@@ -313,23 +313,28 @@ pub fn run() {
             attachments::media_stream::serve,
         )
         .setup(start_background_work)
-        .on_window_event(stay_for_finder)
+        .on_window_event(close_main_window)
         .invoke_handler(commands())
         .build(tauri::generate_context!())
         .expect("Kladde could not start")
         .run(follow_app_events);
 }
 
-fn stay_for_finder(window: &tauri::Window, event: &tauri::WindowEvent) {
+fn close_main_window(window: &tauri::Window, event: &tauri::WindowEvent) {
     let tauri::WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
 
-    if window.label() != platform::MAIN_WINDOW || !drive::finder::keeps_running() {
+    if window.label() != platform::MAIN_WINDOW {
         return;
     }
 
     api.prevent_close();
+
+    if !drive::finder::keeps_running() {
+        return platform::app_lifecycle::quit(window.app_handle());
+    }
+
     let _ = window.hide();
 
     platform::menu_bar::window_hidden(window.app_handle());

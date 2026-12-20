@@ -7,9 +7,14 @@ use kladde_sync::{
     cloud::{CloudRemote, Memo},
 };
 
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use tauri::{AppHandle, Manager};
@@ -28,7 +33,9 @@ const OUTGOING: &str = "cloudkit-out";
 
 const UNAVAILABLE: &str = "iCloud is not available in this build";
 
-const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+const SWEEP_EVERY: Duration = Duration::from_secs(10 * 60);
+
+const STALE_OUTGOING: Duration = Duration::from_secs(30 * 60);
 
 static REMOTE: OnceLock<IcloudRemote> = OnceLock::new();
 
@@ -104,11 +111,7 @@ pub fn remote(app: &AppHandle) -> Result<IcloudRemote, String> {
         return Ok(known.clone());
     }
 
-    let folder = app
-        .path()
-        .app_cache_dir()
-        .map_err(to_message)?
-        .join(OUTGOING);
+    let folder = outgoing_folder(app)?;
     let memo = VaultMemo { app: app.clone() };
 
     Ok(REMOTE
@@ -168,15 +171,51 @@ pub fn listen(app: &AppHandle) {
 
     cloudkit::listen(pushed, account_changed);
     subscribe(app.clone());
-    tauri::async_runtime::spawn(sweep_regularly());
+    tauri::async_runtime::spawn(sweep_regularly(outgoing_folder(app).ok()));
 }
 
-async fn sweep_regularly() {
+fn outgoing_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    let caches = app.path().app_cache_dir().map_err(to_message)?;
+
+    Ok(caches.join(OUTGOING))
+}
+
+async fn sweep_regularly(outgoing: Option<PathBuf>) {
     let mut every = tokio::time::interval(SWEEP_EVERY);
 
     loop {
         every.tick().await;
-        let _ = tauri::async_runtime::spawn_blocking(cloudkit::sweep_stale_incoming).await;
+        let outgoing = outgoing.clone();
+
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            cloudkit::sweep_stale_incoming();
+
+            if let Some(folder) = outgoing {
+                sweep_stale_outgoing(&folder);
+            }
+        })
+        .await;
+    }
+}
+
+fn is_stale(entry: &fs::DirEntry) -> bool {
+    let age = entry
+        .metadata()
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|written| written.elapsed().ok());
+
+    age.is_some_and(|age| age > STALE_OUTGOING)
+}
+
+fn sweep_stale_outgoing(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+
+    for entry in entries.flatten().filter(is_stale) {
+        let _ = fs::remove_file(entry.path());
     }
 }
 
@@ -193,10 +232,14 @@ pub fn subscribe(app: AppHandle) {
 }
 
 extern "C" fn pushed() {
-    icloud_watch::poke();
+    icloud_watch::pushed();
 }
 
 extern "C" fn account_changed() {
     cloudkit::identity_changed();
-    icloud_watch::poke();
+
+    match LISTENING.get() {
+        Some(app) => super::resume(app),
+        None => icloud_watch::poke(),
+    }
 }

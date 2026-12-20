@@ -106,9 +106,9 @@ pub async fn push<D: CloudDb>(
 ) -> Result<Server, Error> {
     let Wired { wire, digest } = wire_of(scope, &push)?;
 
-    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
-
     for _ in 0..CAS_ATTEMPTS {
+        shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+
         if let Some(reply) = attempt(shared, scope, &push, &wire, digest).await? {
             return Ok(reply);
         }
@@ -480,7 +480,7 @@ fn stored_after<D: CloudDb>(shared: &Shared<D>, failure: Failure) -> Result<Stor
         return Ok(Stored::Full);
     }
 
-    if failure.only_lost_races() {
+    if failure.only_lost_races() || failure.lacks_zone() {
         return Ok(Stored::Lost);
     }
 

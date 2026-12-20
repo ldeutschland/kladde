@@ -6,9 +6,17 @@ use super::{
     stored_account::syncs_here,
 };
 
-use crate::notebook::vault::Vault;
+use crate::{
+    notebook::vault::Vault,
+    platform::app_lifecycle::{CatchUp, Hold, away},
+};
+
 use kladde_sync::{Error, cloud::ChangedSpaces};
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -23,6 +31,8 @@ const ACCOUNT_EVENT: &str = "sync-account";
 
 static POKE: Notify = Notify::const_new();
 
+static PUSHED: AtomicBool = AtomicBool::new(false);
+
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(watch(app));
 }
@@ -31,14 +41,24 @@ pub fn poke() {
     POKE.notify_one();
 }
 
+pub fn pushed() {
+    PUSHED.store(true, Ordering::SeqCst);
+    POKE.notify_one();
+}
+
 fn calmer(pause: Duration) -> Duration {
     (pause * 3 / 2).clamp(FIRST, CALMEST)
 }
 
 fn watched(app: &AppHandle) -> bool {
-    let vault = app.state::<Vault>();
+    uses_icloud(&app.state::<Vault>(), app).unwrap_or(false)
+}
 
-    !crate::platform::app_lifecycle::away() && uses_icloud(&vault, app).unwrap_or(false)
+async fn catch_up(app: &AppHandle) {
+    let _hold = Hold::new();
+    let _awake = CatchUp::begin();
+
+    let _ = poll(app).await;
 }
 
 async fn watch(app: AppHandle) {
@@ -46,8 +66,18 @@ async fn watch(app: AppHandle) {
 
     loop {
         let poked = tokio::time::timeout(pause, POKE.notified()).await.is_ok();
+        let pushed = PUSHED.swap(false, Ordering::SeqCst);
 
         if !watched(&app) {
+            pause = UNUSED;
+            continue;
+        }
+
+        if away() {
+            if pushed {
+                catch_up(&app).await;
+            }
+
             pause = UNUSED;
             continue;
         }
@@ -67,7 +97,7 @@ async fn watch(app: AppHandle) {
 }
 
 fn follow_everything(app: &AppHandle) {
-    live_watch::icloud_changed(app);
+    live_watch::announce_open(app);
     drive_sync::wake();
 }
 
@@ -114,7 +144,7 @@ async fn poll(app: &AppHandle) -> Result<bool, ()> {
     Ok(true)
 }
 
-fn syncs_elsewhere(app: &AppHandle, space: Uuid) -> bool {
+fn syncs_on_device(app: &AppHandle, space: Uuid) -> bool {
     let vault = app.state::<Vault>();
     let local = vault
         .access(app, |store| store.spaces())
@@ -132,15 +162,23 @@ async fn follow(app: &AppHandle, changed: &ChangedSpaces) {
         let _ = app.emit(ACCOUNT_EVENT, ());
     }
 
-    let open = live_watch::target(app);
-
     for space in &changed.documents {
-        if Some(*space) == open {
-            live_watch::remote_changed(app, *space);
-        } else if drive_sync::follows(*space) {
-            drive_sync::wake();
-        } else if syncs_elsewhere(app, *space) {
-            let _ = run_sync(app, *space, true, &[]).await;
-        }
+        follow_space(app, *space).await;
+    }
+}
+
+async fn follow_space(app: &AppHandle, space: Uuid) {
+    let foreground = !away();
+
+    if foreground && live_watch::target(app) == Some(space) {
+        return live_watch::remote_changed(app, space);
+    }
+
+    if foreground && drive_sync::follows(space) {
+        return drive_sync::wake();
+    }
+
+    if syncs_on_device(app, space) {
+        let _ = run_sync(app, space, true, &[]).await;
     }
 }

@@ -22,9 +22,19 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use tauri::AppHandle;
 use tokio::sync::{Mutex as SpaceLock, OwnedMutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use uuid::Uuid;
+
+pub fn resume(app: &AppHandle) {
+    crate::attachments::uploads::resume(app);
+    crate::attachments::downloads::wake();
+    live_watch::wake(app);
+    live_watch::announce_open(app);
+    drive_sync::wake();
+    icloud_watch::poke();
+}
 
 #[derive(Default)]
 pub struct SyncState {

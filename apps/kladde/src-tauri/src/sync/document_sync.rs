@@ -8,7 +8,7 @@ use super::{
     workspaces::{fetch_spaces, refreshed_spaces, store_space_keys},
 };
 
-use crate::notebook::vault::Vault;
+use crate::{notebook::vault::Vault, platform::app_lifecycle::pause_requested};
 use kladde_store::Store;
 use kladde_sync::{
     Backend,
@@ -24,6 +24,7 @@ const MAX_HINTS: usize = 4096;
 const SYNC_PREFIX: &str = "sync:";
 const STOPS_ROUND: [&str; 3] = ["offline", "busy", "auth"];
 const UNSYNCED: &str = "unsynced";
+const PAUSED: &str = "busy";
 const AUTH: &str = "auth";
 const ICLOUD_REKEYED: &str = "icloud_rekeyed";
 
@@ -73,6 +74,10 @@ impl engine::Local for Device<'_> {
 
     fn pushing(&self, docs: usize) {
         progress::expect(self.app, self.space, docs);
+    }
+
+    fn pause_requested(&self) -> bool {
+        pause_requested()
     }
 }
 
@@ -134,15 +139,45 @@ fn stops_round(outcome: &Result<Report, String>) -> bool {
     code.is_some_and(|code| STOPS_ROUND.contains(&code))
 }
 
-#[cfg(target_os = "ios")]
-pub async fn sync_on_leave(app: &AppHandle) {
-    if let Some(space) = crate::sync::live_watch::target(app) {
+pub async fn push_pending(app: &AppHandle) {
+    for space in pending_spaces(app) {
         let _ = run_sync(app, space, false, &[]).await;
+    }
+}
+
+fn pending_spaces(app: &AppHandle) -> Vec<Uuid> {
+    let vault = app.state::<Vault>();
+    let waiting = vault.access(app, |store| {
+        let mut waiting = Vec::new();
+
+        for (space, _) in store.spaces()? {
+            if !store.outbox(space)?.is_empty() || !store.deletions(space)?.is_empty() {
+                waiting.push(space);
+            }
+        }
+
+        Ok(waiting)
+    });
+    let mut spaces: Vec<Uuid> = [crate::sync::live_watch::target(app), drive_sync::followed()]
+        .into_iter()
+        .flatten()
+        .collect();
+
+    for space in waiting.unwrap_or_default() {
+        if !spaces.contains(&space) {
+            spaces.push(space);
+        }
     }
 
-    if let Some(space) = drive_sync::followed() {
-        let _ = run_sync(app, space, false, &[]).await;
+    spaces
+}
+
+fn held_back(mut report: Report, paused: bool) -> Report {
+    if paused {
+        report.stopped.get_or_insert(PAUSED);
     }
+
+    report
 }
 
 pub(super) async fn run_sync(
@@ -152,10 +187,13 @@ pub(super) async fn run_sync(
     hints: &[(Uuid, i64)],
 ) -> Result<Report, String> {
     let _hold = crate::platform::app_lifecycle::Hold::new();
+    let paused = full && pause_requested();
 
     drive_sync::syncing(app, space);
     progress::started(app, space);
-    let outcome = sync_documents(app, space, full, hints).await;
+    let outcome = sync_documents(app, space, full && !paused, hints)
+        .await
+        .map(|report| held_back(report, paused));
 
     progress::finished(app, space);
     drive_sync::finished(app, space, &outcome);
@@ -196,7 +234,7 @@ async fn sync_documents(
         let stuck = sync.stuck_in(space);
         let mut report = sync_hinted_docs(app, &vault, &backend, space, hints, &stuck).await?;
 
-        if !needs_complete(&report) {
+        if !needs_complete(&report) || pause_requested() {
             report.failed.extend(still_stuck_docs(&stuck, hints));
 
             return Ok(in_terms_of(&backend, report));

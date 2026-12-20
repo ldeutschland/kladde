@@ -48,6 +48,10 @@ pub(super) async fn sync_docs(
     }
 
     for batch in pulls.chunks(link.pulls_at_once()) {
+        if local.pause_requested() {
+            return Err(Error::Busy);
+        }
+
         let done = pull_batch(local, link, batch, report).await;
 
         for &id in &batch[done..] {

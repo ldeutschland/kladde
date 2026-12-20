@@ -1,5 +1,5 @@
 use super::Scope;
-use super::db::{CloudDb, Failure, Modify, Record, Value, Watcher};
+use super::db::{Changes, CloudDb, Failure, Modify, Record, Value, Watcher};
 use super::files::{outgoing, take};
 use super::names::{
     self, BLOB, DIGEST, FILE, SIZE, asset, digest, expect_kind, int, invalid, named_id,
@@ -22,26 +22,62 @@ const BLOB_KEYS: [&str; 3] = [FILE, DIGEST, SIZE];
 
 const MAX_LISTED: usize = 4_000_000;
 
+const MAX_LISTING_PAGES: usize = 10_000;
+
+const BLOB_PREFIX: &str = "b.";
+
+fn blob_ids<'a>(names: impl Iterator<Item = &'a str>) -> Vec<Uuid> {
+    names
+        .filter_map(|name| named_id(name, BLOB_PREFIX))
+        .collect()
+}
+
 pub async fn listing<D: CloudDb>(shared: &Shared<D>, scope: &Scope) -> Result<Vec<Uuid>, Error> {
-    let records = match shared.collect_changes(&scope.parts(), None, &[]).await {
-        Ok(collected) => collected.changed,
-        Err(Failure::ZoneMissing) => return Ok(Vec::new()),
-        Err(failure) => return Err(shared.lost(failure)),
-    };
+    for _ in 0..MAX_LISTING_PAGES {
+        let token = shared.listing_token(scope.space);
+        let page = match shared.changes(&scope.parts(), token.as_deref(), &[]).await {
+            Ok(page) => page,
+            Err(Failure::ZoneMissing) => {
+                shared.forget_listing(scope.space);
 
-    let mut blobs: Vec<Uuid> = records
-        .iter()
-        .filter_map(|record| named_id(&record.name, "b."))
-        .collect();
+                return Ok(Vec::new());
+            }
+            Err(Failure::Expired) => {
+                shared.forget_listing(scope.space);
+                continue;
+            }
+            Err(failure) => return Err(shared.lost(failure)),
+        };
 
-    if blobs.len() > MAX_LISTED {
+        if !take_listed(shared, scope, token.as_deref(), page)? {
+            return Ok(shared.listing(scope.space).unwrap_or_default());
+        }
+    }
+
+    Err(Error::Denied)
+}
+
+fn take_listed<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    token: Option<&[u8]>,
+    page: Changes,
+) -> Result<bool, Error> {
+    if page.more && token == Some(page.token.as_slice()) {
         return Err(Error::Denied);
     }
 
-    blobs.sort_unstable();
-    blobs.dedup();
+    let more = page.more;
+    let added = blob_ids(page.changed.iter().map(|record| record.name.as_str()));
+    let gone = blob_ids(page.deleted.iter().map(String::as_str));
 
-    Ok(blobs)
+    if shared.update_listing(scope.space, page.token, added, gone) > MAX_LISTED {
+        shared.forget_listing(scope.space);
+
+        return Err(Error::Denied);
+    }
+
+    Ok(more)
 }
 
 pub async fn blob_page<D: CloudDb>(
@@ -51,13 +87,7 @@ pub async fn blob_page<D: CloudDb>(
 ) -> Result<Option<BlobPage<Uuid>>, Error> {
     let listed = match (after, shared.listing(scope.space)) {
         (Some(_), Some(cached)) => cached,
-        _ => {
-            let fresh = listing(shared, scope).await?;
-
-            shared.keep_listing(scope.space, fresh.clone());
-
-            fresh
-        }
+        _ => listing(shared, scope).await?,
     };
 
     let start = after.map_or(0, |after| listed.partition_point(|id| *id <= after));
@@ -83,7 +113,7 @@ pub async fn stored_bytes<D: CloudDb>(shared: &Shared<D>, scope: &Scope) -> Resu
 
     records
         .iter()
-        .filter(|record| named_id(&record.name, "b.").is_some())
+        .filter(|record| named_id(&record.name, BLOB_PREFIX).is_some())
         .try_fold(0_u64, |sum, record| {
             let size = u64::try_from(int(record, SIZE)?).map_err(|_| invalid())?;
 
