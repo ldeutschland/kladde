@@ -193,6 +193,10 @@ button.outline {
   border-radius: 6px;
   font-size: 13px;
 }
+.syncbook .avatar svg.lucide {
+  width: 15px;
+  height: 15px;
+}
 .syncbook.local .avatar,
 .syncbook.excludedHere .avatar,
 .syncbook.excludedAway .avatar {

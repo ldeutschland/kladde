@@ -1,6 +1,6 @@
 use super::cloudkit::{self, CloudStatus, SwiftCloudDb, bind_identity};
 use super::error_messages::to_message;
-use super::{drive_sync, live_watch};
+use super::icloud_watch;
 use crate::notebook::vault::Vault;
 use kladde_sync::{
     Backend,
@@ -129,6 +129,7 @@ pub fn mark_icloud(vault: &Vault, app: &AppHandle) -> Result<(), String> {
 pub fn forget_icloud(vault: &Vault, app: &AppHandle) -> Result<(), String> {
     vault.access(app, |store| {
         store.clear_state(BACKEND_KEY)?;
+        store.clear_state(icloud_watch::TOKEN_KEY)?;
 
         store.clear_state(IDENTITY_KEY)
     })?;
@@ -191,24 +192,11 @@ pub fn subscribe(app: AppHandle) {
     });
 }
 
-fn changed_remotely() {
-    let Some(app) = LISTENING.get().cloned() else {
-        return;
-    };
-
-    tauri::async_runtime::spawn(async move {
-        if uses_icloud(&app.state::<Vault>(), &app).unwrap_or(false) {
-            live_watch::icloud_changed(&app);
-            drive_sync::wake();
-        }
-    });
-}
-
 extern "C" fn pushed() {
-    changed_remotely();
+    icloud_watch::poke();
 }
 
 extern "C" fn account_changed() {
     cloudkit::identity_changed();
-    changed_remotely();
+    icloud_watch::poke();
 }

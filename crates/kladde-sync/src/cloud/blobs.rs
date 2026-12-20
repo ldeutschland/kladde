@@ -1,5 +1,5 @@
 use super::Scope;
-use super::db::{CloudDb, Failure, Modify, Record, Value};
+use super::db::{CloudDb, Failure, Modify, Record, Value, Watcher};
 use super::files::{outgoing, take};
 use super::names::{
     self, BLOB, DIGEST, FILE, SIZE, asset, digest, expect_kind, int, invalid, named_id,
@@ -103,6 +103,7 @@ pub async fn put_blob<D: CloudDb>(
     scope: &Scope,
     id: Uuid,
     body: &[u8],
+    watcher: Option<Watcher>,
 ) -> Result<BlobPut, Error> {
     shared
         .ensure_space_zone(&scope.parts(), scope.space)
@@ -113,6 +114,7 @@ pub async fn put_blob<D: CloudDb>(
         zone: scope.parts(),
         save: vec![record],
         atomic: true,
+        watcher,
         ..Modify::default()
     };
 
@@ -128,10 +130,22 @@ pub async fn get_blob<D: CloudDb>(
     scope: &Scope,
     id: Uuid,
     limit: usize,
+    watcher: Option<Watcher>,
 ) -> Result<Option<Vec<u8>>, Error> {
-    let found = shared
-        .fetch_one(&scope.parts(), names::blob(id), Some(&BLOB_KEYS))
-        .await?;
+    let name = names::blob(id);
+    let found = match watcher {
+        Some(watcher) => {
+            shared
+                .fetch_one_watched(&scope.parts(), name, Some(&BLOB_KEYS), watcher)
+                .await?
+        }
+        None => {
+            shared
+                .fetch_one(&scope.parts(), name, Some(&BLOB_KEYS))
+                .await?
+        }
+    };
+
     let Some(record) = found else {
         return Ok(None);
     };

@@ -26,8 +26,14 @@ pub trait Channel: Send {
     fn receive(&mut self) -> impl Future<Output = Result<Server, Error>> + Send;
 }
 
+pub const PULLS_AT_ONCE: usize = 16;
+
 pub trait Remote: Sync {
     type Channel: Channel;
+
+    fn pulls_at_once(&self) -> usize {
+        PULLS_AT_ONCE
+    }
 
     fn hello(&self, access: &Access) -> impl Future<Output = Result<Option<Hello>, Error>> + Send;
 

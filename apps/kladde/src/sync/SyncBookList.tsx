@@ -1,6 +1,12 @@
-import { CloudOff, LoaderCircle } from "lucide-react";
+import { CloudOff, HardDrive, LoaderCircle } from "lucide-react";
 import type { T } from "../locale/locale";
 import { firstLetter } from "../workspace/commands";
+import {
+  percentOf,
+  shownProgress,
+  useSyncProgress,
+  type SpaceProgress,
+} from "./syncProgress";
 import {
   choiceState,
   choiceWord,
@@ -14,6 +20,7 @@ interface RowProps {
   choice: SyncChoice;
   open: boolean;
   pending: boolean;
+  progress: SpaceProgress | null;
   locked: boolean;
   t: T;
   toggle: (choice: SyncChoice) => void;
@@ -21,15 +28,29 @@ interface RowProps {
 }
 
 function bookName(choice: SyncChoice, t: T) {
+  if (choice.drive) return t("drive");
   if (choice.title === null) return t("bookOnServer");
 
   return choice.title || t("untitled");
 }
 
-function stateText({ choice, open, pending, t }: RowProps) {
-  const state = pending ? t("syncing") : t(choiceWord(choice));
+function progressText(choice: SyncChoice, progress: SpaceProgress, t: T) {
+  const arriving = choiceState(choice) === "arriving";
+  const word = arriving ? "bookArrivingPercent" : "syncingPercent";
 
-  return open ? state + " · " + t("bookOpen") : state;
+  return t(word).replace("{percent}", String(percentOf(progress)));
+}
+
+function currentState({ choice, pending, progress, t }: RowProps) {
+  if (progress) return progressText(choice, progress, t);
+
+  return pending ? t("syncing") : t(choiceWord(choice));
+}
+
+function stateText(props: RowProps) {
+  const state = currentState(props);
+
+  return props.open ? state + " · " + props.t("bookOpen") : state;
 }
 
 function RemoveButton(props: RowProps & { name: string }) {
@@ -51,17 +72,19 @@ function RemoveButton(props: RowProps & { name: string }) {
 }
 
 function BookRow(props: RowProps) {
-  const { choice, pending, locked, t, toggle } = props;
+  const { choice, pending, progress, locked, t, toggle } = props;
   const name = bookName(choice, t);
 
   return (
     <li className={"syncbook " + choiceState(choice)}>
-      <span className="avatar">{firstLetter(name)}</span>
+      <span className="avatar">
+        {choice.drive ? <HardDrive aria-hidden /> : firstLetter(name)}
+      </span>
       <span className="grow syncbookname">
         <strong>{name}</strong>
         <small>{stateText(props)}</small>
       </span>
-      {pending && <LoaderCircle className="spin" aria-hidden />}
+      {(pending || progress) && <LoaderCircle className="spin" aria-hidden />}
       <RemoveButton {...props} name={name} />
       <button
         className="switchitem"
@@ -87,6 +110,8 @@ export function SyncBookList({
   locked: boolean;
   t: T;
 }) {
+  const progress = useSyncProgress();
+
   return (
     <section className="syncbooks">
       <h3>{t("syncBooks")}</h3>
@@ -99,6 +124,7 @@ export function SyncBookList({
               choice={choice}
               open={choice.id === open}
               pending={books.pending.has(choice.id)}
+              progress={shownProgress(progress.get(choice.id))}
               locked={locked}
               t={t}
               toggle={(next) => void books.toggle(next)}

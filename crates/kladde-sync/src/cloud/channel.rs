@@ -1,7 +1,7 @@
 use super::Scope;
 use super::db::CloudDb;
-use super::history::{Planned, page, plan};
-use super::pushes::{Push, push};
+use super::history::{Planned, Reading, complete_assets, page, plan, prefetch};
+use super::pushes::{GROUPED_PUSHES, Push, push, push_group};
 use super::shared::Shared;
 use crate::{Error, remote::Channel};
 use kladde_protocol::{Client, Server};
@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 const MAX_QUEUED: usize = 64;
 
+pub const PULLS_AT_ONCE: usize = MAX_QUEUED;
+
 pub struct CloudChannel<D: CloudDb> {
     shared: Arc<Shared<D>>,
     scope: Scope,
@@ -17,6 +19,35 @@ pub struct CloudChannel<D: CloudDb> {
     reading: VecDeque<(Scope, Planned)>,
     replies: VecDeque<Server>,
     closed: bool,
+    failure: Option<Error>,
+}
+
+fn push_of(message: &Client) -> Option<Push> {
+    match message {
+        Client::PushUpdate(envelope) => Some(Push {
+            envelope: envelope.clone(),
+            snapshot: None,
+        }),
+        Client::PushSnapshot {
+            envelope,
+            parent,
+            covers,
+        } => Some(Push {
+            envelope: envelope.clone(),
+            snapshot: Some((*parent, *covers)),
+        }),
+        _ => None,
+    }
+}
+
+fn joins(group: &[Push], push: &Push) -> bool {
+    let header = &push.envelope.header;
+
+    group.iter().all(|known| {
+        let seen = &known.envelope.header;
+
+        seen.space == header.space && seen.doc != header.doc
+    })
 }
 
 impl<D: CloudDb> CloudChannel<D> {
@@ -28,7 +59,26 @@ impl<D: CloudDb> CloudChannel<D> {
             reading: VecDeque::new(),
             replies: VecDeque::new(),
             closed: false,
+            failure: None,
         }
+    }
+
+    fn pushes_from(queued: &VecDeque<Client>) -> Vec<Push> {
+        let mut group = Vec::new();
+
+        for message in queued.iter().take(GROUPED_PUSHES) {
+            let Some(push) = push_of(message) else {
+                break;
+            };
+
+            if !joins(&group, &push) {
+                break;
+            }
+
+            group.push(push);
+        }
+
+        group
     }
 
     fn subscriptions_from(queued: &VecDeque<Client>) -> (Option<Uuid>, Vec<(Uuid, i64)>) {
@@ -65,25 +115,35 @@ impl<D: CloudDb> CloudChannel<D> {
     }
 
     async fn answer_push(&self, message: &Client) -> Result<Server, Error> {
-        let pushed = match message {
-            Client::PushUpdate(envelope) => Push {
-                envelope: envelope.clone(),
-                snapshot: None,
-            },
-            Client::PushSnapshot {
-                envelope,
-                parent,
-                covers,
-            } => Push {
-                envelope: envelope.clone(),
-                snapshot: Some((*parent, *covers)),
-            },
-            _ => return Err(Error::Denied),
-        };
-
+        let pushed = push_of(message).ok_or(Error::Denied)?;
         let scope = self.scope_in(pushed.envelope.header.space);
 
         push(&self.shared, &scope, pushed).await
+    }
+
+    async fn take_pushes(&mut self) -> Result<(), Error> {
+        let group = Self::pushes_from(&self.queued);
+
+        if group.len() < 2 {
+            let Some(message) = self.queued.pop_front() else {
+                return Ok(());
+            };
+
+            let reply = self.answer_push(&message).await?;
+
+            self.replies.push_back(reply);
+
+            return Ok(());
+        }
+
+        self.queued.drain(..group.len());
+        let scope = self.scope_in(group[0].envelope.header.space);
+
+        for result in push_group(&self.shared, &scope, &group).await {
+            self.replies.push_back(result?);
+        }
+
+        Ok(())
     }
 
     fn refuse(&mut self) {
@@ -93,7 +153,49 @@ impl<D: CloudDb> CloudChannel<D> {
         self.queued.clear();
     }
 
+    fn front_reading(&self) -> Option<(Scope, &Reading)> {
+        match self.reading.front()? {
+            (scope, Planned::Read(first)) => Some((*scope, first)),
+            (_, Planned::Refused) => None,
+        }
+    }
+
+    fn upcoming(&mut self, space: Uuid) -> impl Iterator<Item = &mut Reading> {
+        self.reading
+            .iter_mut()
+            .take_while(move |(next, _)| next.space == space)
+            .filter_map(|(_, planned)| match planned {
+                Planned::Read(next) => Some(next),
+                Planned::Refused => None,
+            })
+    }
+
+    async fn prefetch_upcoming(&mut self) -> Result<(), Error> {
+        let Some((scope, first)) = self.front_reading() else {
+            return Ok(());
+        };
+
+        if first.awaits_window() {
+            let shared = self.shared.clone();
+
+            prefetch(&shared, &scope, self.upcoming(scope.space)).await?;
+        }
+
+        let Some((scope, first)) = self.front_reading() else {
+            return Ok(());
+        };
+
+        if !first.awaits_assets() {
+            return Ok(());
+        }
+
+        let shared = self.shared.clone();
+
+        complete_assets(&shared, &scope, self.upcoming(scope.space)).await
+    }
+
     async fn read_next(&mut self) -> Result<(), Error> {
+        self.prefetch_upcoming().await?;
         let Self {
             shared,
             reading,
@@ -125,15 +227,7 @@ impl<D: CloudDb> CloudChannel<D> {
         let (space, wanted) = Self::subscriptions_from(&self.queued);
 
         let Some(space) = space else {
-            let Some(message) = self.queued.pop_front() else {
-                return Ok(());
-            };
-
-            let reply = self.answer_push(&message).await?;
-
-            self.replies.push_back(reply);
-
-            return Ok(());
+            return self.take_pushes().await;
         };
 
         self.queued.drain(..wanted.len());
@@ -179,11 +273,13 @@ impl<D: CloudDb> Channel for CloudChannel<D> {
                 self.closed = true;
                 self.queued.clear();
                 self.reading.clear();
-
-                return Err(error);
+                self.failure = Some(error);
             }
         }
 
-        self.replies.pop_front().ok_or(Error::Network)
+        match self.replies.pop_front() {
+            Some(reply) => Ok(reply),
+            None => Err(self.failure.take().unwrap_or(Error::Network)),
+        }
     }
 }

@@ -22,6 +22,12 @@ const PAGE_BYTES: usize = 8 * 1024 * 1024;
 
 const ITEM_KEYS: [&str; 4] = [AUTHOR, DIGEST, ENVELOPE, ENVELOPE_FILE];
 
+const INLINE_KEYS: [&str; 3] = [AUTHOR, DIGEST, ENVELOPE];
+
+const PREFETCHED_NAMES: usize = 200;
+
+const ASSETS_AT_ONCE: usize = 16;
+
 #[derive(Clone, Copy)]
 struct Span {
     head: i64,
@@ -33,6 +39,33 @@ pub struct Reading {
     cursor: i64,
     span: Span,
     rebases: usize,
+    early: Option<Early>,
+}
+
+struct Early {
+    window: RangeInclusive<i64>,
+    records: Vec<Option<Record>>,
+}
+
+impl Drop for Early {
+    fn drop(&mut self) {
+        drop_assets(self.records.drain(..).flatten());
+    }
+}
+
+impl Reading {
+    pub fn awaits_window(&self) -> bool {
+        self.early.is_none() && self.cursor < self.span.head
+    }
+
+    pub fn awaits_assets(&self) -> bool {
+        self.early.as_ref().is_some_and(|early| {
+            early
+                .records
+                .iter()
+                .any(|record| stored_apart(record.as_ref()))
+        })
+    }
 }
 
 pub enum Planned {
@@ -96,6 +129,7 @@ pub async fn plan<D: CloudDb>(
             cursor: last_seq.max(span.base - 1),
             span,
             rebases: REBASES,
+            early: None,
         }));
     }
 
@@ -164,6 +198,155 @@ fn window_of(reading: &Reading) -> RangeInclusive<i64> {
     reading.cursor + 1..=end
 }
 
+fn window_names(doc: Uuid, window: &RangeInclusive<i64>) -> Vec<String> {
+    window.clone().map(|seq| names::update(doc, seq)).collect()
+}
+
+pub async fn prefetch<'a, D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    readings: impl Iterator<Item = &'a mut Reading>,
+) -> Result<(), Error> {
+    let mut chosen = Vec::new();
+    let mut wanted = Vec::new();
+
+    for reading in readings.filter(|reading| reading.awaits_window()) {
+        let window = window_of(reading);
+        let names = window_names(reading.doc, &window);
+
+        if !wanted.is_empty() && wanted.len() + names.len() > PREFETCHED_NAMES {
+            break;
+        }
+
+        wanted.extend(names);
+        chosen.push((reading, window));
+    }
+
+    if chosen.len() < 2 {
+        return Ok(());
+    }
+
+    let mut found = shared
+        .fetch(&scope.zone(), &wanted, Some(&INLINE_KEYS))
+        .await?
+        .into_iter();
+
+    for (reading, window) in chosen {
+        let records = found.by_ref().take(window.clone().count()).collect();
+
+        reading.early = Some(Early { window, records });
+    }
+
+    Ok(())
+}
+
+fn stored_apart(record: Option<&Record>) -> bool {
+    record.is_some_and(|record| {
+        !record.fields.contains_key(ENVELOPE) && !record.fields.contains_key(ENVELOPE_FILE)
+    })
+}
+
+type Slot = (usize, usize);
+
+fn apart_slots(readings: &[&mut Reading]) -> Vec<(Slot, String)> {
+    let early = readings
+        .iter()
+        .enumerate()
+        .filter_map(|(reading, owner)| Some((reading, owner.early.as_ref()?)));
+
+    early
+        .flat_map(|(reading, early)| {
+            early
+                .records
+                .iter()
+                .enumerate()
+                .filter_map(move |(at, record)| {
+                    let record = record.as_ref().filter(|found| stored_apart(Some(found)))?;
+
+                    Some(((reading, at), record.name.clone()))
+                })
+        })
+        .take(ASSETS_AT_ONCE)
+        .collect()
+}
+
+fn record_at<'r>(
+    readings: &'r mut [&mut Reading],
+    (reading, at): Slot,
+) -> Option<&'r mut Option<Record>> {
+    readings[reading].early.as_mut()?.records.get_mut(at)
+}
+
+pub async fn complete_assets<'a, D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    readings: impl Iterator<Item = &'a mut Reading>,
+) -> Result<(), Error> {
+    let mut readings: Vec<&mut Reading> = readings.collect();
+    let slots = apart_slots(&readings);
+
+    if slots.is_empty() {
+        return Ok(());
+    }
+
+    let names: Vec<String> = slots.iter().map(|(_, name)| name.clone()).collect();
+    let fetched = shared
+        .fetch(&scope.zone(), &names, Some(&ITEM_KEYS))
+        .await?;
+
+    for ((slot, _), record) in slots.into_iter().zip(fetched) {
+        if let Some(kept) = record_at(&mut readings, slot) {
+            *kept = record;
+        }
+    }
+
+    Ok(())
+}
+
+async fn completed<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    mut records: Vec<Option<Record>>,
+) -> Result<Vec<Option<Record>>, Error> {
+    let apart: Vec<usize> = (0..records.len())
+        .filter(|at| stored_apart(records[*at].as_ref()))
+        .collect();
+
+    if apart.is_empty() {
+        return Ok(records);
+    }
+
+    let names: Vec<String> = apart
+        .iter()
+        .filter_map(|at| records[*at].as_ref().map(|record| record.name.clone()))
+        .collect();
+    let fetched = shared
+        .fetch(&scope.zone(), &names, Some(&ITEM_KEYS))
+        .await?;
+
+    for (at, record) in apart.into_iter().zip(fetched) {
+        records[at] = record;
+    }
+
+    Ok(records)
+}
+
+async fn window_records<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    reading: &mut Reading,
+    window: &RangeInclusive<i64>,
+) -> Result<Vec<Option<Record>>, Error> {
+    match reading.early.take().filter(|early| early.window == *window) {
+        Some(mut early) => completed(shared, scope, std::mem::take(&mut early.records)).await,
+        None => {
+            let names = window_names(reading.doc, window);
+
+            shared.fetch(&scope.zone(), &names, Some(&ITEM_KEYS)).await
+        }
+    }
+}
+
 async fn read_window<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,
@@ -171,13 +354,7 @@ async fn read_window<D: CloudDb>(
     replies: &mut Vec<Server>,
 ) -> Result<Window, Error> {
     let seqs = window_of(reading);
-    let names: Vec<String> = seqs
-        .clone()
-        .map(|seq| names::update(reading.doc, seq))
-        .collect();
-    let found = shared
-        .fetch(&scope.zone(), &names, Some(&ITEM_KEYS))
-        .await?;
+    let found = window_records(shared, scope, reading, &seqs).await?;
     let mut found = seqs.zip(found);
     let mut bytes = 0;
 

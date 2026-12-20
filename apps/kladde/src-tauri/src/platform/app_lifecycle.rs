@@ -77,6 +77,7 @@ extern "C" fn network_changed(flags: u32) {
         crate::attachments::uploads::resume(app);
         crate::sync::live_watch::wake(app);
         crate::sync::drive_sync::wake();
+        crate::sync::icloud_watch::poke();
     }
 }
 
@@ -150,6 +151,7 @@ extern "C" fn returning() {
         crate::attachments::downloads::wake();
         crate::sync::live_watch::wake(app);
         crate::sync::drive_sync::wake();
+        crate::sync::icloud_watch::poke();
     }
 }
 

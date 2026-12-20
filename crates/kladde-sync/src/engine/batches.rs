@@ -37,13 +37,17 @@ pub(super) async fn sync_docs(
 
     settle_current(local, &current)?;
 
+    if !pushes.is_empty() {
+        local.pushing(pushes.len());
+    }
+
     for batch in pushes.chunks(BATCH) {
         for id in exchange_batch(local, link, batch, report).await {
             exchange_doc(local, link, id, report).await?;
         }
     }
 
-    for batch in pulls.chunks(BATCH) {
+    for batch in pulls.chunks(link.pulls_at_once()) {
         let done = pull_batch(local, link, batch, report).await;
 
         for &id in &batch[done..] {

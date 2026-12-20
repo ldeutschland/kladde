@@ -1,5 +1,5 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use kladde_sync::cloud::{Changes, CloudDb, Failure, Modify, Record, Value};
+use kladde_sync::cloud::{Changes, CloudDb, Failure, Modify, Record, Value, Watcher, ZoneChanges};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -24,10 +24,18 @@ const STALE_INCOMING_SECONDS: f64 = 30.0 * 60.0;
 
 type Replied = extern "C" fn(*mut c_void, *const u8, usize);
 
+type Progressed = extern "C" fn(*mut c_void, f64);
+
 pub type Signal = extern "C" fn();
 
 unsafe extern "C" {
-    fn kladde_cloud_call(request: *const u8, length: usize, context: *mut c_void, reply: Replied);
+    fn kladde_cloud_call(
+        request: *const u8,
+        length: usize,
+        context: *mut c_void,
+        reply: Replied,
+        progressed: Option<Progressed>,
+    );
 
     fn kladde_cloud_listen(pushed: Signal, account_changed: Signal);
 
@@ -300,22 +308,47 @@ fn record_of(wire: WireRecord) -> Result<Record, Failure> {
     })
 }
 
+struct Waiting {
+    answer: oneshot::Sender<Vec<u8>>,
+    watcher: Option<Watcher>,
+}
+
 extern "C" fn replied(context: *mut c_void, bytes: *const u8, length: usize) {
-    let waiting = unsafe { Box::from_raw(context.cast::<oneshot::Sender<Vec<u8>>>()) };
+    let waiting = unsafe { Box::from_raw(context.cast::<Waiting>()) };
     let answer = match bytes.is_null() || length > MAX_REPLY {
         true => Vec::new(),
         false => unsafe { std::slice::from_raw_parts(bytes, length) }.to_vec(),
     };
 
-    let _ = waiting.send(answer);
+    let _ = waiting.answer.send(answer);
+}
+
+extern "C" fn progressed(context: *mut c_void, share: f64) {
+    let waiting = unsafe { &*context.cast::<Waiting>() };
+
+    if let Some(watcher) = &waiting.watcher
+        && share.is_finite()
+    {
+        watcher.moved(share.clamp(0.0, 1.0));
+    }
 }
 
 async fn call(request: &Request<'_>) -> Result<Answer, Failure> {
+    call_watched(request, None).await
+}
+
+async fn call_watched(request: &Request<'_>, watcher: Option<Watcher>) -> Result<Answer, Failure> {
     let body = serde_json::to_vec(request).map_err(|_| Failure::Refused)?;
     let (send, receive) = oneshot::channel::<Vec<u8>>();
-    let context = Box::into_raw(Box::new(send)).cast::<c_void>();
+    let progress = watcher.is_some().then_some(progressed as Progressed);
+    let waiting = Waiting {
+        answer: send,
+        watcher,
+    };
 
-    unsafe { kladde_cloud_call(body.as_ptr(), body.len(), context, replied) };
+    let context = Box::into_raw(Box::new(waiting)).cast::<c_void>();
+
+    unsafe { kladde_cloud_call(body.as_ptr(), body.len(), context, replied, progress) };
     let bytes = tokio::time::timeout(CALL_TIMEOUT, receive)
         .await
         .map_err(|_| Failure::Network)?
@@ -361,7 +394,15 @@ pub fn submit_detached(
         return false;
     };
 
-    unsafe { kladde_cloud_call(body.as_ptr(), body.len(), std::ptr::null_mut(), ignored) };
+    unsafe {
+        kladde_cloud_call(
+            body.as_ptr(),
+            body.len(),
+            std::ptr::null_mut(),
+            ignored,
+            None,
+        )
+    };
 
     true
 }
@@ -435,6 +476,31 @@ impl SwiftCloudDb {
 
         call(&self.request("subscribe", None)).await.map(drop)
     }
+
+    async fn fetch_with(
+        &self,
+        zone: &str,
+        names: &[String],
+        keys: Option<&[&'static str]>,
+        watcher: Option<Watcher>,
+    ) -> Result<Vec<Option<Record>>, Failure> {
+        self.verified().await?;
+        let request = Request {
+            names: Some(names),
+            keys: keys.map(<[&str]>::to_vec),
+            ..self.request("fetch", Some(zone))
+        };
+
+        let records = call_watched(&request, watcher)
+            .await?
+            .records
+            .ok_or(Failure::Refused)?;
+
+        records
+            .into_iter()
+            .map(|record| record.map(record_of).transpose())
+            .collect()
+    }
 }
 
 impl CloudDb for SwiftCloudDb {
@@ -444,37 +510,42 @@ impl CloudDb for SwiftCloudDb {
         names: &[String],
         keys: Option<&[&'static str]>,
     ) -> Result<Vec<Option<Record>>, Failure> {
-        self.verified().await?;
-        let request = Request {
-            names: Some(names),
-            keys: keys.map(<[&str]>::to_vec),
-            ..self.request("fetch", Some(zone))
-        };
+        self.fetch_with(zone, names, keys, None).await
+    }
 
-        let records = call(&request).await?.records.ok_or(Failure::Refused)?;
-
-        records
-            .into_iter()
-            .map(|record| record.map(record_of).transpose())
-            .collect()
+    async fn fetch_watched(
+        &self,
+        zone: &str,
+        names: &[String],
+        keys: Option<&[&'static str]>,
+        watcher: Watcher,
+    ) -> Result<Vec<Option<Record>>, Failure> {
+        self.fetch_with(zone, names, keys, Some(watcher)).await
     }
 
     async fn modify(&self, modify: Modify) -> Result<(), Failure> {
         self.verified().await?;
-        let save = modify
-            .save
+        let Modify {
+            zone,
+            save,
+            delete,
+            atomic,
+            overwrite,
+            watcher,
+        } = modify;
+        let save = save
             .into_iter()
             .map(wire_record)
             .collect::<Result<Vec<_>, Failure>>()?;
         let request = Request {
             save: Some(save),
-            delete: Some(&modify.delete),
-            atomic: Some(modify.atomic),
-            overwrite: Some(modify.overwrite),
-            ..self.request("modify", Some(&modify.zone))
+            delete: Some(&delete),
+            atomic: Some(atomic),
+            overwrite: Some(overwrite),
+            ..self.request("modify", Some(&zone))
         };
 
-        call(&request).await.map(drop)
+        call_watched(&request, watcher).await.map(drop)
     }
 
     async fn changes(
@@ -526,6 +597,23 @@ impl CloudDb for SwiftCloudDb {
             .await?
             .zones
             .ok_or(Failure::Refused)
+    }
+
+    async fn zone_changes(&self, token: Option<&[u8]>) -> Result<ZoneChanges, Failure> {
+        self.verified().await?;
+        let request = Request {
+            token: token.map(|token| STANDARD.encode(token)),
+            ..self.request("zoneChanges", None)
+        };
+
+        let answer = call(&request).await?;
+        let token = answer.token.ok_or(Failure::Refused)?;
+
+        Ok(ZoneChanges {
+            changed: answer.zones.unwrap_or_default(),
+            deleted: answer.deleted.unwrap_or_default(),
+            token: STANDARD.decode(token).map_err(|_| Failure::Refused)?,
+        })
     }
 }
 

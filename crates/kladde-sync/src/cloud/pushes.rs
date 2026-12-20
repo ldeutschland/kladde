@@ -21,9 +21,31 @@ const MAX_SPAN: i64 = 100_000;
 
 pub const INLINE_LIMIT: usize = 16 * 1024;
 
+pub const GROUPED_PUSHES: usize = 16;
+
+const LOOK_KEYS: [&str; 4] = [SEQ, BASE, SNAPSHOT, DIGEST];
+
+#[derive(Clone)]
 pub struct Push {
     pub envelope: Envelope,
     pub snapshot: Option<(Option<Uuid>, i64)>,
+}
+
+struct Wired {
+    wire: Vec<u8>,
+    digest: [u8; 32],
+}
+
+struct Fresh {
+    seq: i64,
+    base: i64,
+    tag: Option<Vec<u8>>,
+}
+
+enum Verdict {
+    Answered(Box<Server>),
+    Fresh(Fresh),
+    Stop(Error),
 }
 
 struct Seen {
@@ -69,14 +91,20 @@ fn accept(scope: &Scope, push: &Push) -> Result<(), Error> {
     Ok(())
 }
 
+fn wire_of(scope: &Scope, push: &Push) -> Result<Wired, Error> {
+    accept(scope, push)?;
+    let wire = p::encode(&push.envelope)?;
+    let digest = c::digest(&wire);
+
+    Ok(Wired { wire, digest })
+}
+
 pub async fn push<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,
     push: Push,
 ) -> Result<Server, Error> {
-    accept(scope, &push)?;
-    let wire = p::encode(&push.envelope)?;
-    let digest = c::digest(&wire);
+    let Wired { wire, digest } = wire_of(scope, &push)?;
 
     shared.ensure_space_zone(&scope.zone(), scope.space).await?;
 
@@ -89,27 +117,32 @@ pub async fn push<D: CloudDb>(
     Err(Error::Busy)
 }
 
+fn look_names(header: &Header) -> [String; 3] {
+    [
+        names::head(header.doc),
+        names::tombstone(header.doc),
+        names::counter(header.doc, header.device, header.counter),
+    ]
+}
+
+fn seen_from(found: &mut impl Iterator<Item = Option<Record>>) -> Seen {
+    Seen {
+        head: found.next().flatten(),
+        tombstoned: found.next().flatten().is_some(),
+        earlier: found.next().flatten(),
+    }
+}
+
 async fn look<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,
     header: &Header,
 ) -> Result<Seen, Error> {
-    let wanted = [
-        names::head(header.doc),
-        names::tombstone(header.doc),
-        names::counter(header.doc, header.device, header.counter),
-    ];
-    let keys = Some(&[SEQ, BASE, SNAPSHOT, DIGEST][..]);
-    let mut found = shared
-        .fetch(&scope.zone(), &wanted, keys)
-        .await?
-        .into_iter();
+    let found = shared
+        .fetch(&scope.zone(), &look_names(header), Some(&LOOK_KEYS))
+        .await?;
 
-    Ok(Seen {
-        head: found.next().flatten(),
-        tombstoned: found.next().flatten().is_some(),
-        earlier: found.next().flatten(),
-    })
+    Ok(seen_from(&mut found.into_iter()))
 }
 
 fn position(head: Option<&Record>) -> Result<Position, Error> {
@@ -149,6 +182,37 @@ fn continues(push: &Push, at: Position) -> bool {
     }
 }
 
+fn verdict(push: &Push, seen: Seen, wanted: [u8; 32]) -> Verdict {
+    if seen.tombstoned {
+        return Verdict::Stop(Error::Denied);
+    }
+
+    if let Some(earlier) = &seen.earlier {
+        return match repeated(push.envelope.header.doc, earlier, wanted) {
+            Ok(reply) => Verdict::Answered(Box::new(reply)),
+            Err(error) => Verdict::Stop(error),
+        };
+    }
+
+    let at = match position(seen.head.as_ref()) {
+        Ok(at) => at,
+        Err(error) => return Verdict::Stop(error),
+    };
+
+    if !continues(push, at) {
+        return Verdict::Answered(Box::new(Server::Conflict));
+    }
+
+    match at.seq.checked_add(1) {
+        Some(seq) => Verdict::Fresh(Fresh {
+            seq,
+            base: at.base,
+            tag: seen.head.and_then(|head| head.tag),
+        }),
+        None => Verdict::Stop(invalid()),
+    }
+}
+
 async fn attempt<D: CloudDb>(
     shared: &Shared<D>,
     scope: &Scope,
@@ -158,27 +222,17 @@ async fn attempt<D: CloudDb>(
 ) -> Result<Option<Server>, Error> {
     let header = &push.envelope.header;
     let seen = look(shared, scope, header).await?;
+    let fresh = match verdict(push, seen, wanted) {
+        Verdict::Stop(error) => return Err(error),
+        Verdict::Answered(reply) => return Ok(Some(*reply)),
+        Verdict::Fresh(fresh) => fresh,
+    };
 
-    if seen.tombstoned {
-        return Err(Error::Denied);
-    }
+    let (seq, base) = (fresh.seq, fresh.base);
 
-    if let Some(earlier) = &seen.earlier {
-        return repeated(header.doc, earlier, wanted).map(Some);
-    }
-
-    let at = position(seen.head.as_ref())?;
-
-    if !continues(push, at) {
-        return Ok(Some(Server::Conflict));
-    }
-
-    let seq = at.seq.checked_add(1).ok_or_else(invalid)?;
-    let tag = seen.head.and_then(|head| head.tag);
-
-    match store(shared, scope, header, (seq, at.base), tag, wire, wanted).await? {
+    match store(shared, scope, header, (seq, base), fresh.tag, wire, wanted).await? {
         Stored::Done => {
-            trim_after_checkpoint(shared, scope, header, at.base, seq).await;
+            trim_after_checkpoint(shared, scope, header, base, seq).await;
 
             Ok(Some(Server::Ack {
                 doc: header.doc,
@@ -188,6 +242,158 @@ async fn attempt<D: CloudDb>(
         Stored::Lost => Ok(None),
         Stored::Full => Ok(Some(Server::Full)),
     }
+}
+
+fn wired_prefix(scope: &Scope, pushes: &[Push]) -> (Vec<Wired>, Option<Error>) {
+    let mut wired = Vec::with_capacity(pushes.len());
+
+    for push in pushes {
+        match wire_of(scope, push) {
+            Ok(done) => wired.push(done),
+            Err(error) => return (wired, Some(error)),
+        }
+    }
+
+    (wired, None)
+}
+
+async fn judge_all<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    pushes: &[Push],
+    wired: &[Wired],
+) -> Result<Vec<Verdict>, Error> {
+    if wired.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+    let names: Vec<String> = pushes[..wired.len()]
+        .iter()
+        .flat_map(|push| look_names(&push.envelope.header))
+        .collect();
+    let mut found = shared
+        .fetch(&scope.zone(), &names, Some(&LOOK_KEYS))
+        .await?
+        .into_iter();
+    let mut verdicts = Vec::with_capacity(wired.len());
+
+    for (push, done) in pushes.iter().zip(wired) {
+        let judged = verdict(push, seen_from(&mut found), done.digest);
+        let stops = matches!(judged, Verdict::Stop(_));
+
+        verdicts.push(judged);
+
+        if stops {
+            break;
+        }
+    }
+
+    Ok(verdicts)
+}
+
+async fn store_fresh<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    pushes: &[Push],
+    wired: &[Wired],
+    verdicts: &[Verdict],
+) -> bool {
+    let mut save = Vec::with_capacity(verdicts.len() * 3);
+    let mut files = Vec::new();
+
+    for (index, judged) in verdicts.iter().enumerate() {
+        let Verdict::Fresh(fresh) = judged else {
+            continue;
+        };
+
+        let header = &pushes[index].envelope.header;
+        let done = &wired[index];
+        let Ok((update, file)) =
+            update_record(shared, header, fresh.seq, &done.wire, done.digest).await
+        else {
+            return false;
+        };
+
+        save.push(head_record(
+            header,
+            fresh.seq,
+            fresh.base,
+            fresh.tag.clone(),
+        ));
+        save.push(update);
+        save.push(counter_record(header, fresh.seq, done.digest));
+        files.extend(file);
+    }
+
+    if save.is_empty() {
+        return true;
+    }
+
+    let modify = Modify {
+        zone: scope.zone(),
+        save,
+        atomic: true,
+        ..Modify::default()
+    };
+
+    shared.modify(modify).await.is_ok()
+}
+
+async fn settled<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    push: &Push,
+    fresh: Fresh,
+    stored: bool,
+) -> Result<Server, Error> {
+    if !stored {
+        return self::push(shared, scope, push.clone()).await;
+    }
+
+    let header = &push.envelope.header;
+
+    trim_after_checkpoint(shared, scope, header, fresh.base, fresh.seq).await;
+
+    Ok(Server::Ack {
+        doc: header.doc,
+        seq: fresh.seq,
+    })
+}
+
+pub async fn push_group<D: CloudDb>(
+    shared: &Shared<D>,
+    scope: &Scope,
+    pushes: &[Push],
+) -> Vec<Result<Server, Error>> {
+    let (wired, refused) = wired_prefix(scope, pushes);
+    let verdicts = match judge_all(shared, scope, pushes, &wired).await {
+        Ok(verdicts) => verdicts,
+        Err(error) => return vec![Err(error)],
+    };
+
+    let stored = store_fresh(shared, scope, pushes, &wired, &verdicts).await;
+    let mut results = Vec::with_capacity(pushes.len());
+
+    for (push, judged) in pushes.iter().zip(verdicts) {
+        let result = match judged {
+            Verdict::Answered(reply) => Ok(*reply),
+            Verdict::Stop(error) => Err(error),
+            Verdict::Fresh(fresh) => settled(shared, scope, push, fresh, stored).await,
+        };
+
+        let failed = result.is_err();
+
+        results.push(result);
+
+        if failed {
+            return results;
+        }
+    }
+
+    results.extend(refused.map(Err));
+
+    results
 }
 
 fn head_record(header: &Header, seq: i64, base: i64, tag: Option<Vec<u8>>) -> Record {

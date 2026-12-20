@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, future::Future, path::PathBuf};
+use std::{collections::BTreeMap, fmt, future::Future, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
@@ -88,6 +88,32 @@ pub struct Changes {
     pub more: bool,
 }
 
+#[derive(Clone)]
+pub struct Watcher(Arc<dyn Fn(f64) + Send + Sync>);
+
+impl Watcher {
+    pub fn new(watch: impl Fn(f64) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(watch))
+    }
+
+    pub fn moved(&self, share: f64) {
+        (self.0)(share);
+    }
+}
+
+impl fmt::Debug for Watcher {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Watcher")
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ZoneChanges {
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+    pub token: Vec<u8>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Modify {
     pub zone: String,
@@ -95,6 +121,7 @@ pub struct Modify {
     pub delete: Vec<String>,
     pub atomic: bool,
     pub overwrite: bool,
+    pub watcher: Option<Watcher>,
 }
 
 pub trait CloudDb: Send + Sync + 'static {
@@ -104,6 +131,16 @@ pub trait CloudDb: Send + Sync + 'static {
         names: &[String],
         keys: Option<&[&'static str]>,
     ) -> impl Future<Output = Result<Vec<Option<Record>>, Failure>> + Send;
+
+    fn fetch_watched(
+        &self,
+        zone: &str,
+        names: &[String],
+        keys: Option<&[&'static str]>,
+        _watcher: Watcher,
+    ) -> impl Future<Output = Result<Vec<Option<Record>>, Failure>> + Send {
+        self.fetch(zone, names, keys)
+    }
 
     fn modify(&self, modify: Modify) -> impl Future<Output = Result<(), Failure>> + Send;
 
@@ -119,4 +156,9 @@ pub trait CloudDb: Send + Sync + 'static {
     fn delete_zone(&self, zone: &str) -> impl Future<Output = Result<(), Failure>> + Send;
 
     fn zones(&self) -> impl Future<Output = Result<Vec<String>, Failure>> + Send;
+
+    fn zone_changes(
+        &self,
+        token: Option<&[u8]>,
+    ) -> impl Future<Output = Result<ZoneChanges, Failure>> + Send;
 }

@@ -1,4 +1,4 @@
-use super::db::{Changes, CloudDb, Failure, Modify, Record, Value};
+use super::db::{Changes, CloudDb, Failure, Modify, Record, Value, ZoneChanges};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     path::{Path, PathBuf},
@@ -494,6 +494,31 @@ impl CloudDb for FakeCloudDb {
 
     async fn zones(&self) -> Result<Vec<String>, Failure> {
         Ok(self.lock().zones.keys().cloned().collect())
+    }
+
+    async fn zone_changes(&self, token: Option<&[u8]>) -> Result<ZoneChanges, Failure> {
+        let mut state = self.lock();
+
+        if let Some(failure) = state.fault(Op::Changes) {
+            return Err(failure);
+        }
+
+        let since = decode_token(token)?;
+        let touched = |zone: &Zone| zone.changed.values().any(|seq| *seq > since);
+        let mut changes = ZoneChanges {
+            token: state.clock.to_le_bytes().to_vec(),
+            ..ZoneChanges::default()
+        };
+
+        for (name, zone) in &state.zones {
+            match (zone.purged, touched(zone)) {
+                (true, _) => changes.deleted.push(name.clone()),
+                (false, true) => changes.changed.push(name.clone()),
+                (false, false) => {}
+            }
+        }
+
+        Ok(changes)
     }
 }
 

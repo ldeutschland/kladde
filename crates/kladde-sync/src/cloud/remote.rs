@@ -1,12 +1,13 @@
 use super::Scope;
 use super::account_zone::{recent_formats, touch};
 use super::blobs::{BlobPut, blob_page, get_blob, put_blob, stored_bytes};
-use super::channel::CloudChannel;
+use super::channel::{CloudChannel, PULLS_AT_ONCE};
 use super::closings;
-use super::db::CloudDb;
+use super::db::{CloudDb, Watcher};
 use super::deletions;
 use super::shared::{Memo, Shared};
 use super::state::space_state;
+use super::zone_feed::{ChangedSpaces, changed_spaces};
 use crate::{
     Error,
     account::Access,
@@ -49,7 +50,17 @@ impl<D: CloudDb> CloudRemote<D> {
     }
 
     pub async fn put_blob(&self, access: &Access, id: Uuid, body: &[u8]) -> Result<BlobPut, Error> {
-        put_blob(&self.shared, &Scope::of(access), id, body).await
+        put_blob(&self.shared, &Scope::of(access), id, body, None).await
+    }
+
+    pub async fn put_blob_watched(
+        &self,
+        access: &Access,
+        id: Uuid,
+        body: &[u8],
+        watcher: Watcher,
+    ) -> Result<BlobPut, Error> {
+        put_blob(&self.shared, &Scope::of(access), id, body, Some(watcher)).await
     }
 
     pub async fn get_blob(
@@ -58,16 +69,34 @@ impl<D: CloudDb> CloudRemote<D> {
         id: Uuid,
         limit: usize,
     ) -> Result<Option<Vec<u8>>, Error> {
-        get_blob(&self.shared, &Scope::of(access), id, limit).await
+        get_blob(&self.shared, &Scope::of(access), id, limit, None).await
+    }
+
+    pub async fn get_blob_watched(
+        &self,
+        access: &Access,
+        id: Uuid,
+        limit: usize,
+        watcher: Watcher,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        get_blob(&self.shared, &Scope::of(access), id, limit, Some(watcher)).await
     }
 
     pub async fn stored_bytes(&self, access: &Access) -> Result<u64, Error> {
         stored_bytes(&self.shared, &Scope::of(access)).await
     }
+
+    pub async fn changed_spaces(&self, token: Option<&[u8]>) -> Result<ChangedSpaces, Error> {
+        changed_spaces(&self.shared, token).await
+    }
 }
 
 impl<D: CloudDb> Remote for CloudRemote<D> {
     type Channel = CloudChannel<D>;
+
+    fn pulls_at_once(&self) -> usize {
+        PULLS_AT_ONCE
+    }
 
     async fn hello(&self, _: &Access) -> Result<Option<Hello>, Error> {
         Ok(Some(Hello::relay()))

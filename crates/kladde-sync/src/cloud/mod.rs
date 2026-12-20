@@ -12,6 +12,7 @@ mod remote;
 pub(crate) mod rotation;
 mod shared;
 mod state;
+mod zone_feed;
 
 #[cfg(any(test, feature = "cloud-fake"))]
 pub mod fake;
@@ -24,10 +25,11 @@ mod tests;
 
 pub use blobs::{BlobPut, blob_record};
 pub use channel::CloudChannel;
-pub use db::{Changes, CloudDb, Failure, Modify, Record, Value};
+pub use db::{Changes, CloudDb, Failure, Modify, Record, Value, Watcher, ZoneChanges};
 pub use names::parts_zone;
 pub use remote::CloudRemote;
 pub use shared::{Memo, error_of};
+pub use zone_feed::ChangedSpaces;
 
 use crate::account::Access;
 use uuid::Uuid;

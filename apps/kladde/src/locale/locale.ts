@@ -906,6 +906,13 @@ const copy = {
   login: ["Anmelden", "Sign in"],
   sync: ["Synchronisieren", "Sync"],
   syncing: ["Synchronisiert …", "Syncing…"],
+  syncingPercent: ["Synchronisiert … {percent} %", "Syncing… {percent}%"],
+  syncPercent: ["{percent} %", "{percent}%"],
+  syncProgressDetail: [
+    "{done} von {total} Änderungen abgeglichen",
+    "{done} of {total} changes synced",
+  ],
+  syncPaused: ["Kurz pausiert", "Paused briefly"],
   connected: ["Verbunden", "Connected"],
   synced: ["Synchronisiert", "Synced"],
   syncOffline: ["Offline", "Offline"],
@@ -939,8 +946,8 @@ const copy = {
     "Server unreachable. Your changes stay on this device and are sent automatically once the connection is back.",
   ],
   syncBusyDetail: [
-    "Der Server ist gerade ausgelastet. Deine Änderungen bleiben auf diesem Gerät und werden gleich automatisch übertragen.",
-    "The server is busy right now. Your changes stay on this device and are sent automatically in a moment.",
+    "Der Sync-Dienst ist gerade ausgelastet. Deine Änderungen bleiben auf diesem Gerät und werden gleich automatisch übertragen.",
+    "The sync service is busy right now. Your changes stay on this device and are sent automatically in a moment.",
   ],
   syncAuthDetail: [
     "Die Anmeldung dieses Geräts gilt nicht mehr, etwa nach einem Passwortwechsel auf einem anderen Gerät. Melde dich neu an – lokale Änderungen bleiben erhalten.",
@@ -1002,6 +1009,10 @@ const copy = {
     "This device syncs the notebooks that are switched on, even when they are not open. Switching one off only excludes it here – nothing is deleted.",
   ],
   bookArriving: ["Wird heruntergeladen …", "Downloading …"],
+  bookArrivingPercent: [
+    "Wird heruntergeladen … {percent} %",
+    "Downloading… {percent}%",
+  ],
   bookExcludedHere: [
     "Auf diesem Gerät ausgeschlossen",
     "Excluded on this device",

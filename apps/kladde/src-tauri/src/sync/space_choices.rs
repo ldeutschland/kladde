@@ -43,11 +43,47 @@ struct SpaceRoot {
     drive: bool,
 }
 
+impl SpaceRoot {
+    fn notebook(title: String) -> Self {
+        Self {
+            title,
+            drive: false,
+        }
+    }
+
+    fn drive() -> Self {
+        Self {
+            title: String::new(),
+            drive: true,
+        }
+    }
+}
+
 struct Known {
     primary: Uuid,
-    local: Vec<(Uuid, String)>,
+    local: Vec<(Uuid, SpaceRoot)>,
     remote: BTreeSet<Uuid>,
     excluded: BTreeSet<Uuid>,
+}
+
+fn synced_drive(vault: &Vault, app: &AppHandle, remote: &BTreeSet<Uuid>) -> Option<Uuid> {
+    crate::drive::local_drive(app, vault).filter(|drive| remote.contains(drive))
+}
+
+fn local_roots(
+    vault: &Vault,
+    app: &AppHandle,
+    remote: &BTreeSet<Uuid>,
+) -> Result<Vec<(Uuid, SpaceRoot)>, String> {
+    let notebooks = vault.access(app, |store| store.spaces())?;
+    let mut roots: Vec<(Uuid, SpaceRoot)> = notebooks
+        .into_iter()
+        .map(|(id, title)| (id, SpaceRoot::notebook(title)))
+        .collect();
+
+    roots.extend(synced_drive(vault, app, remote).map(|drive| (drive, SpaceRoot::drive())));
+
+    Ok(roots)
 }
 
 impl Known {
@@ -59,7 +95,7 @@ impl Known {
     ) -> Result<Self, String> {
         Ok(Self {
             primary: access.space,
-            local: vault.access(app, |store| store.spaces())?,
+            local: local_roots(vault, app, &remote)?,
             remote,
             excluded: excluded_spaces(vault, app, access.account)?,
         })
@@ -91,14 +127,7 @@ impl Known {
         let mut choices: Vec<Choice> = self
             .local
             .iter()
-            .map(|(id, title)| {
-                let root = SpaceRoot {
-                    title: title.clone(),
-                    drive: false,
-                };
-
-                self.choice(*id, Some(root), true)
-            })
+            .map(|(id, root)| self.choice(*id, Some(root.clone()), true))
             .collect();
 
         for id in self.remote_only() {

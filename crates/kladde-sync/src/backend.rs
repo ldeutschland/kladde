@@ -42,6 +42,13 @@ impl<D: CloudDb> Channel for BackendChannel<D> {
 impl<D: CloudDb> Remote for Backend<D> {
     type Channel = BackendChannel<D>;
 
+    fn pulls_at_once(&self) -> usize {
+        match self {
+            Self::Relay(relay) => relay.pulls_at_once(),
+            Self::Cloud(cloud) => cloud.pulls_at_once(),
+        }
+    }
+
     async fn hello(&self, access: &Access) -> Result<Option<Hello>, Error> {
         match self {
             Self::Relay(relay) => relay.hello(access).await,

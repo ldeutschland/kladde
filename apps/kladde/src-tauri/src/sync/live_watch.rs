@@ -146,6 +146,12 @@ pub fn icloud_changed(app: &AppHandle) {
     }
 }
 
+pub fn remote_changed(app: &AppHandle, space: Uuid) {
+    if target(app) == Some(space) {
+        announce(app, space, Vec::new(), true);
+    }
+}
+
 fn announce(app: &AppHandle, space: Uuid, docs: Vec<(Uuid, i64)>, full: bool) {
     let _ = app.emit("sync-remote", Remote { space, docs, full });
 }

@@ -1,6 +1,14 @@
 import { AlertTriangle, Cloud, CloudOff, RefreshCw } from "lucide-react";
 import type { T } from "../locale/locale";
 import { syncDetails, syncLabel, type SyncStatus } from "../sync/sync";
+import {
+  barePercent,
+  progressDetail,
+  shownProgress,
+  useSyncProgress,
+  withPercent,
+  type SpaceProgress,
+} from "../sync/syncProgress";
 import type { Guard } from "./guard";
 import { syncDriveNow, useDriveSync } from "./useDriveSync";
 
@@ -12,14 +20,26 @@ interface BadgeProps {
 
 const PROBLEMS = new Set<SyncStatus["phase"]>(["auth", "outdated", "error"]);
 
-function described(status: SyncStatus | null, t: T) {
+function described(
+  status: SyncStatus | null,
+  progress: SpaceProgress | null,
+  t: T,
+) {
   const lines = status ? syncDetails(status, t, () => "") : [];
+
+  if (progress)
+    return [t("syncing"), progressDetail(t, progress), ...lines].join("\n");
+
   const headline =
     !status || status.phase === "synced"
       ? t("driveSynced")
       : syncLabel(status, t);
 
   return [headline, ...lines].join("\n");
+}
+
+function useDriveProgress(drive: string) {
+  return shownProgress(useSyncProgress().get(drive));
 }
 
 function waitingText(waiting: number, t: T) {
@@ -37,8 +57,9 @@ function PhaseIcon({ phase }: { phase: SyncStatus["phase"] }) {
 
 export function DriveSyncIcon({ drive, t, guard }: BadgeProps) {
   const status = useDriveSync(drive);
+  const progress = useDriveProgress(drive);
   const phase = status?.phase ?? "synced";
-  const title = described(status, t);
+  const title = described(status, progress, t);
 
   if (status && PROBLEMS.has(phase))
     return (
@@ -61,7 +82,8 @@ export function DriveSyncIcon({ drive, t, guard }: BadgeProps) {
       aria-label={title}
       title={title}
     >
-      <PhaseIcon phase={phase} />
+      <PhaseIcon phase={progress ? "syncing" : phase} />
+      {progress && <small>{barePercent(t, progress)}</small>}
       {phase === "offline" && !!status?.waiting && (
         <small>{status.waiting}</small>
       )}
@@ -71,17 +93,19 @@ export function DriveSyncIcon({ drive, t, guard }: BadgeProps) {
 
 export function DriveSyncNote({ drive, t, guard }: BadgeProps) {
   const status = useDriveSync(drive);
+  const progress = useDriveProgress(drive);
 
-  if (!status || status.phase === "synced") return null;
+  if (!status || (status.phase === "synced" && !progress)) return null;
   const waiting = status.waiting ? " · " + waitingText(status.waiting, t) : "";
-  const text = syncLabel(status, t) + waiting;
+  const label = progress ? withPercent(t, progress) : syncLabel(status, t);
+  const text = label + waiting;
 
   if (PROBLEMS.has(status.phase))
     return (
       <button
         className="drivesyncnote"
         data-problem
-        title={described(status, t)}
+        title={described(status, progress, t)}
         onClick={() => guard(() => syncDriveNow(drive))}
       >
         <AlertTriangle aria-hidden="true" />
@@ -90,8 +114,12 @@ export function DriveSyncNote({ drive, t, guard }: BadgeProps) {
     );
 
   return (
-    <span className="drivesyncnote" role="status" title={described(status, t)}>
-      <PhaseIcon phase={status.phase} />
+    <span
+      className="drivesyncnote"
+      role="status"
+      title={described(status, progress, t)}
+    >
+      <PhaseIcon phase={progress ? "syncing" : status.phase} />
       {text}
     </span>
   );

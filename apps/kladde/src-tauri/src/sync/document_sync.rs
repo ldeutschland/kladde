@@ -2,6 +2,7 @@ use super::{
     SyncState, drive_sync,
     error_messages::sync_error,
     icloud::{AppBackend, backend},
+    progress,
     session::renew_session,
     stored_account::{confirmed_access, excluded_spaces, for_space, syncs_here},
     workspaces::{fetch_spaces, refreshed_spaces, store_space_keys},
@@ -62,10 +63,16 @@ impl engine::Local for Device<'_> {
 
         crate::drive::finder::changed(self.space);
         drive_sync::pulled(self.app, self.space);
+        progress::advanced(self.app, self.space);
     }
 
     fn pulling(&self, docs: usize) {
         drive_sync::pulling(self.app, self.space, docs);
+        progress::expect(self.app, self.space, docs);
+    }
+
+    fn pushing(&self, docs: usize) {
+        progress::expect(self.app, self.space, docs);
     }
 }
 
@@ -147,8 +154,10 @@ pub(super) async fn run_sync(
     let _hold = crate::platform::app_lifecycle::Hold::new();
 
     drive_sync::syncing(app, space);
+    progress::started(app, space);
     let outcome = sync_documents(app, space, full, hints).await;
 
+    progress::finished(app, space);
     drive_sync::finished(app, space, &outcome);
     let report = outcome?;
 

@@ -6,8 +6,15 @@ import {
   RefreshCw,
   Wrench,
 } from "lucide-react";
+import type { T } from "../locale/locale";
 import { firstLetter } from "../workspace/commands";
 import { needsRepair, syncDetails, syncLabel } from "./sync";
+import {
+  combinedProgress,
+  progressDetail,
+  useSyncProgress,
+  type SpaceProgress,
+} from "./syncProgress";
 import {
   usesIcloud,
   type AccountInfo,
@@ -52,17 +59,36 @@ function AccountCard({ panel, info, account, books }: OverviewProps) {
   );
 }
 
+function SyncProgressBar({ t, progress }: { t: T; progress: SpaceProgress }) {
+  const text = progressDetail(t, progress);
+
+  return (
+    <div className="syncprogress" aria-live="off">
+      <progress
+        max={progress.total}
+        value={progress.done}
+        aria-label={t("syncing")}
+        aria-valuetext={text}
+      />
+      <span>{text}</span>
+    </div>
+  );
+}
+
 function SyncState({ panel, account, info, management }: OverviewProps) {
   const { book, t, status } = panel;
+  const progress = combinedProgress(useSyncProgress());
+  const shown = progress ? { ...status, phase: "syncing" as const } : status;
   const titleOf = (id: string) => book.pages.get(id)?.title || t("untitled");
 
   return (
     <div
-      className={"syncstatus " + status.phase}
+      className={"syncstatus " + shown.phase}
       role="status"
       aria-live="polite"
     >
-      <strong>{syncLabel(status, t)}</strong>
+      <strong>{syncLabel(shown, t)}</strong>
+      {progress && <SyncProgressBar t={t} progress={progress} />}
       {syncDetails(status, t, titleOf).map((line) => (
         <span key={line}>{line}</span>
       ))}

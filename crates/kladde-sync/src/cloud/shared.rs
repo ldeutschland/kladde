@@ -1,4 +1,4 @@
-use super::db::{Changes, CloudDb, Failure, Modify, Record};
+use super::db::{Changes, CloudDb, Failure, Modify, Record, Watcher};
 use super::names::{self, ACCOUNT_ZONE, invalid};
 use crate::Error;
 use kladde_protocol::Certificate;
@@ -121,7 +121,7 @@ impl<D: CloudDb> Shared<D> {
         let mut found = Vec::with_capacity(names.len());
 
         for chunk in names.chunks(FETCH_BATCH) {
-            found.extend(self.fetch_chunk(zone, chunk, keys).await?);
+            found.extend(self.fetch_chunk(zone, chunk, keys, None).await?);
         }
 
         Ok(found)
@@ -132,8 +132,14 @@ impl<D: CloudDb> Shared<D> {
         zone: &str,
         names: &[String],
         keys: Option<&[&'static str]>,
+        watcher: Option<Watcher>,
     ) -> Result<Vec<Option<Record>>, Error> {
-        let records = match self.db.fetch(zone, names, keys).await {
+        let fetched = match watcher {
+            Some(watcher) => self.db.fetch_watched(zone, names, keys, watcher).await,
+            None => self.db.fetch(zone, names, keys).await,
+        };
+
+        let records = match fetched {
             Ok(records) => records,
             Err(Failure::ZoneMissing) => return Ok(names.iter().map(|_| None).collect()),
             Err(failure) => return Err(self.lost(failure)),
@@ -158,6 +164,19 @@ impl<D: CloudDb> Shared<D> {
         keys: Option<&[&'static str]>,
     ) -> Result<Option<Record>, Error> {
         let mut found = self.fetch(zone, &[name], keys).await?;
+
+        Ok(found.pop().flatten())
+    }
+
+    pub async fn fetch_one_watched(
+        &self,
+        zone: &str,
+        name: String,
+        keys: Option<&[&'static str]>,
+        watcher: Watcher,
+    ) -> Result<Option<Record>, Error> {
+        self.check_ready()?;
+        let mut found = self.fetch_chunk(zone, &[name], keys, Some(watcher)).await?;
 
         Ok(found.pop().flatten())
     }

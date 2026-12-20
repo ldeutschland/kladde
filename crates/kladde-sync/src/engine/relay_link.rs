@@ -44,4 +44,8 @@ impl<'a, R: Remote> Link<'a, R> {
     pub(super) fn reset(&mut self) {
         self.socket = None;
     }
+
+    pub(super) fn pulls_at_once(&self) -> usize {
+        self.remote.pulls_at_once()
+    }
 }

@@ -46,7 +46,7 @@ export function syncsHere(choice: SyncChoice) {
 }
 
 export function removable(choice: SyncChoice) {
-  return choice.local && choice.remote && !choice.primary;
+  return choice.local && choice.remote && !choice.primary && !choice.drive;
 }
 
 function arrivingIds(choices: SyncChoice[]) {

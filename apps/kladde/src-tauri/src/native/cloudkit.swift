@@ -8,6 +8,7 @@ import AppKit
 
 typealias CloudReply = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
 typealias CloudSignal = @convention(c) () -> Void
+typealias CloudProgress = @convention(c) (UnsafeMutableRawPointer?, Double) -> Void
 
 private let maxRequestBytes = 64 * 1024 * 1024
 private let pageSize = 400
@@ -65,12 +66,23 @@ private struct Reply: Encodable {
 private final class Answer {
     private let context: UnsafeMutableRawPointer?
     private let reply: CloudReply
+    private let progressed: CloudProgress?
     private let lock = NSLock()
     private var sent = false
 
-    init(_ context: UnsafeMutableRawPointer?, _ reply: CloudReply) {
+    init(_ context: UnsafeMutableRawPointer?, _ reply: CloudReply, _ progressed: CloudProgress?) {
         self.context = context
         self.reply = reply
+        self.progressed = progressed
+    }
+
+    var watched: Bool { progressed != nil }
+
+    func progress(_ share: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !sent, let progressed else { return }
+        progressed(context, min(max(share, 0), 1))
     }
 
     func send(_ answer: Reply) {
@@ -217,6 +229,9 @@ private func fetch(_ request: Request, _ database: CKDatabase, _ answer: Answer)
     var found: [String: WireRecord] = [:]
     var failure: WireFailure?
     operation.desiredKeys = request.keys
+    if answer.watched {
+        operation.perRecordProgressBlock = { _, share in answer.progress(share) }
+    }
     operation.perRecordResultBlock = { id, result in
         lock.lock()
         defer { lock.unlock() }
@@ -255,6 +270,9 @@ private func modify(_ request: Request, _ database: CKDatabase, _ answer: Answer
         operation.qualityOfService = .utility
         database.add(operation)
         return answer.send(Reply())
+    }
+    if answer.watched {
+        operation.perRecordProgressBlock = { _, share in answer.progress(share) }
     }
     operation.perRecordSaveBlock = { id, result in
         guard case .failure(let error) = result, let failure = itemFailure(error) else { return }
@@ -339,6 +357,39 @@ private func changes(_ request: Request, _ database: CKDatabase, _ answer: Answe
         if case .failure(let error) = result { return answer.send(Reply(failure: wireFailure(error))) }
         guard let token else { return answer.fail("refused") }
         answer.send(Reply(changed: changed, deleted: deleted, token: token, more: more))
+    }
+    run(operation, in: database)
+}
+
+private func zoneChanges(_ request: Request, _ database: CKDatabase, _ answer: Answer) {
+    let operation = CKFetchDatabaseChangesOperation(previousServerChangeToken: changeToken(request.token))
+    let lock = NSLock()
+    var changed: [String] = []
+    var deleted: [String] = []
+    let gone: (CKRecordZone.ID) -> Void = { id in
+        lock.lock()
+        deleted.append(id.zoneName)
+        lock.unlock()
+    }
+    operation.fetchAllChanges = true
+    operation.recordZoneWithIDChangedBlock = { id in
+        lock.lock()
+        changed.append(id.zoneName)
+        lock.unlock()
+    }
+    operation.recordZoneWithIDWasDeletedBlock = gone
+    operation.recordZoneWithIDWasPurgedBlock = gone
+    operation.recordZoneWithIDWasDeletedDueToUserEncryptedDataResetBlock = gone
+    operation.fetchDatabaseChangesResultBlock = { result in
+        lock.lock()
+        defer { lock.unlock() }
+        switch result {
+        case .success(let fetched):
+            guard let token = archived(fetched.serverChangeToken) else { return answer.fail("refused") }
+            answer.send(Reply(deleted: deleted, token: token, zones: changed))
+        case .failure(let error):
+            answer.send(Reply(failure: wireFailure(error)))
+        }
     }
     run(operation, in: database)
 }
@@ -486,6 +537,7 @@ private func dispatch(_ request: Request, _ answer: Answer) {
     case "identity": identity(container, answer)
     case "subscribe": subscribe(database, answer)
     case "zones": allZones(database, answer)
+    case "zoneChanges": zoneChanges(request, database, answer)
     default: answer.fail("refused")
     }
 }
@@ -495,9 +547,10 @@ func cloudCall(
     _ request: UnsafePointer<UInt8>?,
     _ length: Int,
     _ context: UnsafeMutableRawPointer?,
-    _ reply: CloudReply
+    _ reply: CloudReply,
+    _ progressed: CloudProgress?
 ) {
-    let answer = Answer(context, reply)
+    let answer = Answer(context, reply, progressed)
     guard let request, length > 0, length <= maxRequestBytes else { return answer.fail("refused") }
     let data = Data(bytes: request, count: length)
     guard let decoded = try? JSONDecoder().decode(Request.self, from: data) else { return answer.fail("refused") }

@@ -282,6 +282,9 @@ export function retryDelay(
 }
 
 export function syncLabel(status: SyncStatus, t: T) {
+  if (status.problem === "busy" && status.phase === "offline")
+    return t("syncPaused");
+
   return t(PHASE_TEXT[status.phase]);
 }
 
