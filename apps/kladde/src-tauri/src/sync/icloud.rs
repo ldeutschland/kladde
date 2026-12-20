@@ -18,9 +18,9 @@ pub type IcloudRemote = CloudRemote<SwiftCloudDb>;
 
 pub type AppBackend = Backend<SwiftCloudDb>;
 
-const BACKEND_KEY: &str = "account-backend";
+pub(super) const BACKEND_KEY: &str = "account-backend";
 
-const IDENTITY_KEY: &str = "icloud-identity";
+pub(super) const IDENTITY_KEY: &str = "icloud-identity";
 
 const ICLOUD: &[u8] = b"icloud";
 

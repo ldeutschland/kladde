@@ -215,6 +215,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         sync::space_choices::delete_space,
         sync::devices::account_info,
         sync::devices::device_action,
+        sync::sign_out::sign_out,
+        sync::sign_out::sign_out_check,
         sync::document_sync::discard_rescued,
         sync::document_sync::repair_sync,
         sync::live_watch::sync_watch,

@@ -3,10 +3,12 @@ use super::{
     workspaces::{SpaceList, space_entries},
 };
 
-use crate::notebook::vault::Vault;
+use crate::{attachments::uploads, notebook::vault::Vault};
+use kladde_store::Store;
 use kladde_sync::{
     Origin,
     account::{self, Access, Expected, Known, KnownKeyset},
+    engine,
 };
 
 use std::collections::BTreeSet;
@@ -15,7 +17,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub const ACCOUNT: &str = "account";
-const EXPECTED_KEYS: &str = "rekey";
+pub(super) const EXPECTED_KEYS: &str = "rekey";
 pub const UNCONFIRMED: &str = "sync:unconfirmed";
 const EXCLUDED: &str = "Workspace excluded";
 
@@ -117,7 +119,7 @@ pub fn forget_space(
     let marker = excluded_state(account, space);
 
     vault.access(app, |store| store.replace_states(&[], &[&keys, &marker]))?;
-    crate::attachments::uploads::verify_again(app, space);
+    uploads::verify_again(app, space);
 
     Ok(())
 }
@@ -214,10 +216,25 @@ pub fn save_account(
     vault.access(app, |store| store.replace_states(&entries, cleared))
 }
 
-pub fn forget_account(vault: &Vault, app: &AppHandle) -> Result<(), String> {
-    crate::attachments::uploads::change_access(app, || {
-        vault.access(app, |store| store.clear_state(ACCOUNT))
-    })
+pub fn forget_keys(store: &mut Store, account: Uuid) -> Result<(), kladde_store::Error> {
+    store.clear_states_under(&[&space_state_prefix(account)])?;
+
+    store.clear_state(ACCOUNT)
+}
+
+pub fn forget_traces(store: &mut Store, account: Uuid) -> Result<(), kladde_store::Error> {
+    let mut prefixes = engine::account_state_prefixes(account);
+
+    prefixes.extend([
+        space_state_prefix(account),
+        excluded_state_prefix(account),
+        uploads::account_markers(account),
+    ]);
+    let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
+
+    store.clear_states_under(&prefixes)?;
+
+    store.replace_states(&[], &[ACCOUNT, EXPECTED_KEYS])
 }
 
 pub fn stored_keysets(

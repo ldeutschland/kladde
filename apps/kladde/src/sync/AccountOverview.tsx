@@ -75,7 +75,7 @@ function SyncProgressBar({ t, progress }: { t: T; progress: SpaceProgress }) {
   );
 }
 
-function SyncState({ panel, account, info, management }: OverviewProps) {
+function SyncState({ panel, account, info }: OverviewProps) {
   const { book, t, status } = panel;
   const progress = combinedProgress(useSyncProgress());
   const shown = progress ? { ...status, phase: "syncing" as const } : status;
@@ -92,10 +92,10 @@ function SyncState({ panel, account, info, management }: OverviewProps) {
       {syncDetails(status, t, titleOf).map((line) => (
         <span key={line}>{line}</span>
       ))}
-      {status.problem === "icloud_rekeyed" && (
+      {status.problem === "icloud_rekeyed" && account.action !== "renew" && (
         <button
           className="outline"
-          onClick={() => void management.removeAccount("disconnect")}
+          onClick={() => account.chooseAction("renew")}
         >
           <LogIn />
           {t("icloudReconnect")}

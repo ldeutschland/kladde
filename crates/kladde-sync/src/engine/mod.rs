@@ -29,6 +29,7 @@ mod pruned_deletion_tests;
 
 pub use closings::remember_fresh_sign_in;
 pub use deletions::{erase_blob, remove_space};
+pub use doc_state_keys::account_state_prefixes;
 pub use relay_features::{Relay, handshake};
 pub use relay_requests::{call, require_success};
 pub use remote_removals::discard_rescued;

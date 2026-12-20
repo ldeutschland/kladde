@@ -1,10 +1,11 @@
 use super::{
     SyncState,
     error_messages::{sync_error, to_message},
-    icloud::{AppBackend, backend, forget_icloud, uses_icloud},
+    icloud::{AppBackend, backend, uses_icloud},
     icloud_account::cloud_error,
-    session::{backend_access, end_session},
-    stored_account::{confirmed_access, for_space, forget_account, stored_access},
+    session::backend_access,
+    sign_out::detach,
+    stored_account::{confirmed_access, for_space},
 };
 
 use crate::notebook::vault::Vault;
@@ -69,10 +70,6 @@ pub async fn device_action(
     let password = password.map(Zeroizing::new);
     let _guard = sync.hold().await;
 
-    if action == "disconnect" {
-        return disconnect(&app, &vault, &sync);
-    }
-
     if !matches!(action.as_str(), "list" | "erase") {
         return Err("Invalid action".into());
     }
@@ -87,23 +84,7 @@ pub async fn device_action(
     let password = password.ok_or("Current password required")?;
 
     erase_account(&backend, &auth, &password).await?;
-    forget_account(&vault, &app)?;
-    forget_icloud(&vault, &app)?;
-
-    Ok(vec![])
-}
-
-fn disconnect(app: &AppHandle, vault: &Vault, sync: &SyncState) -> Result<Vec<Uuid>, String> {
-    let session = stored_access(vault, app).ok().flatten();
-    let relay = !uses_icloud(vault, app)?;
-
-    forget_account(vault, app)?;
-    forget_icloud(vault, app)?;
-    sync.phrase.lock().map_err(|_| "Recovery")?.take();
-
-    if let Some(session) = session.filter(|_| relay) {
-        end_session(session);
-    }
+    detach(&app, &vault, &sync, auth.account)?;
 
     Ok(vec![])
 }

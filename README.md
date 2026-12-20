@@ -71,7 +71,7 @@ Kladde runs on Macs with macOS 26 or later and on iPhones with iOS 26 or later, 
 - **Page options**: cover image and icon, full width, outline, word count, print or save as PDF
 - **Templates**: Meeting and Journal are built in, and any page can be saved as a template
 - **Version history** for pages, databases and rows: versions are saved automatically, can be named and compared with the current state, and a whole page or single blocks can be restored
-- **Snapshots** of all notebooks on the device, kept for up to five weeks. A restored snapshot wins over sync.
+- **Snapshots** of all notebooks on the device, kept for up to five weeks. A restored snapshot wins over sync and keeps the device's current sign-in.
 
 On the Mac, `⌘?` lists every keyboard shortcut.
 
@@ -151,7 +151,7 @@ Sync is optional and end-to-end encrypted (see [How the encryption works](#how-t
 - **Own Kladde server:** a relay you host yourself, which only stores and forwards encrypted data. See [Self-hosting the relay server](#self-hosting-the-relay-server).
 - **iCloud:** Kladde's private CloudKit database in your iCloud account, without a server of your own. Builds offer it only when they were made with an iCloud container. See [iCloud sync](#icloud-sync).
 
-Both sync notebooks, databases and the Drive. Each device chooses which notebooks it syncs and whether it syncs the Drive. Devices can be listed and removed, notebooks removed from sync, and the account deleted together with its synced data. An account cannot be moved between the relay and iCloud yet.
+Both sync notebooks, databases and the Drive. Each device chooses which notebooks it syncs and whether it syncs the Drive. Devices can be listed and removed, notebooks removed from sync, and the account deleted together with its synced data. Signing out ends sync on a device: its notebooks stay or are removed, as you choose, and the Drive leaves the device with the account. After deleting the account, the notebooks and the Drive files already on the device stay. An account cannot be moved between the relay and iCloud yet.
 
 ## Screenshots
 
@@ -303,7 +303,7 @@ Instead of a relay, devices can sync through Kladde's private CloudKit database 
 - **Password and recovery phrase:** without a server there is no OPAQUE, so the master key is stored in iCloud wrapped twice: with a key derived from your Kladde password via Argon2id (128 MiB, 4 passes, random salt) and with the recovery phrase. Whoever obtains this record, Apple or someone with access to your Apple Account, can try passwords offline at the cost of one Argon2id run per guess. Choose a long password; the app requires at least 12 characters.
 - **Checks on the devices:** what the relay enforces, each device does itself with conditional, atomic CloudKit saves: one sequence number per change, no duplicated pushes, history kept from the last checkpoint on, deletions and notebook removals only with a device signature. As with the relay, a change is only accepted if it is signed by a device whose certificate is valid for the current identity key, and a device only accepts notebook keys that continue the keys it already holds.
 - **Changing the password, recovery and removing devices** work as described above; the device writes the closing lists and the new keys to iCloud itself. Removing a device also needs a new Kladde password, and the device should be removed from your Apple Account first: while it is signed in there, it can keep writing records and block the key change. The other devices discard what it writes, but an affected page stops syncing. Every device checks on each connect whether it was removed.
-- **Your Apple Account:** Kladde remembers which Apple Account iCloud sync was set up with and checks it before it talks to CloudKit. If another Apple Account signs in, sync stops instead of uploading into it. Signing in with the earlier account resumes sync; to move to the new account, disconnect and set up iCloud sync again.
+- **Your Apple Account:** Kladde remembers which Apple Account iCloud sync was set up with and checks it before it talks to CloudKit. If another Apple Account signs in, sync stops instead of uploading into it. Signing in with the earlier account resumes sync; to move to the new account, sign out and set up iCloud sync again.
 - **Changes from other devices** arrive through silent pushes from a CloudKit subscription. Their delivery is not guaranteed, so while the app is open it also asks CloudKit every 2 to 30 seconds which notebooks and which Drive changed, and syncs only those.
 - **Background uploads (iPhone):** waiting Drive parts are handed to long-lived CloudKit operations that keep running after you leave the app, following the cellular and Low Data Mode settings. When you return, Kladde checks which parts arrived.
 - **Deleted iCloud data:** if Kladde's data in iCloud is deleted, for example in the iCloud settings, everything stays on the device and Kladde asks whether to upload it again or turn sync off.

@@ -714,18 +714,44 @@ const copy = {
   changePassword: ["Passwort ändern", "Change password"],
   oldPassword: ["Bisheriges Passwort", "Current password"],
   devices: ["Geräte", "Devices"],
-  disconnectAccount: [
-    "Konto von diesem Gerät entfernen",
-    "Remove account from this device",
+  signOut: ["Abmelden", "Sign out"],
+  signOutQuestion: ["Abmelden?", "Sign out?"],
+  signOutDetail: [
+    "Die Synchronisierung endet auf diesem Gerät. Auf dem Server bleibt alles erhalten und kommt zurück, wenn du dich wieder anmeldest.",
+    "Sync stops on this device. Everything stays on the server and comes back when you sign in again.",
   ],
-  disconnectQuestion: [
-    "Sync-Konto von diesem Gerät entfernen?",
-    "Remove the sync account from this device?",
+  signOutIcloudDetail: [
+    "Die Synchronisierung endet auf diesem Gerät. In iCloud bleibt alles erhalten und kommt zurück, wenn du dich wieder verbindest.",
+    "Sync stops on this device. Everything stays in iCloud and comes back when you connect again.",
   ],
-  disconnectDetail: [
-    "Die Synchronisierung endet auf diesem Gerät. Du kannst deine lokalen Notizbücher weiter bearbeiten und dich später erneut anmelden. Dein Konto und deine Notizbücher auf dem Server bleiben erhalten.",
-    "Sync stops on this device. You can keep editing your local notebooks and sign in again later. Your account and notebooks on the server are preserved.",
+  signOutKeep: ["Auf diesem Gerät", "On this device"],
+  signOutKeepNotebooks: ["Notizbücher behalten", "Keep notebooks"],
+  signOutKeepNothing: ["Alles entfernen", "Remove everything"],
+  signOutNotebooksHint: [
+    "Die Notizbücher bleiben hier und lassen sich ohne Konto bearbeiten. Die Drive wird von diesem Gerät entfernt.",
+    "The notebooks stay here and can be edited without an account. The Drive is removed from this device.",
   ],
+  signOutNothingHint: [
+    "Notizbücher und Drive dieses Kontos werden von diesem Gerät gelöscht. Notizbücher, die nie synchronisiert wurden, bleiben.",
+    "The account's notebooks and Drive are deleted from this device. Notebooks that never synced stay.",
+  ],
+  signOutNothingFresh: [
+    "Notizbücher und Drive dieses Kontos werden von diesem Gerät gelöscht. Danach startet Kladde wie beim ersten Mal.",
+    "The account's notebooks and Drive are deleted from this device. Kladde then starts as it did the first time.",
+  ],
+  signOutChecking: ["Wird geprüft …", "Checking …"],
+  signOutUnsent: [
+    "Noch nicht hochgeladen und beim Abmelden verloren:",
+    "Not uploaded yet and lost when you sign out:",
+  ],
+  signOutUnsentHint: [
+    "Warte, bis alles hochgeladen ist, oder melde dich trotzdem ab.",
+    "Wait until everything is uploaded, or sign out anyway.",
+  ],
+  signOutChange: ["{n} Änderung", "{n} change"],
+  signOutChanges: ["{n} Änderungen", "{n} changes"],
+  signOutFile: ["{n} Datei", "{n} file"],
+  signOutFiles: ["{n} Dateien", "{n} files"],
   eraseAccount: [
     "Konto und Serverdaten löschen",
     "Delete account and server data",
@@ -1506,8 +1532,8 @@ const copy = {
     "Delete account and server data?",
   ],
   eraseAccountDetail: [
-    "Das Konto und alle verschlüsselten Daten auf dem Server werden gelöscht. Die Notizbücher auf diesem Gerät bleiben erhalten. Gib zur Bestätigung dein Passwort ein.",
-    "The account and all encrypted data on the server are deleted. Notebooks on this device stay. Enter your password to confirm.",
+    "Das Konto und alle verschlüsselten Daten auf dem Server werden gelöscht. Notizbücher und heruntergeladene Drive-Dateien bleiben auf diesem Gerät, alles andere ist danach weg. Gib zur Bestätigung dein Passwort ein.",
+    "The account and all encrypted data on the server are deleted. Notebooks and downloaded Drive files stay on this device; everything else is gone. Enter your password to confirm.",
   ],
   moveBookQuestion: [
     "Seite in anderes Notizbuch verschieben?",
@@ -2383,12 +2409,8 @@ const copy = {
     "Delete Kladde data in iCloud?",
   ],
   eraseIcloudDetail: [
-    "Alle verschlüsselten Kladde-Daten in deinem iCloud werden gelöscht, für alle deine Geräte. Die Notizbücher auf diesem Gerät bleiben erhalten. Gib zur Bestätigung dein Kladde-Passwort ein.",
-    "All encrypted Kladde data in your iCloud is deleted, for all your devices. Notebooks on this device stay. Enter your Kladde password to confirm.",
-  ],
-  disconnectIcloudDetail: [
-    "Die Synchronisierung endet auf diesem Gerät. Du kannst deine lokalen Notizbücher weiter bearbeiten und dich später erneut verbinden. Deine Daten in iCloud bleiben erhalten.",
-    "Sync stops on this device. You can keep editing your local notebooks and connect again later. Your data in iCloud is preserved.",
+    "Alle verschlüsselten Kladde-Daten in deinem iCloud werden gelöscht, für alle deine Geräte. Notizbücher und heruntergeladene Drive-Dateien bleiben auf diesem Gerät, alles andere ist danach weg. Gib zur Bestätigung dein Kladde-Passwort ein.",
+    "All encrypted Kladde data in your iCloud is deleted, for all your devices. Notebooks and downloaded Drive files stay on this device; everything else is gone. Enter your Kladde password to confirm.",
   ],
   syncIcloudExistsDetail: [
     "In deinem iCloud liegen schon Kladde-Daten. Verbinde dich stattdessen mit deinem Kladde-Passwort.",

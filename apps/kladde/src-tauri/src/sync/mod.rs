@@ -11,6 +11,7 @@ pub mod live_watch;
 pub mod progress;
 pub mod session;
 pub mod shared_versions;
+pub mod sign_out;
 pub mod space_choices;
 pub mod stored_account;
 pub mod workspaces;

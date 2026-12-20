@@ -484,6 +484,8 @@ fn build_tauri() {
         "delete_space",
         "account_info",
         "device_action",
+        "sign_out",
+        "sign_out_check",
         "discard_rescued",
         "repair_sync",
         "sync_watch",

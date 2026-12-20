@@ -2,7 +2,7 @@ use crate::{
     attachments::part_files,
     notebook::vault::{self, Vault},
     platform::storage::{available_space, exclude_from_backup},
-    sync::SyncState,
+    sync::{SyncState, sign_out::keep_sign_in},
 };
 
 use kladde_store::{SnapshotContents, Store, snapshot_contents, snapshot_parts, verify_snapshot};
@@ -397,19 +397,22 @@ fn stage(app: &AppHandle, source: &Path, staged: &Path) -> Result<(), String> {
 
     store.mark_restored().map_err(|e| e.to_string())?;
 
-    remember_undo(app, &mut store)
+    carry_live_state(app, &mut store)
 }
 
-fn remember_undo(app: &AppHandle, staged: &mut Store) -> Result<(), String> {
+fn carry_live_state(app: &AppHandle, staged: &mut Store) -> Result<(), String> {
     let vault = app.state::<Vault>();
     let Ok(live) = vault.lock(app) else {
         return Ok(());
     };
 
-    match live.as_ref() {
-        Some(live) => staged.remember_undo(live).map_err(|e| e.to_string()),
-        None => Ok(()),
-    }
+    let Some(live) = live.as_ref() else {
+        return Ok(());
+    };
+
+    staged.remember_undo(live).map_err(|e| e.to_string())?;
+
+    keep_sign_in(live, staged).map_err(|e| e.to_string())
 }
 
 fn swap(app: &AppHandle, dir: &Path, staged: &Path) -> Result<(), String> {

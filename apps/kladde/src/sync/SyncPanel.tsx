@@ -1,7 +1,11 @@
 import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { T } from "../locale/locale";
-import { usesIcloud, type SyncPanelProps } from "./accountTypes";
+import {
+  usesIcloud,
+  type SyncAction,
+  type SyncPanelProps,
+} from "./accountTypes";
 import { useSyncAccount, type SyncAccount } from "./useSyncAccount";
 import { useAccountManagement } from "./useAccountManagement";
 import { useAccountForm } from "./useAccountForm";
@@ -11,8 +15,17 @@ import { takeDestination, type Destination } from "./destination";
 import { AccountOverview } from "./AccountOverview";
 import { AccountForm } from "./AccountForm";
 import { IcloudForm, IcloudKeyForm } from "./IcloudForm";
+import { SignOutPanel } from "./SignOutPanel";
+import type { SyncProblem } from "./sync";
 
 const START_ACTIONS = ["login", "register"] as const;
+
+function icloudKeyAction(action: SyncAction, problem: SyncProblem | null) {
+  if (action === "renew")
+    return problem === "icloud_signed_out" ? null : "join";
+
+  return action === "change" || action === "revoke" ? action : null;
+}
 
 function NoAccount({ t, account }: { t: T; account: SyncAccount }) {
   return (
@@ -119,10 +132,8 @@ export function SyncPanel(props: SyncPanelProps) {
   const relay = info && !usesIcloud(info);
   const showForm = relay && account.action !== "login";
   const keyAction =
-    info &&
-    usesIcloud(info) &&
-    (account.action === "change" || account.action === "revoke")
-      ? account.action
+    info && usesIcloud(info)
+      ? icloudKeyAction(account.action, props.status.problem)
       : null;
 
   return (
@@ -156,21 +167,28 @@ export function SyncPanel(props: SyncPanelProps) {
         <button
           className="outline"
           disabled={busy}
-          onClick={() => management.removeAccount("disconnect")}
+          onClick={management.signOut}
         >
           <LogOut />
-          {t("disconnectAccount")}
+          {t("signOut")}
         </button>
       )}
       {info && (
         <button
           className="dangerlink"
           disabled={busy}
-          onClick={() => management.removeAccount("erase")}
+          onClick={() => void management.eraseAccount()}
         >
           <Trash2 />
           {t(usesIcloud(info) ? "eraseIcloud" : "eraseAccount")}
         </button>
+      )}
+      {info !== null && management.signingOut && (
+        <SignOutPanel
+          t={t}
+          icloud={usesIcloud(info)}
+          close={management.stayIn}
+        />
       )}
     </div>
   );

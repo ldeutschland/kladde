@@ -855,8 +855,16 @@ pub fn processed(app: &AppHandle, space: Uuid, doc: Uuid) {
     start_upload_soon(app, space);
 }
 
+pub fn account_markers(account: Uuid) -> String {
+    format!("uploaded:{account}:")
+}
+
+pub fn sent_prefix(account: Uuid, space: Uuid) -> String {
+    format!("{}{space}:", account_markers(account))
+}
+
 pub fn upload_marker(access: &Access, id: &str) -> String {
-    format!("uploaded:{}:{}:{id}", access.account, access.space)
+    format!("{}{id}", sent_prefix(access.account, access.space))
 }
 
 type Parts = BTreeMap<Uuid, Option<Uuid>>;

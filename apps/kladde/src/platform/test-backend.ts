@@ -519,6 +519,64 @@ function simulatedDeletion(data: Record<string, Stored>, space: string) {
   keepBooks(books);
 }
 
+const LEAVING = "kladde-test-leaving";
+
+interface SimulatedUnsent {
+  changes?: number;
+  files?: number;
+}
+
+function simulatedRoots(data: Record<string, Stored>) {
+  const books = simulatedBooks();
+  const roots = Object.values(data).filter(
+    (note) => note.kind === "workspace" || note.kind === "drive",
+  );
+  const ofAccount = (note: Stored) =>
+    note.kind === "drive" || books.remote.includes(note.id);
+
+  return {
+    account: roots.filter(ofAccount),
+    others: roots.filter((note) => !ofAccount(note)),
+  };
+}
+
+function simulatedLeaving(data: Record<string, Stored>) {
+  const unsent: Record<string, SimulatedUnsent> = JSON.parse(
+    localStorage.getItem(LEAVING) ?? "{}",
+  );
+  const { account, others } = simulatedRoots(data);
+
+  return {
+    spaces: account.map((note) => {
+      const waiting = unsent[note.kind === "drive" ? "drive" : note.id] ?? {};
+
+      return {
+        id: note.id,
+        title: note.title,
+        drive: note.kind === "drive",
+        changes: waiting.changes ?? 0,
+        files: waiting.files ?? 0,
+      };
+    }),
+    others: others.filter((note) => note.kind === "workspace").length,
+  };
+}
+
+function simulatedSignOut(data: Record<string, Stored>, everything: boolean) {
+  const removed = new Set(
+    simulatedRoots(data)
+      .account.filter((note) => everything || note.kind === "drive")
+      .map((note) => note.id),
+  );
+
+  for (const note of Object.values(data))
+    if (removed.has(note.space)) delete data[note.id];
+  localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+  localStorage.removeItem("kladde-test-sync");
+  localStorage.removeItem(LEAVING);
+  if (everything) localStorage.removeItem(SYNC_BOOKS);
+}
+
 function simulatedLink(link: unknown) {
   const books = simulatedBooks();
 
@@ -944,7 +1002,16 @@ export async function mock<T>(
       break;
     case "device_action":
       if (!simulatedSync()) throw Error("Not connected");
+      if (args.action === "erase") localStorage.removeItem("kladde-test-sync");
       result = args.action === "list" ? ["5f0c2a9e41d7b3c8"] : null;
+      break;
+    case "sign_out_check":
+      if (!simulatedSync()) throw Error("Not connected");
+      result = simulatedLeaving(data);
+      break;
+    case "sign_out":
+      if (!simulatedSync()) throw Error("Not connected");
+      simulatedSignOut(data, args.keep === "nothing");
       break;
     case "phrase":
       result = [TEST_PHRASE.join(" "), 2, 15];

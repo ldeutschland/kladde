@@ -2,7 +2,7 @@ use crate::{
     notebook::vault::Vault,
     sync::{
         icloud::uses_icloud,
-        stored_account::{excluded_here, for_space},
+        stored_account::{confirmed_access, excluded_here, for_space},
     },
 };
 
@@ -108,8 +108,11 @@ async fn watch_loop(app: AppHandle) {
 
 fn without_socket(app: &AppHandle, space: Uuid) -> bool {
     let vault = app.state::<Vault>();
+    let signed_out = confirmed_access(&vault, app).is_ok_and(|access| access.is_none());
 
-    excluded_here(&vault, app, space).unwrap_or(false) || uses_icloud(&vault, app).unwrap_or(false)
+    signed_out
+        || excluded_here(&vault, app, space).unwrap_or(false)
+        || uses_icloud(&vault, app).unwrap_or(false)
 }
 
 async fn watch_space(

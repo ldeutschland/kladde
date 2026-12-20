@@ -176,7 +176,7 @@ export function IcloudForm(props: FormProps) {
 }
 
 export function IcloudKeyForm(
-  props: FormProps & { action: "change" | "revoke" },
+  props: FormProps & { action: "join" | "change" | "revoke" },
 ) {
   const { t, account, icloud, action } = props;
 

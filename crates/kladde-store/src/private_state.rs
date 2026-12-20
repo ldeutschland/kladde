@@ -9,6 +9,9 @@ pub(crate) const CLEAR_STATE: &str = "DELETE FROM private_state WHERE id=?1";
 const KEYS_WITH_PREFIX: &str = "SELECT id FROM private_state WHERE substr(id,1,length(?1))=?1";
 const KEYS_IN_RANGE: &str =
     "SELECT id FROM private_state WHERE id>=?1 AND id<?2 AND substr(id,1,length(?1))=?1";
+const CLEAR_WITH_PREFIX: &str = "DELETE FROM private_state WHERE substr(id,1,length(?1))=?1";
+const CLEAR_IN_RANGE: &str =
+    "DELETE FROM private_state WHERE id>=?1 AND id<?2 AND substr(id,1,length(?1))=?1";
 
 fn prefix_end(prefix: &str) -> Option<String> {
     let last = prefix.chars().last()?;
@@ -62,6 +65,25 @@ impl Store {
 
     pub fn clear_state(&self, key: &str) -> Result<(), Error> {
         self.0.execute(CLEAR_STATE, [key])?;
+
+        Ok(())
+    }
+
+    pub fn clear_states_under(&mut self, prefixes: &[&str]) -> Result<(), Error> {
+        if prefixes.iter().any(|prefix| prefix.is_empty()) {
+            return Err(Error::Invalid);
+        }
+
+        let tx = self.0.transaction()?;
+
+        for prefix in prefixes {
+            match prefix_end(prefix) {
+                Some(end) => tx.execute(CLEAR_IN_RANGE, params![prefix, end])?,
+                None => tx.execute(CLEAR_WITH_PREFIX, [prefix])?,
+            };
+        }
+
+        tx.commit()?;
 
         Ok(())
     }

@@ -94,6 +94,8 @@
     "allow-delete-space",
     "allow-account-info",
     "allow-device-action",
+    "allow-sign-out",
+    "allow-sign-out-check",
     "allow-discard-rescued",
     "allow-repair-sync",
     "allow-sync-watch",

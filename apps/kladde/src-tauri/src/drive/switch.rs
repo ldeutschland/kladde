@@ -22,7 +22,10 @@ const NO_DRIVE: &str = "No Drive on this device";
 const NOT_SYNCED: &str = "Drive not synced";
 const WAITING: &str = "Drive uploads waiting";
 const UNSYNCED: &str = "Drive has unsynced changes";
-const NOT_CONNECTED: &str = "Not connected";
+
+pub(crate) fn forget(store: &Store) -> Result<(), kladde_store::Error> {
+    store.clear_state(OFF_STATE)
+}
 
 pub(super) fn switched_off(store: &Store) -> Result<Option<Uuid>, kladde_store::Error> {
     Ok(store
@@ -113,12 +116,14 @@ fn turn_on(app: &AppHandle, vault: &Vault) -> Result<(), String> {
         return Ok(());
     };
 
-    let account = confirmed_access(vault, app)?.ok_or(NOT_CONNECTED)?.account;
+    let account = confirmed_access(vault, app)?.map(|access| access.account);
 
     vault.access(app, |store| {
-        store.clear_state(&excluded_state(account, drive))?;
+        if let Some(account) = account {
+            store.clear_state(&excluded_state(account, drive))?;
+        }
 
-        store.clear_state(OFF_STATE)
+        forget(store)
     })
 }
 

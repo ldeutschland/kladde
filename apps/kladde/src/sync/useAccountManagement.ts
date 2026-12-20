@@ -1,42 +1,22 @@
 import { useState } from "react";
 import { command } from "../platform/native";
-import { SYNC_OFF } from "./sync";
 import { readableError, usesIcloud, type SyncPanelProps } from "./accountTypes";
-import type { Word } from "../locale/locale";
 import type { SyncAccount } from "./useSyncAccount";
 
-type Removal = "disconnect" | "erase";
-
-const REMOVAL_TEXT: Record<
-  Removal,
-  Record<"relay" | "icloud", [Word, Word]>
-> = {
-  erase: {
-    relay: ["eraseAccountQuestion", "eraseAccountDetail"],
-    icloud: ["eraseIcloudQuestion", "eraseIcloudDetail"],
-  },
-  disconnect: {
-    relay: ["disconnectQuestion", "disconnectDetail"],
-    icloud: ["disconnectQuestion", "disconnectIcloudDetail"],
-  },
-};
-
-function removalQuestion(
-  props: SyncPanelProps,
-  removal: Removal,
-  icloud: boolean,
-) {
+function eraseQuestion(props: SyncPanelProps, icloud: boolean) {
   const { t } = props;
-  const erase = removal === "erase";
-  const [question, detail] = REMOVAL_TEXT[removal][icloud ? "icloud" : "relay"];
 
-  return props.ask(t(question), erase ? "" : undefined, {
-    detail: t(detail),
-    action: t(erase ? "delete" : "remove"),
-    danger: erase,
-    secret: erase,
-    placeholder: erase ? t("password") : undefined,
-  });
+  return props.ask(
+    t(icloud ? "eraseIcloudQuestion" : "eraseAccountQuestion"),
+    "",
+    {
+      detail: t(icloud ? "eraseIcloudDetail" : "eraseAccountDetail"),
+      action: t("delete"),
+      danger: true,
+      secret: true,
+      placeholder: t("password"),
+    },
+  );
 }
 
 export function useAccountManagement(
@@ -45,6 +25,7 @@ export function useAccountManagement(
 ) {
   const { t } = props;
   const [devices, setDevices] = useState<string[]>([]);
+  const [signingOut, setSigningOut] = useState(false);
 
   async function removeDevice() {
     const confirmed = await props.ask(t("revokeQuestion"), undefined, {
@@ -60,37 +41,21 @@ export function useAccountManagement(
     account.chooseAction("revoke");
   }
 
-  function signedOut() {
-    account.setInfo(null);
-    account.setAction("login");
-    account.setPhrase(null);
-    setDevices([]);
-    account.form.current?.reset();
-    props.setStatus(SYNC_OFF);
-  }
+  async function eraseAccount() {
+    const password = await eraseQuestion(props, usesIcloud(account.info));
 
-  async function removeAccount(removal: Removal) {
-    const answer = await removalQuestion(
-      props,
-      removal,
-      usesIcloud(account.info),
-    );
-
-    if (!answer) return;
+    if (!password) return;
     account.setBusy(true);
     account.fail("");
 
     try {
-      await command(
-        "device_action",
-        removal === "erase"
-          ? { action: removal, password: answer }
-          : { action: removal },
-      );
-      signedOut();
+      await command("device_action", { action: "erase", password });
+      await import("../drive/localFiles")
+        .then((files) => files.keepLocalFiles())
+        .catch(() => 0);
+      location.reload();
     } catch (problem) {
       account.fail(readableError(problem, t));
-    } finally {
       account.setBusy(false);
     }
   }
@@ -103,7 +68,10 @@ export function useAccountManagement(
         setDevices(await command("device_action", { action: "list" })),
       ),
     removeDevice,
-    removeAccount,
+    eraseAccount,
+    signingOut,
+    signOut: () => setSigningOut(true),
+    stayIn: () => setSigningOut(false),
   };
 }
 
