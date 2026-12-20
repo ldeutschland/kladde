@@ -1864,6 +1864,10 @@ const copy = {
     "{size} werden Ende-zu-Ende-verschlüsselt hochgeladen und erscheinen auf deinen anderen Geräten.",
     "{size} will be uploaded end-to-end encrypted and show up on your other devices.",
   ],
+  driveAccountUnknown: [
+    "Gerade ließ sich nicht prüfen, ob dein Konto schon eine Drive hat. Versuch es gleich noch einmal.",
+    "Couldn't check whether your account already has a Drive. Try again in a moment.",
+  ],
   driveCopyWord: ["Kopie", "copy"],
   driveMoveTo: ["Verschieben nach …", "Move to …"],
   driveMoveHere: ["Hierher verschieben", "Move here"],

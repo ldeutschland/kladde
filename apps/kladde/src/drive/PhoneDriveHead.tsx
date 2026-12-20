@@ -1,14 +1,15 @@
 import type { KeyboardEvent } from "react";
-import { Check } from "lucide-react";
+import { Check, CloudOff, RefreshCw } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Notebook } from "../notebook/notebook";
-import { Panel } from "../ui/dialog";
+import { Panel, type Ask } from "../ui/dialog";
 import type { MenuEntry as ContextEntry } from "../ui/ContextMenu";
 import { DRIVE_OFFLINE, DRIVE_RECENT, DRIVE_ROOT } from "./driveSteps";
 import type { Guard } from "./guard";
 import { TransfersCapsule } from "./TransfersPanel";
 import { DriveSyncNote } from "./DriveSyncBadge";
 import { IndexingPill } from "./DriveIndexing";
+import { useDriveConnect } from "./useDriveConnect";
 
 const SEGMENTS: [string, "all" | "driveRecent" | "offline"][] = [
   [DRIVE_ROOT, "all"],
@@ -21,6 +22,7 @@ interface HeadProps {
   title: string;
   step: string | null;
   open: (step: string) => void;
+  ask: Ask;
   guard: Guard;
   t: T;
   lang: string;
@@ -46,7 +48,7 @@ function DriveSegments({
   step,
   open,
   t,
-}: Omit<HeadProps, "drive" | "title" | "guard" | "lang">) {
+}: Omit<HeadProps, "drive" | "title" | "ask" | "guard" | "lang">) {
   return (
     <div
       className="segmented drivesegments"
@@ -75,6 +77,29 @@ function DriveSegments({
   );
 }
 
+function PhoneSyncState({ drive, ask, guard, t, lang }: HeadProps) {
+  const sync = useDriveConnect(drive, ask, t, lang);
+
+  if (sync.state !== "local")
+    return <DriveSyncNote drive={drive.id} t={t} guard={guard} />;
+
+  return (
+    <button
+      className="drivesyncnote"
+      data-local
+      disabled={sync.busy}
+      onClick={() => guard(sync.offer)}
+    >
+      {sync.busy ? (
+        <RefreshCw className="spin" aria-hidden="true" />
+      ) : (
+        <CloudOff aria-hidden="true" />
+      )}
+      {sync.busy ? t("syncing") : t("driveOnlyHere") + " · " + t("sync")}
+    </button>
+  );
+}
+
 export function PhoneDriveHead(props: HeadProps) {
   const { drive, title, step, guard, t, lang } = props;
   const segmented = SEGMENTS.some(([target]) => target === step);
@@ -83,7 +108,7 @@ export function PhoneDriveHead(props: HeadProps) {
     <header className="drivephonehead">
       <h1>{title}</h1>
       <div className="drivephonestatus">
-        <DriveSyncNote drive={drive.id} t={t} guard={guard} />
+        <PhoneSyncState {...props} />
         <TransfersCapsule drive={drive} guard={guard} t={t} lang={lang} />
         <IndexingPill
           space={drive.id}

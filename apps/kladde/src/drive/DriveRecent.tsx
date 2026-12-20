@@ -109,6 +109,7 @@ export function DriveRecent(props: RecentProps) {
           title={t("driveRecent")}
           step={step}
           open={props.open}
+          ask={menus.ask}
           guard={guard}
           t={t}
           lang={props.lang}

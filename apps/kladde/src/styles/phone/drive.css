@@ -301,6 +301,9 @@
 .drivesyncnote[data-problem] {
   color: var(--red);
 }
+.drivesyncnote[data-local] {
+  color: var(--accent-text);
+}
 .drivesyncnote svg.lucide {
   width: 14px;
   height: 14px;

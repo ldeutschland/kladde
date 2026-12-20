@@ -115,6 +115,7 @@ export function DriveOffline(props: OfflineProps) {
           title={t("driveOffline")}
           step={step}
           open={props.open}
+          ask={menus.ask}
           guard={guard}
           t={t}
           lang={lang}

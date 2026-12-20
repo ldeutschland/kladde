@@ -115,6 +115,7 @@ interface DriveStatus {
 export const DRIVE_OFF = "Drive switched off here";
 export const TOO_MANY_VERSIONS = "Too many versions";
 export const NO_ROOM = "Not enough space on this device";
+export const ACCOUNT_DRIVE_UNKNOWN = "Could not check the account's Drive";
 
 export async function driveSwitchedOff() {
   const status = await command<DriveStatus>("drive_status");
@@ -194,20 +195,26 @@ export async function openDrive(): Promise<OpenedDrive> {
   return { drive, adopted: adoption.moved.length };
 }
 
+function unknownKind(choice: SyncChoice) {
+  return !choice.local && choice.title === null;
+}
+
 export async function connectDrive(drive: Notebook) {
   const choices = await command<SyncChoice[]>("sync_choices", {
     refresh: true,
   });
-  const remote = choices.find(
-    (choice) => choice.drive && !choice.local && choice.id !== drive.id,
+  const account = choices.find(
+    (choice) => choice.drive && choice.id !== drive.id,
   );
-  const target = remote?.id ?? drive.id;
+
+  if (!account && choices.some(unknownKind)) throw Error(ACCOUNT_DRIVE_UNKNOWN);
+  const target = account?.id ?? drive.id;
 
   await command("exclude_space", { space: target, excluded: false });
-  if (!remote) await command("remote_spaces", { link: drive.id });
+  if (!account) await command("remote_spaces", { link: drive.id });
   await command("sync_now", { space: target });
 
-  return Boolean(remote);
+  return Boolean(account);
 }
 
 export async function eraseItems(drive: Notebook, ids: string[]) {

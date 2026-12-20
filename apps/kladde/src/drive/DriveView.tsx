@@ -567,6 +567,7 @@ function DriveView({
           title={title}
           step={step}
           open={props.open}
+          ask={ask}
           guard={guard}
           t={t}
           lang={lang}
