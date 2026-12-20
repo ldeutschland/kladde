@@ -4,15 +4,18 @@ import { treeParent, type Entry, type Notebook } from "../notebook/notebook";
 import { exportFile } from "../files/attachments";
 import { useAsk } from "../ui/dialog";
 import { copyItems, movedName, nameKey, takenNames } from "./copying";
+import { forgetCopied, rememberCopied, useCopied } from "./driveClipboard";
 import { exportFolder } from "./exporting";
 import {
   NO_ROOM,
   TOO_LARGE,
   driveItem,
+  folderName,
   moveItem,
   renameItem,
   type DriveItem,
 } from "./drive";
+import { oneLevelUp, type Target } from "./moveTargets";
 import { driveStep } from "./driveSteps";
 import type { DriveShown } from "./DrivePreview";
 import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
@@ -52,8 +55,10 @@ export interface DriveActions {
   trash: (ids: string[]) => void;
   move: (ids: string[], target: string | null) => void;
   moveTo: (ids: string[]) => void;
+  levelUp: (ids: string[]) => LevelUp | null;
   duplicate: (ids: string[]) => void;
   copy: (ids: string[]) => void;
+  stopCopying: () => void;
   paste: (target: string | null, moving: boolean) => void;
   copied: number;
   exportFolder: (item: DriveItem) => void;
@@ -68,6 +73,11 @@ export interface DriveActions {
   keepOffline: (ids: string[], on: boolean) => void;
   freeUp: (ids: string[]) => void;
   fixed: (id: string) => boolean;
+}
+
+export interface LevelUp {
+  target: Target;
+  name: string;
 }
 
 function movable(drive: Notebook, ids: string[]) {
@@ -100,6 +110,14 @@ export async function moveAll(
   }
 
   await drive.flush();
+}
+
+function levelUpOf(drive: Notebook, ids: string[], t: T): LevelUp | null {
+  const target = oneLevelUp(drive, movable(drive, ids));
+
+  if (target === undefined) return null;
+
+  return { target, name: folderName(drive, target, t("drive")) };
 }
 
 async function trashAll(drive: Notebook, ids: string[]) {
@@ -202,6 +220,7 @@ export type Announce = (text: string, undo?: () => void) => void;
 export interface ActionContext {
   drive: Notebook;
   folder: string | null;
+  mobile?: boolean;
   open: (step: string) => void;
   uploads: Uploads;
   t: T;
@@ -213,7 +232,7 @@ function counted(t: T, word: Word, count: number) {
   return t(word).replace("{count}", String(count));
 }
 
-function undoable(context: ActionContext, word: Word, step: Step) {
+function offerUndo(context: ActionContext, step: Step, text: string) {
   const { drive, t, guard, announce } = context;
 
   if (!step.length) return;
@@ -223,12 +242,28 @@ function undoable(context: ActionContext, word: Word, step: Step) {
         announce(t("driveUndoChanged"));
     });
 
-  announce(counted(t, word, step.length), undo);
+  announce(text, undo);
+}
+
+function undoable(context: ActionContext, word: Word, step: Step) {
+  offerUndo(context, step, counted(context.t, word, step.length));
+}
+
+function movedNotice(context: ActionContext, step: Step, target: Target) {
+  const { drive, t } = context;
+  const place = folderName(drive, target, t("drive"));
+  const text = counted(t, "driveMovedToast", step.length);
+
+  offerUndo(
+    context,
+    step,
+    text.replace("{name}", () => place),
+  );
 }
 
 function useClipboard(context: ActionContext, busyWith: BusyWith) {
-  const { drive, folder, t, guard } = context;
-  const [copied, setCopied] = useState<string[]>([]);
+  const { drive, folder, mobile, t, guard } = context;
+  const copied = [...useCopied(drive.id)];
   const copyInto = (ids: string[], target: string | null) =>
     busyWith(counted(t, "driveCopying", ids.length), async () => {
       const step = await recordedCreationStep(drive, () =>
@@ -239,20 +274,21 @@ function useClipboard(context: ActionContext, busyWith: BusyWith) {
     });
   const paste = (target: string | null, moving: boolean) => {
     if (!copied.length) return;
+    if (moving || mobile) forgetCopied();
     if (!moving) return copyInto(copied, target);
-    setCopied([]);
     guard(async () => {
       const step = await recordedStep(drive, copied, () =>
         moveAll(drive, copied, target),
       );
 
-      undoable(context, "driveMovedToast", step);
+      movedNotice(context, step, target);
     });
   };
 
   return {
     copied: copied.length,
-    copy: setCopied,
+    copy: (ids: string[]) => rememberCopied(drive.id, ids),
+    stopCopying: forgetCopied,
     duplicate: (ids: string[]) => copyInto(ids, folder),
     paste,
   };
@@ -302,13 +338,14 @@ export function useDriveActions(context: ActionContext) {
           moveAll(drive, ids, target),
         );
 
-        undoable(context, "driveMovedToast", step);
+        movedNotice(context, step, target);
       }),
     moveTo: (ids) => {
       const chosen = movable(drive, ids);
 
       setMoving(chosen.length ? chosen : null);
     },
+    levelUp: (ids) => levelUpOf(drive, ids, t),
     exportFolder: (item) =>
       busyWith(t("driveExporting"), () => exportFolder(drive, item)),
     uploadInto: uploads.into,

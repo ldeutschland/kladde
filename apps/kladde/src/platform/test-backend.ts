@@ -11,6 +11,77 @@ import type { Stored } from "../notebook/notebook";
 interface SimulatedSync {
   error?: string;
   report?: Record<string, unknown>;
+  backend?: "relay" | "icloud";
+}
+
+interface SimulatedIcloud {
+  offered: boolean;
+  account: string;
+  exists: boolean | null;
+}
+
+const ICLOUD = "kladde-test-icloud";
+const TEST_PHRASE = Array.from(
+  { length: 24 },
+  (_, index) => `wort${index + 1}`,
+);
+const WRONG_PASSWORD = "falsches-passwort";
+
+function simulatedIcloud(): SimulatedIcloud {
+  return JSON.parse(
+    localStorage.getItem(ICLOUD) ??
+      '{"offered":false,"account":"unknown","exists":null}',
+  );
+}
+
+interface IcloudInput {
+  action: string;
+  password: string | null;
+  previous: string | null;
+  recovery: string | null;
+  confirm: [string, string];
+}
+
+const ROTATIONS = ["recover", "change", "revoke"];
+
+function icloudRefusal(icloud: SimulatedIcloud, input: IcloudInput) {
+  if (icloud.account !== "available") return "sync:icloud_signed_out";
+  if (input.action === "create" && icloud.exists) return "sync:icloud_exists";
+  if (input.action !== "create" && !icloud.exists) return "sync:icloud_missing";
+  if ([input.password, input.previous].includes(WRONG_PASSWORD))
+    return "sync:icloud_password";
+  if (input.action === "join") return null;
+  if (
+    ["change", "revoke"].includes(input.action) &&
+    input.previous === input.password
+  )
+    return "sync:icloud_same_password";
+  const [first, second] = input.confirm;
+
+  return first === TEST_PHRASE[2] && second === TEST_PHRASE[15]
+    ? null
+    : "Recovery confirmation incorrect";
+}
+
+function simulatedIcloudConnect(input: IcloudInput, space: string) {
+  const icloud = simulatedIcloud();
+  const refusal = icloudRefusal(icloud, input);
+
+  if (refusal) throw new Error(refusal);
+  localStorage.setItem(
+    ICLOUD,
+    JSON.stringify({
+      ...icloud,
+      exists: true,
+      rotated: ROTATIONS.includes(input.action),
+    }),
+  );
+  localStorage.setItem(
+    "kladde-test-sync",
+    JSON.stringify({ backend: "icloud" }),
+  );
+
+  return space;
 }
 
 function simulatedSync(): SimulatedSync | null {
@@ -262,6 +333,7 @@ function simulatedStorage(data: Record<string, Stored>) {
     stored: sizes.reduce((sum, size) => sum + size, 0),
     waiting: 0,
     signed_in: false,
+    icloud: false,
     server: null,
   };
 }
@@ -445,6 +517,64 @@ function simulatedDeletion(data: Record<string, Stored>, space: string) {
   if (books.remote.includes(space) && !books.excluded.includes(space))
     books.excluded.push(space);
   keepBooks(books);
+}
+
+const LEAVING = "kladde-test-leaving";
+
+interface SimulatedUnsent {
+  changes?: number;
+  files?: number;
+}
+
+function simulatedRoots(data: Record<string, Stored>) {
+  const books = simulatedBooks();
+  const roots = Object.values(data).filter(
+    (note) => note.kind === "workspace" || note.kind === "drive",
+  );
+  const ofAccount = (note: Stored) =>
+    note.kind === "drive" || books.remote.includes(note.id);
+
+  return {
+    account: roots.filter(ofAccount),
+    others: roots.filter((note) => !ofAccount(note)),
+  };
+}
+
+function simulatedLeaving(data: Record<string, Stored>) {
+  const unsent: Record<string, SimulatedUnsent> = JSON.parse(
+    localStorage.getItem(LEAVING) ?? "{}",
+  );
+  const { account, others } = simulatedRoots(data);
+
+  return {
+    spaces: account.map((note) => {
+      const waiting = unsent[note.kind === "drive" ? "drive" : note.id] ?? {};
+
+      return {
+        id: note.id,
+        title: note.title,
+        drive: note.kind === "drive",
+        changes: waiting.changes ?? 0,
+        files: waiting.files ?? 0,
+      };
+    }),
+    others: others.filter((note) => note.kind === "workspace").length,
+  };
+}
+
+function simulatedSignOut(data: Record<string, Stored>, everything: boolean) {
+  const removed = new Set(
+    simulatedRoots(data)
+      .account.filter((note) => everything || note.kind === "drive")
+      .map((note) => note.id),
+  );
+
+  for (const note of Object.values(data))
+    if (removed.has(note.space)) delete data[note.id];
+  localStorage.setItem("kladde-test-notes", JSON.stringify(data));
+  localStorage.removeItem("kladde-test-sync");
+  localStorage.removeItem(LEAVING);
+  if (everything) localStorage.removeItem(SYNC_BOOKS);
 }
 
 function simulatedLink(link: unknown) {
@@ -840,12 +970,51 @@ export async function mock<T>(
   let result: unknown;
 
   switch (name) {
-    case "account_info":
+    case "account_info": {
+      const sync = simulatedSync();
+      const icloud = sync?.backend === "icloud";
+
       result =
-        simulatedSync() &&
-        !simulatedBooks().excluded.includes(String(args.space))
-          ? ["https://sync.example.org", "test", args.space ?? "", "device"]
+        sync && !simulatedBooks().excluded.includes(String(args.space))
+          ? [
+              icloud ? "" : "https://sync.example.org",
+              icloud ? "" : "test",
+              args.space ?? "",
+              "device",
+              icloud ? "icloud" : "relay",
+            ]
           : null;
+      break;
+    }
+    case "icloud_status": {
+      const icloud = simulatedIcloud();
+
+      result = args.deep
+        ? icloud
+        : { ...icloud, account: "unknown", exists: null };
+      break;
+    }
+    case "icloud_connect":
+      result = simulatedIcloudConnect(
+        args.input as IcloudInput,
+        String(args.space),
+      );
+      break;
+    case "device_action":
+      if (!simulatedSync()) throw Error("Not connected");
+      if (args.action === "erase") localStorage.removeItem("kladde-test-sync");
+      result = args.action === "list" ? ["5f0c2a9e41d7b3c8"] : null;
+      break;
+    case "sign_out_check":
+      if (!simulatedSync()) throw Error("Not connected");
+      result = simulatedLeaving(data);
+      break;
+    case "sign_out":
+      if (!simulatedSync()) throw Error("Not connected");
+      simulatedSignOut(data, args.keep === "nothing");
+      break;
+    case "phrase":
+      result = [TEST_PHRASE.join(" "), 2, 15];
       break;
     case "sync_choices":
       if (!simulatedSync()) throw Error("Not connected");
@@ -1426,6 +1595,13 @@ export async function mock<T>(
         size: new TextEncoder().encode(text).length,
       }));
       break;
+    case "shared_text":
+      result = simulatedShare(args.id).text;
+      break;
+    case "shared_clip":
+      result = JSON.parse(simulatedShare(args.id).text);
+      break;
+    case "share_import_attachment":
     case "drive_import_shared": {
       const item = simulatedSharedDrive().find(({ id }) => id === args.id);
 
@@ -1469,10 +1645,19 @@ interface SimulatedShare {
   type: string;
   modified: number;
   text: string;
+  share?: unknown;
 }
 
 function simulatedSharedDrive(): SimulatedShare[] {
   return JSON.parse(localStorage.getItem(SHARED_DRIVE) ?? "[]");
+}
+
+function simulatedShare(id: unknown) {
+  const item = simulatedSharedDrive().find((share) => share.id === id);
+
+  if (!item) throw Error("Shared file unreadable");
+
+  return item;
 }
 
 const SIMULATED_DAY_MS = 24 * 60 * 60 * 1000;

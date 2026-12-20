@@ -4,13 +4,14 @@ use uuid::Uuid;
 
 const SPACE_STATE: &str =
     "DELETE FROM private_state WHERE substr(id,1,length(?2))=?2 AND instr(id,':'||?1||':')>0";
-const SPACE_STATE_KINDS: [&str; 6] = [
+const SPACE_STATE_KINDS: [&str; 7] = [
     "asset:",
     "head:",
     "relay:",
     "rescue:",
     "uploaded:",
     "shared-text:",
+    "cloud:",
 ];
 
 const PURGE_SPACE: [&str; 16] = [

@@ -18,6 +18,12 @@ import {
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { syncDetails, syncLabel } from "../sync/sync";
+import {
+  progressDetail,
+  shownProgress,
+  useSyncProgress,
+  withPercent,
+} from "../sync/syncProgress";
 import { useAiOn } from "../ai/aiSwitch";
 import { firstLetter } from "./commands";
 import { RailResizer } from "./Rail";
@@ -92,18 +98,22 @@ export function SyncButton({
   t: T;
   open: () => void;
 }) {
-  const Icon = SYNC_ICONS[sync.shown.phase];
+  const progress = shownProgress(useSyncProgress().get(book.id));
+  const phase = progress ? "syncing" : sync.shown.phase;
+  const Icon = SYNC_ICONS[phase];
   const titleOf = (target: string) =>
     book.pages.get(target)?.title || t("untitled");
+  const details = syncDetails(sync.seen, t, titleOf);
+  const lines = progress ? [progressDetail(t, progress), ...details] : details;
 
   return (
     <button
-      className={"syncstate " + sync.shown.phase}
-      title={syncDetails(sync.seen, t, titleOf).join("\n")}
+      className={"syncstate " + phase}
+      title={lines.join("\n")}
       onClick={open}
     >
-      <Icon className={sync.shown.phase === "syncing" ? "spin" : undefined} />
-      {syncLabel(sync.shown, t)}
+      <Icon className={phase === "syncing" ? "spin" : undefined} />
+      {progress ? withPercent(t, progress) : syncLabel(sync.shown, t)}
     </button>
   );
 }

@@ -24,6 +24,11 @@ use std::{
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
+pub use routing::{Content, Routing};
+
+pub mod contents;
+mod routing;
+
 const MAX_SHARED_ITEMS: usize = 64;
 const PARTIAL: &str = ".partial";
 const PARTIAL_LIFETIME: Duration = Duration::from_secs(60 * 60);
@@ -40,6 +45,8 @@ struct Header {
     media: String,
     size: u64,
     modified: i64,
+    #[serde(default)]
+    share: Option<Routing>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -50,6 +57,16 @@ pub struct SharedDriveItem {
     pub media: String,
     pub size: u64,
     pub modified: i64,
+    pub share: Option<Routing>,
+}
+
+impl SharedDriveItem {
+    pub fn holds(&self, content: Content) -> bool {
+        self.share
+            .as_ref()
+            .map_or(Content::File, |share| share.content)
+            == content
+    }
 }
 
 pub(super) fn largest_file() -> u64 {
@@ -67,15 +84,19 @@ pub(super) fn item_of(id: Uuid, header: &[u8]) -> Option<SharedDriveItem> {
         String::new()
     };
 
-    (1..=MAX_SHARE_BYTES)
-        .contains(&header.size)
-        .then_some(SharedDriveItem {
-            id,
-            name,
-            media,
-            size: header.size,
-            modified: header.modified.max(0),
-        })
+    let fits = header
+        .share
+        .as_ref()
+        .is_none_or(|share| share.fits(header.size));
+
+    (fits && (1..=MAX_SHARE_BYTES).contains(&header.size)).then_some(SharedDriveItem {
+        id,
+        name,
+        media,
+        size: header.size,
+        modified: header.modified.max(0),
+        share: header.share,
+    })
 }
 
 fn shared_id(name: &str) -> Option<Uuid> {
@@ -178,7 +199,11 @@ fn import_from(
         return Err(NOT_A_FILE.into());
     }
 
-    let (_, mut reader) = reader(folder, key, id)?;
+    let (item, mut reader) = reader(folder, key, id)?;
+
+    if !item.holds(Content::File) {
+        return Err(UNREADABLE.into());
+    }
 
     store_parts(app, &vault, space, doc, &mut reader)
 }
@@ -240,6 +265,9 @@ pub async fn drive_import_shared(
 pub fn finish_shared_drive_item(id: Uuid) -> Result<(), String> {
     inbox::finish(id)
 }
+
+#[cfg(test)]
+mod routing_tests;
 
 #[cfg(test)]
 mod tests;

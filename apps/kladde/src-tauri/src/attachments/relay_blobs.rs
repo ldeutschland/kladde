@@ -1,4 +1,5 @@
 use super::{
+    cloud_parts::{get_sealed, get_watched},
     encrypted_files::{
         Blob, Local, content_hash, decrypt_local, store_locally, stored_in, unwrap_file_key,
     },
@@ -7,25 +8,26 @@ use super::{
     uploads::upload_marker,
 };
 
-use crate::{notebook::vault::Vault, sync::stored_account::for_space};
+use crate::{
+    notebook::vault::Vault,
+    sync::{
+        icloud::{AppBackend, backend},
+        stored_account::for_space,
+    },
+};
+
 use kladde_protocol::{MAX_ENCODED_ATTACHMENT, decode_attachment, encode};
 use kladde_store::Listing;
-use kladde_sync::account::Access;
+use kladde_sync::{Backend, account::Access, transfer_time};
 use std::time::Duration;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-const TRANSFER_START: Duration = Duration::from_secs(30);
-const SLOWEST_BYTES_PER_SECOND: usize = 32 * 1024;
 const STALL_LIMIT: Duration = Duration::from_secs(30);
 const DOWNLOAD_FAILED: &str = "Download failed";
 const DOWNLOAD_DENIED: &str = "Download denied";
 const INVALID_BLOB: &str = "Invalid blob";
 const BLOB_TOO_LARGE: &str = "Blob too large";
-
-pub fn transfer_time(bytes: usize) -> Duration {
-    TRANSFER_START + Duration::from_secs((bytes / SLOWEST_BYTES_PER_SECOND) as u64)
-}
 
 pub fn endpoint(access: &Access, id: Uuid) -> Result<url::Url, String> {
     kladde_sync::Origin::parse(&access.origin)
@@ -194,11 +196,16 @@ async fn receive_up_to(
 }
 
 pub async fn fetch_bytes(
-    client: &reqwest::Client,
+    backend: &AppBackend,
     access: &Access,
     id: Uuid,
 ) -> Result<Vec<u8>, String> {
-    receive(request(client, access, id).await?, |_| {}).await
+    match backend {
+        Backend::Relay(client) => receive(request(client, access, id).await?, |_| {}).await,
+        Backend::Cloud(remote) => get_sealed(remote, access, id, MAX_ENCODED_ATTACHMENT)
+            .await
+            .map_err(|refusal| refusal.reason().into()),
+    }
 }
 
 async fn receive_watched(
@@ -220,34 +227,58 @@ async fn receive_watched(
 }
 
 async fn fetch_part_bytes(
-    client: &reqwest::Client,
+    backend: &AppBackend,
     access: &Access,
     id: Uuid,
     doc: Uuid,
 ) -> Result<Vec<u8>, String> {
+    let client = match backend {
+        Backend::Relay(client) => client,
+        Backend::Cloud(remote) => {
+            return get_watched(remote, access, doc, id)
+                .await
+                .map_err(|refusal| refusal.reason().into());
+        }
+    };
+
     let response = request(client, access, id).await?;
 
     receive_watched(response, access.space, doc, id).await
 }
 
 pub async fn fetch_blob(
-    client: &reqwest::Client,
+    backend: &AppBackend,
     access: &Access,
     id: Uuid,
     doc: Uuid,
 ) -> Result<Local, String> {
-    let bytes = fetch_part_bytes(client, access, id, doc).await?;
+    let bytes = fetch_part_bytes(backend, access, id, doc).await?;
 
     opened_blob(access, id, doc, &bytes)
 }
 
 pub async fn fetch_small_blob(
-    client: &reqwest::Client,
+    backend: &AppBackend,
     access: &Access,
     id: Uuid,
     doc: Uuid,
     limit: usize,
 ) -> Result<Local, SmallFetch> {
+    let client = match backend {
+        Backend::Relay(client) => client,
+        Backend::Cloud(remote) => {
+            let bytes =
+                get_sealed(remote, access, id, limit)
+                    .await
+                    .map_err(|refusal| match refusal {
+                        Refusal::Missing => SmallFetch::Missing,
+                        _ => SmallFetch::Failed,
+                    })?;
+
+            return opened_blob(access, id, doc, &bytes).map_err(|_| SmallFetch::Invalid);
+        }
+    };
+
     transfer_gate::pass().await;
     let response = client
         .get(endpoint(access, id).map_err(|_| SmallFetch::Failed)?)
@@ -312,32 +343,46 @@ fn verified(local: Local, doc: Uuid, id: Uuid, listing: Listing) -> Result<Local
 }
 
 pub async fn download_blob(
-    client: &reqwest::Client,
+    backend: &AppBackend,
     access: &Access,
     id: Uuid,
     doc: Uuid,
     listing: Listing,
 ) -> Result<Local, String> {
-    let local = fetch_blob(client, access, id, doc).await?;
+    let local = fetch_blob(backend, access, id, doc).await?;
 
     verified(local, doc, id, listing)
 }
 
-pub async fn download_checked(
+async fn relay_checked_bytes(
     client: &reqwest::Client,
+    access: &Access,
+    id: Uuid,
+    doc: Uuid,
+) -> Result<Vec<u8>, Refusal> {
+    let url = endpoint(access, id).map_err(|_| Refusal::Invalid)?;
+    let response = send_get(client, access, url).await?;
+
+    receive_watched(response, access.space, doc, id)
+        .await
+        .map_err(|reason| match reason.as_str() {
+            BLOB_TOO_LARGE => Refusal::Invalid,
+            _ => Refusal::Unreachable,
+        })
+}
+
+pub async fn download_checked(
+    backend: &AppBackend,
     access: &Access,
     id: Uuid,
     doc: Uuid,
     listing: Listing,
 ) -> Result<Local, Refusal> {
-    let url = endpoint(access, id).map_err(|_| Refusal::Invalid)?;
-    let response = send_get(client, access, url).await?;
-    let bytes = receive_watched(response, access.space, doc, id)
-        .await
-        .map_err(|reason| match reason.as_str() {
-            BLOB_TOO_LARGE => Refusal::Invalid,
-            _ => Refusal::Unreachable,
-        })?;
+    let bytes = match backend {
+        Backend::Relay(client) => relay_checked_bytes(client, access, id, doc).await?,
+        Backend::Cloud(remote) => get_watched(remote, access, doc, id).await?,
+    };
+
     let local = opened_blob(access, id, doc, &bytes).map_err(|_| Refusal::Invalid)?;
 
     verified(local, doc, id, listing).map_err(|_| Refusal::Invalid)
@@ -353,8 +398,8 @@ pub async fn fetch_for_backup(
     let account = for_space(vault, app, space)
         .map_err(|_| "Backup needs the sync connection to retrieve missing attachments")?;
     let listing = vault.access(app, |store| store.blob_listing(space, doc, id))?;
-    let client = kladde_sync::http().map_err(|e| e.to_string())?;
-    let local = download_blob(&client, &account, id, doc, listing).await?;
+    let backend = backend(vault, app)?;
+    let local = download_blob(&backend, &account, id, doc, listing).await?;
     let bytes = encode(&local).map_err(|_| "Invalid attachment")?;
 
     if keep {

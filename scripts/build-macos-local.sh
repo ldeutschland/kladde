@@ -37,6 +37,10 @@ else
     echo "KLADDE_MAC_PROVISIONING_PROFILE braucht APPLE_TEAM_ID." >&2
     exit 1
   fi
+  if [ -n "${KLADDE_ICLOUD_CONTAINER:-}" ]; then
+    echo "KLADDE_ICLOUD_CONTAINER braucht APPLE_TEAM_ID und KLADDE_MAC_PROVISIONING_PROFILE." >&2
+    exit 1
+  fi
   pnpm --filter kladde exec tauri build --bundles app
 fi
 app="${CARGO_TARGET_DIR:-target}/release/bundle/macos/Kladde.app"

@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { ChevronRight, Folder, FolderOpen, HardDrive } from "lucide-react";
 import type { T } from "../locale/locale";
-import { treeParent, type Notebook } from "../notebook/notebook";
-import { driveItem, folderTrail, type DriveItem } from "./drive";
+import type { Notebook } from "../notebook/notebook";
+import { folderTrail, type DriveItem } from "./drive";
 import type { DriveActions } from "./driveActions";
 import { DRIVE_ROOT, driveStep } from "./driveSteps";
 import { useDropTarget, type Dropping } from "./DriveList";
-
-type FolderIndex = Map<string | null, DriveItem[]>;
+import { folderIndex, type FolderIndex } from "./folderIndex";
 
 interface TreeProps {
   drive: Notebook;
@@ -24,28 +23,6 @@ interface NodeProps {
   expanded: ReadonlySet<string>;
   toggle: (id: string) => void;
   props: TreeProps;
-}
-
-function folderIndex(drive: Notebook, lang: string): FolderIndex {
-  const index: FolderIndex = new Map();
-  const collator = new Intl.Collator(lang, { numeric: true });
-
-  for (const page of drive.pages.values()) {
-    const item = page.kind === "folder" && !page.archived && driveItem(page);
-
-    if (!item) continue;
-    const parent = treeParent(drive.pages, page);
-    const siblings = index.get(parent);
-
-    if (siblings) siblings.push(item);
-    else index.set(parent, [item]);
-  }
-
-  index.forEach((folders) =>
-    folders.sort((a, b) => collator.compare(a.name, b.name)),
-  );
-
-  return index;
 }
 
 function useExpanded(drive: Notebook, folder: string | null) {

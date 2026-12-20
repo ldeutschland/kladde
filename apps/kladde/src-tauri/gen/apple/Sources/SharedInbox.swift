@@ -3,7 +3,7 @@ import Foundation
 @_cdecl("kladde_share_read")
 func shareRead(_ folder: Int32, _ name: UnsafePointer<CChar>, _ output: UnsafeMutableRawPointer,
                _ copy: @convention(c) (UnsafeMutableRawPointer, UnsafePointer<UInt8>?, Int) -> Void) -> Bool {
-    guard let place = ShareFolder(rawValue: folder) else { return false }
+    guard let place = ShareFolder(rawValue: folder), place != .catalog else { return false }
     do {
         let id = String(cString: name)
         let data: Data
@@ -19,7 +19,8 @@ func shareRead(_ folder: Int32, _ name: UnsafePointer<CChar>, _ output: UnsafeMu
 
 @_cdecl("kladde_share_remove")
 func shareRemove(_ folder: Int32, _ name: UnsafePointer<CChar>) -> Bool {
-    guard let place = ShareFolder(rawValue: folder), let uuid = UUID(uuidString: String(cString: name)) else { return false }
+    guard let place = ShareFolder(rawValue: folder), place != .catalog,
+          let uuid = UUID(uuidString: String(cString: name)) else { return false }
     do {
         try ShareQueue.remove(uuid, from: place)
         return true
@@ -45,4 +46,13 @@ func shareDriveKey(_ output: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Bo
         output.update(from: base.assumingMemoryBound(to: UInt8.self), count: capacity)
         return true
     }
+}
+
+@_cdecl("kladde_share_catalog_write")
+func shareCatalogWrite(_ bytes: UnsafePointer<UInt8>?, _ length: Int) -> Bool {
+    guard let bytes, length > 0 else { return false }
+    do {
+        try ShareCatalog.write(Data(bytes: bytes, count: length))
+        return true
+    } catch { return false }
 }

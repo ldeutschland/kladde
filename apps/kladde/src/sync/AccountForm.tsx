@@ -60,7 +60,7 @@ function PasswordFields({ t, action }: { t: T; action: SyncAction }) {
   );
 }
 
-function PhraseCheck({ t, phrase }: { t: T; phrase: RecoveryPhrase }) {
+export function PhraseCheck({ t, phrase }: { t: T; phrase: RecoveryPhrase }) {
   return (
     <div className="phrasebox">
       <h3>{t("recovery")}</h3>

@@ -91,9 +91,6 @@ body:has(.phone) .snapshotlist small {
 body:has(.phone) .snapshotlist li > svg.lucide {
   display: none;
 }
-body:has(.phone) .snapshotlist .grow {
-  white-space: normal;
-}
 body:has(.phone) .snapshotlist button {
   padding: 6px 10px;
   font-size: 15px;

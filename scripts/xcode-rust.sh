@@ -29,5 +29,9 @@ if [ "${KLADDE_PREBUILT_SIM:-0}" = 1 ]; then
   cp "${KLADDE_STATIC_LIBRARY:?}" "$dest/libapp.a"
   exit 0
 fi
+container=$(plutil -extract 'com\.apple\.developer\.icloud-container-identifiers.0' raw -o - "$SRCROOT/${CODE_SIGN_ENTITLEMENTS:-}" 2>/dev/null || true)
+if [ -n "$container" ]; then
+  export KLADDE_ICLOUD_CONTAINER="$container"
+fi
 cd "$repo/apps/kladde"
 pnpm exec tauri ios xcode-script --platform "$PLATFORM_DISPLAY_NAME" --sdk-root "$SDKROOT" --framework-search-paths "$FRAMEWORK_SEARCH_PATHS" --header-search-paths "$HEADER_SEARCH_PATHS" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "$CONFIGURATION" $ARCHS

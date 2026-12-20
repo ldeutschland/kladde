@@ -714,18 +714,44 @@ const copy = {
   changePassword: ["Passwort ändern", "Change password"],
   oldPassword: ["Bisheriges Passwort", "Current password"],
   devices: ["Geräte", "Devices"],
-  disconnectAccount: [
-    "Konto von diesem Gerät entfernen",
-    "Remove account from this device",
+  signOut: ["Abmelden", "Sign out"],
+  signOutQuestion: ["Abmelden?", "Sign out?"],
+  signOutDetail: [
+    "Die Synchronisierung endet auf diesem Gerät. Auf dem Server bleibt alles erhalten und kommt zurück, wenn du dich wieder anmeldest.",
+    "Sync stops on this device. Everything stays on the server and comes back when you sign in again.",
   ],
-  disconnectQuestion: [
-    "Sync-Konto von diesem Gerät entfernen?",
-    "Remove the sync account from this device?",
+  signOutIcloudDetail: [
+    "Die Synchronisierung endet auf diesem Gerät. In iCloud bleibt alles erhalten und kommt zurück, wenn du dich wieder verbindest.",
+    "Sync stops on this device. Everything stays in iCloud and comes back when you connect again.",
   ],
-  disconnectDetail: [
-    "Die Synchronisierung endet auf diesem Gerät. Du kannst deine lokalen Notizbücher weiter bearbeiten und dich später erneut anmelden. Dein Konto und deine Notizbücher auf dem Server bleiben erhalten.",
-    "Sync stops on this device. You can keep editing your local notebooks and sign in again later. Your account and notebooks on the server are preserved.",
+  signOutKeep: ["Auf diesem Gerät", "On this device"],
+  signOutKeepNotebooks: ["Notizbücher behalten", "Keep notebooks"],
+  signOutKeepNothing: ["Alles entfernen", "Remove everything"],
+  signOutNotebooksHint: [
+    "Die Notizbücher bleiben hier und lassen sich ohne Konto bearbeiten. Die Drive wird von diesem Gerät entfernt.",
+    "The notebooks stay here and can be edited without an account. The Drive is removed from this device.",
   ],
+  signOutNothingHint: [
+    "Notizbücher und Drive dieses Kontos werden von diesem Gerät gelöscht. Notizbücher, die nie synchronisiert wurden, bleiben.",
+    "The account's notebooks and Drive are deleted from this device. Notebooks that never synced stay.",
+  ],
+  signOutNothingFresh: [
+    "Notizbücher und Drive dieses Kontos werden von diesem Gerät gelöscht. Danach startet Kladde wie beim ersten Mal.",
+    "The account's notebooks and Drive are deleted from this device. Kladde then starts as it did the first time.",
+  ],
+  signOutChecking: ["Wird geprüft …", "Checking …"],
+  signOutUnsent: [
+    "Noch nicht hochgeladen und beim Abmelden verloren:",
+    "Not uploaded yet and lost when you sign out:",
+  ],
+  signOutUnsentHint: [
+    "Warte, bis alles hochgeladen ist, oder melde dich trotzdem ab.",
+    "Wait until everything is uploaded, or sign out anyway.",
+  ],
+  signOutChange: ["{n} Änderung", "{n} change"],
+  signOutChanges: ["{n} Änderungen", "{n} changes"],
+  signOutFile: ["{n} Datei", "{n} file"],
+  signOutFiles: ["{n} Dateien", "{n} files"],
   eraseAccount: [
     "Konto und Serverdaten löschen",
     "Delete account and server data",
@@ -745,7 +771,8 @@ const copy = {
   ai: ["KI", "AI"],
   trash: ["Papierkorb", "Trash"],
   local: ["Lokal starten", "Start locally"],
-  connect: ["Mit Sync-Server verbinden", "Connect to sync server"],
+  ownServer: ["Eigener Kladde-Server", "Own Kladde server"],
+  syncWithIcloud: ["Mit iCloud synchronisieren", "Sync with iCloud"],
   welcome: ["Ein Platz für deine Gedanken.", "A place for your thoughts."],
   loading: ["Wird geladen …", "Loading …"],
   intro: [
@@ -905,6 +932,13 @@ const copy = {
   login: ["Anmelden", "Sign in"],
   sync: ["Synchronisieren", "Sync"],
   syncing: ["Synchronisiert …", "Syncing…"],
+  syncingPercent: ["Synchronisiert … {percent} %", "Syncing… {percent}%"],
+  syncPercent: ["{percent} %", "{percent}%"],
+  syncProgressDetail: [
+    "{done} von {total} Änderungen abgeglichen",
+    "{done} of {total} changes synced",
+  ],
+  syncPaused: ["Kurz pausiert", "Paused briefly"],
   connected: ["Verbunden", "Connected"],
   synced: ["Synchronisiert", "Synced"],
   syncOffline: ["Offline", "Offline"],
@@ -938,8 +972,8 @@ const copy = {
     "Server unreachable. Your changes stay on this device and are sent automatically once the connection is back.",
   ],
   syncBusyDetail: [
-    "Der Server ist gerade ausgelastet. Deine Änderungen bleiben auf diesem Gerät und werden gleich automatisch übertragen.",
-    "The server is busy right now. Your changes stay on this device and are sent automatically in a moment.",
+    "Der Sync-Dienst ist gerade ausgelastet. Deine Änderungen bleiben auf diesem Gerät und werden gleich automatisch übertragen.",
+    "The sync service is busy right now. Your changes stay on this device and are sent automatically in a moment.",
   ],
   syncAuthDetail: [
     "Die Anmeldung dieses Geräts gilt nicht mehr, etwa nach einem Passwortwechsel auf einem anderen Gerät. Melde dich neu an – lokale Änderungen bleiben erhalten.",
@@ -1001,6 +1035,10 @@ const copy = {
     "This device syncs the notebooks that are switched on, even when they are not open. Switching one off only excludes it here – nothing is deleted.",
   ],
   bookArriving: ["Wird heruntergeladen …", "Downloading …"],
+  bookArrivingPercent: [
+    "Wird heruntergeladen … {percent} %",
+    "Downloading… {percent}%",
+  ],
   bookExcludedHere: [
     "Auf diesem Gerät ausgeschlossen",
     "Excluded on this device",
@@ -1479,6 +1517,10 @@ const copy = {
     "Dafür werden alle Kontoschlüssel erneuert. Das entfernte Gerät kennt die neuen Schlüssel nicht; alle anderen Geräte müssen sich danach neu anmelden.",
     "All account keys are renewed for this. The removed device does not know the new keys; all other devices have to sign in again afterwards.",
   ],
+  icloudRevokeDetail: [
+    "Entferne das Gerät zuerst aus deinem Apple Account: Solange es dort angemeldet ist, kann es weiter in iCloud schreiben und den Schlüsselwechsel blockieren. Danach werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an.",
+    "First remove the device from your Apple Account: while it is signed in there, it can keep writing to iCloud and block the key change. Then all account keys are renewed, and you choose a new Kladde password. The removed device knows neither; all other devices sign in again with the new password afterwards.",
+  ],
   removeDevice: ["Gerät entfernen", "Remove device"],
   signInAgain: ["Neu anmelden", "Sign in again"],
   rekeyNotice: [
@@ -1490,8 +1532,8 @@ const copy = {
     "Delete account and server data?",
   ],
   eraseAccountDetail: [
-    "Das Konto und alle verschlüsselten Daten auf dem Server werden gelöscht. Die Notizbücher auf diesem Gerät bleiben erhalten. Gib zur Bestätigung dein Passwort ein.",
-    "The account and all encrypted data on the server are deleted. Notebooks on this device stay. Enter your password to confirm.",
+    "Das Konto und alle verschlüsselten Daten auf dem Server werden gelöscht. Notizbücher und heruntergeladene Drive-Dateien bleiben auf diesem Gerät, alles andere ist danach weg. Gib zur Bestätigung dein Passwort ein.",
+    "The account and all encrypted data on the server are deleted. Notebooks and downloaded Drive files stay on this device; everything else is gone. Enter your password to confirm.",
   ],
   moveBookQuestion: [
     "Seite in anderes Notizbuch verschieben?",
@@ -1720,8 +1762,15 @@ const copy = {
   driveSize: ["Größe", "Size"],
   drivePreparing: ["Dateien werden vorbereitet …", "Preparing files …"],
   driveInbox: ["Eingang", "Inbox"],
-  driveSharedOne: ["1 Datei in „Eingang“", "1 file in “Inbox”"],
-  driveSharedMany: ["{count} Dateien in „Eingang“", "{count} files in “Inbox”"],
+  sharedFiled: ["In „{place}“ gesichert", "Saved to “{place}”"],
+  sharedFiledMany: [
+    "{count} Elemente in „{place}“ gesichert",
+    "{count} items saved to “{place}”",
+  ],
+  sharedFiledSeveral: [
+    "{count} geteilte Elemente abgelegt",
+    "{count} shared items filed",
+  ],
   driveSharedWaiting: [
     "Geteilte Dateien warten, bis die Drive auf diesem Gerät eingeschaltet ist.",
     "Shared files are waiting until the Drive is turned on on this device.",
@@ -1815,11 +1864,29 @@ const copy = {
     "{size} werden Ende-zu-Ende-verschlüsselt hochgeladen und erscheinen auf deinen anderen Geräten.",
     "{size} will be uploaded end-to-end encrypted and show up on your other devices.",
   ],
+  driveAccountUnknown: [
+    "Gerade ließ sich nicht prüfen, ob dein Konto schon eine Drive hat. Versuch es gleich noch einmal.",
+    "Couldn't check whether your account already has a Drive. Try again in a moment.",
+  ],
   driveCopyWord: ["Kopie", "copy"],
   driveMoveTo: ["Verschieben nach …", "Move to …"],
   driveMoveHere: ["Hierher verschieben", "Move here"],
-  driveNoSubfolders: ["Keine Unterordner", "No subfolders"],
+  driveMoveUp: ["Nach „{name}“ verschieben", "Move to “{name}”"],
+  driveFindFolder: ["Ordner suchen", "Find a folder"],
+  driveCurrentPlace: ["Aktueller Ort", "Current location"],
+  driveMoveDestination: ["Ziel", "Destination"],
+  driveNewFolderIn: ["In „{name}“", "In “{name}”"],
+  driveQuotedName: ["„{name}“", "“{name}”"],
   driveStorageServer: ["Auf dem Server", "On the server"],
+  driveStorageIcloud: ["In iCloud", "In iCloud"],
+  driveIcloudUnknown: [
+    "iCloud ist gerade nicht erreichbar.",
+    "iCloud cannot be reached right now.",
+  ],
+  driveIcloudFreeHint: [
+    "Wie viel iCloud-Speicher noch frei ist, zeigen die iCloud-Einstellungen deines Geräts.",
+    "Your device’s iCloud settings show how much iCloud storage is left.",
+  ],
   driveStorageAccount: ["Konto", "Account"],
   driveStorageUsed: ["{used} belegt", "{used} used"],
   driveStorageUsedOf: ["{used} von {quota} belegt", "{used} of {quota} used"],
@@ -2198,8 +2265,13 @@ const copy = {
     "{count} nicht fertig hochgeladen und daher endgültig gelöscht",
     "Deleted {count} that had not finished uploading",
   ],
-  driveMovedToast: ["{count} verschoben", "Moved {count}"],
+  driveMovedToast: [
+    "{count} nach „{name}“ verschoben",
+    "Moved {count} to “{name}”",
+  ],
   driveCopiedToast: ["{count} kopiert", "Copied {count}"],
+  driveCopied: ["Kopiert", "Copied"],
+  drivePasteHere: ["Hier einfügen", "Paste here"],
   driveRestoredToast: ["{count} wiederhergestellt", "Restored {count}"],
   driveUndone: ["Rückgängig gemacht", "Undone"],
   driveTransfersDone: ["Übertragungen abgeschlossen", "Transfers finished"],
@@ -2294,6 +2366,96 @@ const copy = {
   menuBarClosed: [
     "Kladde läuft nicht. Starte Kladde, um dein Drive zu synchronisieren.",
     "Kladde is not running. Start Kladde to sync your Drive.",
+  ],
+  icloud: ["iCloud", "iCloud"],
+  syncDestination: ["Synchronisieren über", "Sync through"],
+  icloudAccountLabel: [
+    "iCloud-Konto dieses Geräts",
+    "This device's iCloud account",
+  ],
+  icloudIntro: [
+    "Kladde speichert deine Notizbücher und Dateien Ende-zu-Ende-verschlüsselt in deinem iCloud. Apple sieht nur verschlüsselte Daten.",
+    "Kladde stores your notebooks and files end-to-end encrypted in your iCloud. Apple only sees encrypted data.",
+  ],
+  icloudSetUp: ["iCloud-Sync einrichten", "Set up iCloud sync"],
+  icloudJoin: ["Mit iCloud verbinden", "Connect with iCloud"],
+  icloudRecover: [
+    "Mit Wiederherstellungsschlüssel verbinden",
+    "Connect with recovery key",
+  ],
+  icloudPasswordHint: [
+    "Dieses Kladde-Passwort schützt deine Daten auch gegenüber Apple. Nimm mindestens 12 Zeichen, besser einen langen Satz, und bewahre den Wiederherstellungsschlüssel gut auf.",
+    "This Kladde password protects your data from Apple too. Use at least 12 characters, ideally a long sentence, and keep the recovery key safe.",
+  ],
+  icloudExistingHint: [
+    "In deinem iCloud liegen schon Kladde-Daten. Gib das Kladde-Passwort ein, das du beim Einrichten gewählt hast.",
+    "Your iCloud already holds Kladde data. Enter the Kladde password you chose when you set it up.",
+  ],
+  icloudChecking: ["iCloud wird geprüft …", "Checking iCloud …"],
+  icloudSignedOut: [
+    "Melde dich in den Systemeinstellungen bei iCloud an, um iCloud-Sync zu nutzen.",
+    "Sign in to iCloud in System Settings to use iCloud sync.",
+  ],
+  icloudRestricted: [
+    "iCloud ist auf diesem Gerät eingeschränkt.",
+    "iCloud is restricted on this device.",
+  ],
+  icloudUnavailableNow: [
+    "iCloud ist gerade nicht erreichbar. Versuch es gleich noch einmal.",
+    "iCloud is not reachable right now. Try again in a moment.",
+  ],
+  eraseIcloud: [
+    "Kladde-Daten in iCloud löschen",
+    "Delete Kladde data in iCloud",
+  ],
+  eraseIcloudQuestion: [
+    "Kladde-Daten in iCloud löschen?",
+    "Delete Kladde data in iCloud?",
+  ],
+  eraseIcloudDetail: [
+    "Alle verschlüsselten Kladde-Daten in deinem iCloud werden gelöscht, für alle deine Geräte. Notizbücher und heruntergeladene Drive-Dateien bleiben auf diesem Gerät, alles andere ist danach weg. Gib zur Bestätigung dein Kladde-Passwort ein.",
+    "All encrypted Kladde data in your iCloud is deleted, for all your devices. Notebooks and downloaded Drive files stay on this device; everything else is gone. Enter your Kladde password to confirm.",
+  ],
+  syncIcloudExistsDetail: [
+    "In deinem iCloud liegen schon Kladde-Daten. Verbinde dich stattdessen mit deinem Kladde-Passwort.",
+    "Your iCloud already holds Kladde data. Connect with your Kladde password instead.",
+  ],
+  syncIcloudMissingDetail: [
+    "In deinem iCloud liegen noch keine Kladde-Daten. Richte iCloud-Sync zuerst ein.",
+    "Your iCloud holds no Kladde data yet. Set up iCloud sync first.",
+  ],
+  syncIcloudPasswordDetail: [
+    "Passwort oder Wiederherstellungsschlüssel stimmt nicht.",
+    "The password or recovery key is not correct.",
+  ],
+  syncIcloudPasswordShortDetail: [
+    "Das Passwort braucht mindestens 12 Zeichen.",
+    "The password needs at least 12 characters.",
+  ],
+  syncIcloudSignedOutDetail: [
+    "Dieses Gerät ist nicht bei iCloud angemeldet, oder es ist ein anderer Apple Account angemeldet als beim Einrichten. Melde dich in den Systemeinstellungen mit dem bisherigen Apple Account an, oder trenne iCloud-Sync und richte es für den neuen neu ein.",
+    "This device is not signed in to iCloud, or a different Apple Account is signed in than at setup. Sign in with the previous Apple Account in System Settings, or disconnect iCloud sync and set it up again for the new one.",
+  ],
+  syncIcloudResetDetail: [
+    "Kladdes Daten in iCloud wurden gelöscht, etwa in der iCloud-Speicherverwaltung. Deine Daten auf diesem Gerät sind noch da. Trenne iCloud und richte es neu ein, um sie wieder hochzuladen.",
+    "Kladde's data in iCloud was deleted, for example in iCloud storage settings. Your data on this device is still here. Disconnect iCloud and set it up again to upload it.",
+  ],
+  syncIcloudRekeyedDetail: [
+    "Die Schlüssel wurden auf einem anderen Gerät geändert. Verbinde dich erneut mit dem aktuellen Kladde-Passwort.",
+    "The keys were changed on another device. Connect again with the current Kladde password.",
+  ],
+  syncIcloudBusyKeysDetail: [
+    "Die Schlüssel werden gerade auf einem anderen Gerät geändert. Versuch es gleich noch einmal.",
+    "The keys are being changed on another device. Try again in a moment.",
+  ],
+  icloudReconnect: ["Erneut mit iCloud verbinden", "Connect with iCloud again"],
+  syncIcloudSamePasswordDetail: [
+    "Wähle ein neues Kladde-Passwort, das sich vom bisherigen unterscheidet. Nur so kommt ein entferntes Gerät nicht wieder hinein.",
+    "Choose a new Kladde password that differs from the current one. Only then can a removed device not get back in.",
+  ],
+  syncRelayConnectedDetail: [
+    "Trenne zuerst die Verbindung zum Kladde-Server.",
+    "Disconnect from the Kladde server first.",
   ],
 } as const;
 

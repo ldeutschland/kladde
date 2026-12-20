@@ -8,7 +8,8 @@ use super::report::{
 };
 
 use super::{Local, local_error};
-use crate::{Cursor, Error, Socket, Writing, account::Access};
+use crate::remote::{Channel, Remote};
+use crate::{Cursor, Error, Writing, account::Access};
 use kladde_protocol::{self as p, Client, Envelope, Header, Server};
 use kladde_store::{Incoming, Note};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +21,7 @@ const PUSHES: usize = 2;
 
 pub(super) async fn exchange_if_needed(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     remote_seq: Option<i64>,
     outbox: &BTreeSet<Uuid>,
     id: Uuid,
@@ -35,7 +36,7 @@ pub(super) async fn exchange_if_needed(
 
 pub(super) async fn exchange_doc(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     id: Uuid,
     report: &mut Report,
 ) -> Result<(), Error> {
@@ -46,7 +47,13 @@ pub(super) async fn exchange_doc(
         Err(Error::Full) => stop_for_full_storage(report, id),
         Err(Error::Newer) => report_newer_format(local, report, id),
         Err(
-            e @ (Error::Network | Error::Busy | Error::Auth | Error::Storage | Error::Outdated(_)),
+            e @ (Error::Network
+            | Error::Busy
+            | Error::Auth
+            | Error::Storage
+            | Error::Outdated(_)
+            | Error::CloudReset
+            | Error::CloudAccount),
         ) => return Err(e),
         Err(_) => report.failed.push(id),
     }
@@ -56,7 +63,7 @@ pub(super) async fn exchange_doc(
 
 async fn sync_reliably(
     local: &impl Local,
-    link: &mut Link<'_>,
+    link: &mut Link<'_, impl Remote>,
     id: Uuid,
     report: &mut Report,
 ) -> Result<bool, Error> {
@@ -91,7 +98,7 @@ async fn sync_reliably(
 }
 
 pub(super) async fn subscribe(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
     keys: &DocKeys,
     cursor: &Cursor,
@@ -107,7 +114,7 @@ pub(super) async fn subscribe(
 }
 
 pub(super) async fn pull(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
     local: &impl Local,
     keys: &DocKeys,
@@ -120,7 +127,7 @@ pub(super) async fn pull(
 }
 
 pub(super) async fn receive_pull(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
     local: &impl Local,
     keys: &DocKeys,
@@ -208,7 +215,7 @@ fn keep_pulled(
 }
 
 pub(super) async fn collect_items(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
     keys: &DocKeys,
     cursor: &mut Cursor,
@@ -346,7 +353,7 @@ fn take(incoming: &mut Incoming, note: Note, damaged: &mut bool) -> Result<(), E
     }
 }
 
-async fn skip_rest(socket: &mut Socket, keys: &DocKeys, error: Error) -> Result<(), Error> {
+async fn skip_rest(socket: &mut impl Channel, keys: &DocKeys, error: Error) -> Result<(), Error> {
     loop {
         match socket.receive().await? {
             Server::Item { .. } | Server::Ephemeral(_) => continue,
@@ -375,7 +382,7 @@ fn open_item(
 }
 
 async fn sync_doc(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     access: &Access,
     local: &impl Local,
     id: Uuid,

@@ -108,8 +108,15 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 
     #[cfg(target_os = "ios")]
     attachments::downloads_folder::discard_shared(app.handle());
+    sync::icloud::sweep();
+    sync::icloud::listen(app.handle());
     sync::live_watch::start(app.handle().clone());
     sync::drive_sync::start(app.handle().clone());
+
+    if sync::icloud::offered() {
+        sync::icloud_watch::start(app.handle().clone());
+    }
+
     platform::menu_bar::start(app.handle().clone());
     drive::finder::start(app.handle().clone());
     notebook::snapshots::start(app.handle().clone());
@@ -127,6 +134,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         drive::shared_files::shared_drive_items,
         drive::shared_files::drive_import_shared,
         drive::shared_files::finish_shared_drive_item,
+        drive::shared_files::contents::shared_text,
+        drive::shared_files::contents::shared_clip,
+        drive::shared_files::contents::share_import_attachment,
         platform::haptic::haptic,
         platform::ios_navigation_bars::chrome,
         platform::ios_navigation_bars::remember_screen,
@@ -194,6 +204,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         local_ai::models::local_model_delete,
         sync::account_setup::connect_account,
         sync::account_setup::phrase,
+        sync::icloud_account::icloud_status,
+        sync::icloud_account::icloud_connect,
         sync::document_sync::sync_now,
         sync::document_sync::sync_others,
         sync::workspaces::remote_spaces,
@@ -203,6 +215,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         sync::space_choices::delete_space,
         sync::devices::account_info,
         sync::devices::device_action,
+        sync::sign_out::sign_out,
+        sync::sign_out::sign_out_check,
         sync::document_sync::discard_rescued,
         sync::document_sync::repair_sync,
         sync::live_watch::sync_watch,
@@ -299,23 +313,28 @@ pub fn run() {
             attachments::media_stream::serve,
         )
         .setup(start_background_work)
-        .on_window_event(stay_for_finder)
+        .on_window_event(close_main_window)
         .invoke_handler(commands())
         .build(tauri::generate_context!())
         .expect("Kladde could not start")
         .run(follow_app_events);
 }
 
-fn stay_for_finder(window: &tauri::Window, event: &tauri::WindowEvent) {
+fn close_main_window(window: &tauri::Window, event: &tauri::WindowEvent) {
     let tauri::WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
 
-    if window.label() != platform::MAIN_WINDOW || !drive::finder::keeps_running() {
+    if window.label() != platform::MAIN_WINDOW {
         return;
     }
 
     api.prevent_close();
+
+    if !drive::finder::keeps_running() {
+        return platform::app_lifecycle::quit(window.app_handle());
+    }
+
     let _ = window.hide();
 
     platform::menu_bar::window_hidden(window.app_handle());

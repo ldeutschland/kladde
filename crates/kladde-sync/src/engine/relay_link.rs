@@ -1,16 +1,21 @@
 use super::Local;
 use super::relay_features::{checkpoints_key, is_drive, known_format};
-use crate::{Error, Socket, Writing, account::Access};
+use crate::{Error, Writing, account::Access, remote::Remote};
 use kladde_protocol::compat;
 
-pub(super) struct Link<'a> {
+pub(super) struct Link<'a, R: Remote> {
     pub(super) access: &'a Access,
-    socket: Option<Socket>,
+    remote: &'a R,
+    socket: Option<R::Channel>,
     pub(super) writing: Writing,
 }
 
-impl<'a> Link<'a> {
-    pub(super) fn open(local: &impl Local, access: &'a Access) -> Result<Self, Error> {
+impl<'a, R: Remote> Link<'a, R> {
+    pub(super) fn open(
+        local: &impl Local,
+        remote: &'a R,
+        access: &'a Access,
+    ) -> Result<Self, Error> {
         let key = checkpoints_key(access);
         let writing = Writing {
             checkpoints: local.with(|store| store.state(&key))?.is_some(),
@@ -22,14 +27,15 @@ impl<'a> Link<'a> {
 
         Ok(Self {
             access,
+            remote,
             socket: None,
             writing,
         })
     }
 
-    pub(super) async fn socket(&mut self) -> Result<&mut Socket, Error> {
+    pub(super) async fn socket(&mut self) -> Result<&mut R::Channel, Error> {
         if self.socket.is_none() {
-            self.socket = Some(Socket::connect(self.access).await?);
+            self.socket = Some(self.remote.channel(self.access).await?);
         }
 
         self.socket.as_mut().ok_or(Error::Network)
@@ -37,5 +43,9 @@ impl<'a> Link<'a> {
 
     pub(super) fn reset(&mut self) {
         self.socket = None;
+    }
+
+    pub(super) fn pulls_at_once(&self) -> usize {
+        self.remote.pulls_at_once()
     }
 }

@@ -345,6 +345,104 @@ test("duplicates, copies and moves items into other folders", async ({
   await expect(rows).toHaveText([/Archiv/, /Ziel/]);
 });
 
+async function newFolder(page: Page, name: string) {
+  await page.getByRole("button", { name: "Neuer Ordner" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill(name);
+  await page.keyboard.press("Enter");
+}
+
+test("moves items one level up and into a folder found in the move sheet", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const toast = (text: string) =>
+    page.locator(".toast").filter({ hasText: text });
+  const sheet = page.getByRole("dialog", { name: "Verschieben nach …" });
+  const targets = sheet.getByRole("tree", { name: "Ordner" });
+  const moveHere = sheet.getByRole("button", { name: "Hierher verschieben" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await newFolder(page, "Archiv");
+  await newFolder(page, "Fotos");
+  await rows.filter({ hasText: "Archiv" }).dblclick();
+  await newFolder(page, "2025");
+  await rows.filter({ hasText: "2025" }).dblclick();
+  await filePicker(page).setInputFiles([
+    { name: "Brief.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
+  ]);
+  await rows.filter({ hasText: "Brief.txt" }).click({ button: "right" });
+  await page.getByText("Nach „Archiv“ verschieben", { exact: true }).click();
+  await expect(toast("1 nach „Archiv“ verschoben")).toBeVisible();
+  await expect(page.getByText("Dieser Ordner ist leer")).toBeVisible();
+  await page.keyboard.press("Meta+[");
+  await expect(rows).toHaveText([/2025/, /Brief\.txt/]);
+  await rows.filter({ hasText: "Brief.txt" }).click({ button: "right" });
+  await page.getByText("Verschieben nach …", { exact: true }).click();
+  await expect(targets.getByRole("treeitem", { selected: true })).toHaveText(
+    /Archiv.*Aktueller Ort/,
+  );
+  await expect(moveHere).toBeDisabled();
+  await sheet.getByRole("searchbox", { name: "Ordner suchen" }).fill("fot");
+  await expect(targets.getByRole("treeitem")).toHaveText([/Fotos/]);
+  await targets.getByRole("treeitem").click();
+  await moveHere.click();
+  await expect(toast("1 nach „Fotos“ verschoben")).toBeVisible();
+  await expect(rows).toHaveText([/2025/]);
+  await page.keyboard.press("Meta+[");
+  await rows.filter({ hasText: "Archiv" }).click({ button: "right" });
+  await page.getByText("Verschieben nach …", { exact: true }).click();
+  await expect(
+    targets.getByRole("treeitem").filter({ hasText: "Archiv" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await rows.filter({ hasText: "Fotos" }).dblclick();
+  await expect(rows).toHaveText([/Brief\.txt/]);
+});
+
+test("drops list columns as the Drive window narrows", async ({ page }) => {
+  const columns = page.getByRole("group", { name: "Sortieren nach" });
+  const row = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const recent = page.getByRole("list", { name: "Zuletzt" });
+  const sidebar = page.getByRole("navigation", { name: "Ordnerleiste" });
+  const shownAt = async (width: number, shown: string[]) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const column of ["Art", "Geändert", "Größe"])
+      await expect(columns.getByRole("button", { name: column })).toBeVisible({
+        visible: shown.includes(column),
+      });
+  };
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "Brief.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
+  ]);
+  await expect(row).toHaveCount(1);
+  await shownAt(1200, ["Art", "Geändert", "Größe"]);
+  await shownAt(1100, ["Art", "Geändert"]);
+  await expect(row.locator('[data-column="size"]')).toBeHidden();
+  await shownAt(1000, ["Geändert"]);
+  await shownAt(900, []);
+  await expect(row.locator('[data-column="modified"]')).toBeHidden();
+  await expect(sidebar).toBeVisible();
+  await shownAt(820, ["Geändert"]);
+  await expect(sidebar).toBeHidden();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page
+    .getByRole("button", { name: "Zuletzt", exact: true })
+    .last()
+    .click();
+  const cells = recent.getByRole("listitem").first().locator("[data-column]");
+
+  await expect(cells).toHaveCount(2);
+  await expect(cells.first()).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(cells.first()).toBeHidden();
+  await expect(cells.last()).toBeVisible();
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(cells.last()).toBeHidden();
+  await expect(recent).toContainText("Brief.txt");
+});
+
 test("shows the Drive's storage and empties its trash from the settings", async ({
   page,
 }) => {

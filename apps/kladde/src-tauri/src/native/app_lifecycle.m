@@ -3,6 +3,8 @@
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
+#elif TARGET_OS_OSX
+#import <AppKit/AppKit.h>
 #endif
 
 typedef void (*kladde_signal)(void);
@@ -150,6 +152,16 @@ bool kladde_watch_memory(kladde_signal warned) {
                                                 usingBlock:^(__unused NSNotification *note) {
                                                     warned();
                                                 }];
+    return true;
+}
+#elif TARGET_OS_OSX
+bool kladde_watch_wake(kladde_signal woke) {
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification
+                                                                object:nil
+                                                                 queue:NSOperationQueue.mainQueue
+                                                            usingBlock:^(__unused NSNotification *note) {
+                                                                woke();
+                                                            }];
     return true;
 }
 #endif

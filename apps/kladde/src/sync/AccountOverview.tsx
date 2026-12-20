@@ -6,9 +6,20 @@ import {
   RefreshCw,
   Wrench,
 } from "lucide-react";
+import type { T } from "../locale/locale";
 import { firstLetter } from "../workspace/commands";
 import { needsRepair, syncDetails, syncLabel } from "./sync";
-import type { AccountInfo, SyncPanelProps } from "./accountTypes";
+import {
+  combinedProgress,
+  progressDetail,
+  useSyncProgress,
+  type SpaceProgress,
+} from "./syncProgress";
+import {
+  usesIcloud,
+  type AccountInfo,
+  type SyncPanelProps,
+} from "./accountTypes";
 import type { SyncAccount } from "./useSyncAccount";
 import type { AccountManagement } from "./useAccountManagement";
 import type { SyncBooks } from "./useSyncBooks";
@@ -26,13 +37,15 @@ export interface OverviewProps {
 
 function AccountCard({ panel, info, account, books }: OverviewProps) {
   const { t } = panel;
+  const icloud = usesIcloud(info);
+  const name = icloud ? t("icloud") : info[1];
 
   return (
     <div className="accountcard">
-      <span className="avatar">{firstLetter(info[1])}</span>
+      <span className="avatar">{firstLetter(name)}</span>
       <span className="grow accountname">
-        <strong>{info[1]}</strong>
-        <small>{info[0]}</small>
+        <strong>{name}</strong>
+        <small>{icloud ? t("icloudAccountLabel") : info[0]}</small>
       </span>
       <button
         disabled={account.busy}
@@ -46,29 +59,59 @@ function AccountCard({ panel, info, account, books }: OverviewProps) {
   );
 }
 
-function SyncState({ panel, account }: OverviewProps) {
+function SyncProgressBar({ t, progress }: { t: T; progress: SpaceProgress }) {
+  const text = progressDetail(t, progress);
+
+  return (
+    <div className="syncprogress" aria-live="off">
+      <progress
+        max={progress.total}
+        value={progress.done}
+        aria-label={t("syncing")}
+        aria-valuetext={text}
+      />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+function SyncState({ panel, account, info }: OverviewProps) {
   const { book, t, status } = panel;
+  const progress = combinedProgress(useSyncProgress());
+  const shown = progress ? { ...status, phase: "syncing" as const } : status;
   const titleOf = (id: string) => book.pages.get(id)?.title || t("untitled");
 
   return (
     <div
-      className={"syncstatus " + status.phase}
+      className={"syncstatus " + shown.phase}
       role="status"
       aria-live="polite"
     >
-      <strong>{syncLabel(status, t)}</strong>
+      <strong>{syncLabel(shown, t)}</strong>
+      {progress && <SyncProgressBar t={t} progress={progress} />}
       {syncDetails(status, t, titleOf).map((line) => (
         <span key={line}>{line}</span>
       ))}
-      {status.phase === "auth" && account.action !== "renew" && (
+      {status.problem === "icloud_rekeyed" && account.action !== "renew" && (
         <button
           className="outline"
           onClick={() => account.chooseAction("renew")}
         >
           <LogIn />
-          {t("signInAgain")}
+          {t("icloudReconnect")}
         </button>
       )}
+      {status.phase === "auth" &&
+        account.action !== "renew" &&
+        !usesIcloud(info) && (
+          <button
+            className="outline"
+            onClick={() => account.chooseAction("renew")}
+          >
+            <LogIn />
+            {t("signInAgain")}
+          </button>
+        )}
       {needsRepair(status) && (
         <button
           className="outline"
@@ -83,23 +126,21 @@ function SyncState({ panel, account }: OverviewProps) {
   );
 }
 
-function AccountButtons({ panel, account, management }: OverviewProps) {
+function KeyButtons({ panel, account, info }: OverviewProps) {
   const { t } = panel;
   const { action, chooseAction } = account;
 
   return (
-    <div className="syncactions">
-      <button disabled={account.busy} onClick={management.listDevices}>
-        <MonitorSmartphone />
-        {t("devices")}
-      </button>
-      <button
-        aria-pressed={action === "renew"}
-        onClick={() => chooseAction(action === "renew" ? "login" : "renew")}
-      >
-        <LogIn />
-        {t("signInAgain")}
-      </button>
+    <>
+      {!usesIcloud(info) && (
+        <button
+          aria-pressed={action === "renew"}
+          onClick={() => chooseAction(action === "renew" ? "login" : "renew")}
+        >
+          <LogIn />
+          {t("signInAgain")}
+        </button>
+      )}
       <button
         aria-pressed={action === "change"}
         onClick={() => chooseAction(action === "change" ? "login" : "change")}
@@ -107,6 +148,21 @@ function AccountButtons({ panel, account, management }: OverviewProps) {
         <KeyRound />
         {t("changePassword")}
       </button>
+    </>
+  );
+}
+
+function AccountButtons(props: OverviewProps) {
+  const { panel, account, management } = props;
+  const { t } = panel;
+
+  return (
+    <div className="syncactions">
+      <button disabled={account.busy} onClick={management.listDevices}>
+        <MonitorSmartphone />
+        {t("devices")}
+      </button>
+      <KeyButtons {...props} />
       <button disabled={account.busy} onClick={account.repair}>
         <Wrench />
         {t("repairSync")}

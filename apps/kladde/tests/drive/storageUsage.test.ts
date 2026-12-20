@@ -19,7 +19,13 @@ describe("drive storage", () => {
         signed_in: true,
         server: SERVER,
       }),
-    ).toEqual({ stored: 10, waiting: 4, signedIn: true, server: SERVER });
+    ).toEqual({
+      stored: 10,
+      waiting: 4,
+      signedIn: true,
+      icloud: false,
+      server: SERVER,
+    });
     expect(
       checkedStorage({
         stored: 10,
@@ -27,7 +33,28 @@ describe("drive storage", () => {
         signed_in: false,
         server: SERVER,
       }),
-    ).toEqual({ stored: 10, waiting: 0, signedIn: false, server: null });
+    ).toEqual({
+      stored: 10,
+      waiting: 0,
+      signedIn: false,
+      icloud: false,
+      server: null,
+    });
+    expect(
+      checkedStorage({
+        stored: 10,
+        waiting: 0,
+        signed_in: true,
+        icloud: true,
+        server: { used: 600, quota: null, drive: 600 },
+      }),
+    ).toEqual({
+      stored: 10,
+      waiting: 0,
+      signedIn: true,
+      icloud: true,
+      server: { used: 600, quota: null, drive: 600 },
+    });
     expect(
       checkedStorage({
         stored: 1,

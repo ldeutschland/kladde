@@ -20,6 +20,7 @@ jobs:
       - run: rustup update stable && rustup component add clippy rustfmt && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - run: pnpm build && pnpm lint && pnpm test
       - run: cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace
+      - run: cargo clippy --locked -p kladde-sync --all-targets --features loopback-test,cloud-fake -- -D warnings && sh scripts/test-cloud.sh
       - run: python3 scripts/licenses.py --check
       - run: pnpm exec playwright install webkit && pnpm e2e
       - run: cargo check -p kladde --lib --locked --target aarch64-apple-ios && pnpm tauri build --no-sign --bundles app
@@ -56,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [backup_stream, clip_address, clip_html, clip_message, download_names, drive_text, drive_versions, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_headers, relay_json, share_chunks, snapshot, sync_cursor, sync_keys]
+        target: [backup_stream, clip_address, clip_html, clip_message, cloud_records, download_names, drive_text, drive_versions, envelope, envelope_open, file_chunks, handshake, incoming_merge, key_material, notebook, office_text, protocol, readable_text, relay_headers, relay_json, share_chunks, snapshot, sync_cursor, sync_keys]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}

@@ -2,7 +2,10 @@ use super::status;
 use crate::{
     attachments::{part_files, uploads::upload_marker},
     notebook::vault::Vault,
-    sync::stored_account::{confirmed_access, for_space},
+    sync::{
+        icloud::{remote, uses_icloud},
+        stored_account::{confirmed_access, for_space},
+    },
 };
 
 use kladde_sync::account::Access;
@@ -27,6 +30,7 @@ pub struct DriveStorage {
     stored: u64,
     waiting: u64,
     signed_in: bool,
+    icloud: bool,
     server: Option<ServerUsage>,
 }
 
@@ -105,6 +109,17 @@ async fn server_usage(access: &Access, drive: Uuid) -> Option<ServerUsage> {
     reported(relay, drive)
 }
 
+async fn icloud_usage(app: &AppHandle, vault: &Vault, drive: Uuid) -> Option<ServerUsage> {
+    let access = drive_access(app, vault, drive)?;
+    let bytes = remote(app).ok()?.stored_bytes(&access).await.ok()?;
+
+    Some(ServerUsage {
+        used: bytes,
+        quota: None,
+        drive: bytes,
+    })
+}
+
 #[tauri::command]
 pub async fn drive_storage(
     app: AppHandle,
@@ -116,7 +131,9 @@ pub async fn drive_storage(
 
     let (stored, waiting) = local_usage(&app, &vault, drive)?;
     let account = confirmed_access(&vault, &app)?;
+    let icloud = uses_icloud(&vault, &app)?;
     let server = match &account {
+        Some(_) if icloud => icloud_usage(&app, &vault, drive).await,
         Some(access) => server_usage(access, drive).await,
         None => None,
     };
@@ -125,6 +142,7 @@ pub async fn drive_storage(
         stored,
         waiting,
         signed_in: account.is_some(),
+        icloud,
         server,
     }))
 }

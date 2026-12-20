@@ -1,6 +1,9 @@
 use crate::{
     notebook::vault::Vault,
-    sync::stored_account::{excluded_here, for_space},
+    sync::{
+        icloud::uses_icloud,
+        stored_account::{confirmed_access, excluded_here, for_space},
+    },
 };
 
 use kladde_sync::{
@@ -77,7 +80,7 @@ async fn watch_loop(app: AppHandle) {
             continue;
         };
 
-        if excluded_here(&app.state::<Vault>(), &app, space).unwrap_or(false) {
+        if without_socket(&app, space) {
             let _ = app.emit("sync-live", Live { space, live: false });
 
             watching.wake.notified().await;
@@ -101,6 +104,15 @@ async fn watch_loop(app: AppHandle) {
             _ = watching.wake.notified() => {}
         }
     }
+}
+
+fn without_socket(app: &AppHandle, space: Uuid) -> bool {
+    let vault = app.state::<Vault>();
+    let signed_out = confirmed_access(&vault, app).is_ok_and(|access| access.is_none());
+
+    signed_out
+        || excluded_here(&vault, app, space).unwrap_or(false)
+        || uses_icloud(&vault, app).unwrap_or(false)
 }
 
 async fn watch_space(
@@ -128,6 +140,18 @@ async fn watch_space(
             Notice::Changed { doc, seq } => announce(app, space, vec![(doc, seq)], false),
             Notice::Removed(_) => announce(app, space, Vec::new(), true),
         }
+    }
+}
+
+pub fn announce_open(app: &AppHandle) {
+    if let Some(space) = target(app) {
+        announce(app, space, Vec::new(), true);
+    }
+}
+
+pub fn remote_changed(app: &AppHandle, space: Uuid) {
+    if target(app) == Some(space) {
+        announce(app, space, Vec::new(), true);
     }
 }
 

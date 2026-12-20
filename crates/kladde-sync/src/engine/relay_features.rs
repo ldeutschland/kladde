@@ -1,21 +1,14 @@
 use super::Local;
-use super::relay_requests::{call, require_success};
 use super::report::Report;
-use crate::{Error, Origin, account::Access, json_limited};
+use crate::{Error, account::Access, remote::Remote};
 use kladde_protocol::{
     self as p,
-    compat::{self, Feature, Hello, Refusal},
+    compat::{self, Feature, Refusal},
 };
 
-use reqwest::{Method, StatusCode};
 use std::collections::BTreeSet;
-use uuid::Uuid;
-
-const HELLO_LIMIT: usize = 16_384;
 
 const MAX_DEVICES: usize = 4096;
-
-const DEVICES_LIMIT: usize = 262_144;
 
 const SERVER_BEHIND: &str = "server";
 
@@ -37,21 +30,14 @@ impl Relay {
     }
 }
 
-pub async fn handshake(client: &reqwest::Client, access: &Access) -> Result<Relay, Error> {
-    let url = Origin::parse(&access.origin)?
-        .0
-        .join("v1/hello")
-        .map_err(|_| Error::Url)?;
-    let response = client.get(url).send().await.map_err(|_| Error::Network)?;
-
-    if response.status() == StatusCode::NOT_FOUND {
+pub async fn handshake(remote: &impl Remote, access: &Access) -> Result<Relay, Error> {
+    let Some(hello) = remote.hello(access).await? else {
         return Ok(Relay {
             offered: None,
             behind: true,
         });
-    }
+    };
 
-    let hello: Hello = json_limited(require_success(response)?, HELLO_LIMIT).await?;
     let offered = hello.offered().map_err(|refusal| match refusal {
         Refusal::Invalid => Error::Protocol(p::Invalid),
         Refusal::Outdated(side) => Error::Outdated(side),
@@ -63,9 +49,8 @@ pub async fn handshake(client: &reqwest::Client, access: &Access) -> Result<Rela
     })
 }
 
-async fn device_formats(client: &reqwest::Client, access: &Access) -> Result<Vec<u8>, Error> {
-    let response = call(client, access, Method::GET, "v1/devices/formats").await?;
-    let devices: Vec<(Uuid, u8)> = json_limited(response, DEVICES_LIMIT).await?;
+async fn device_formats(remote: &impl Remote, access: &Access) -> Result<Vec<u8>, Error> {
+    let devices = remote.device_formats(access).await?;
 
     if devices.len() > MAX_DEVICES {
         return Err(Error::Denied);
@@ -107,7 +92,7 @@ pub(super) fn known_format(local: &impl Local, access: &Access) -> Result<u8, Er
 }
 
 async fn writable_format(
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     relay: &Relay,
 ) -> Result<u8, Error> {
@@ -115,7 +100,7 @@ async fn writable_format(
         return Ok(compat::LEGACY_FORMAT);
     }
 
-    match device_formats(client, access).await {
+    match device_formats(remote, access).await {
         Ok(others) => Ok(compat::shared_format(others)),
         Err(Error::Denied | Error::Protocol(_)) => Ok(compat::LEGACY_FORMAT),
         Err(e) => Err(e),
@@ -124,12 +109,12 @@ async fn writable_format(
 
 pub(super) async fn agree_on_format(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     relay: &Relay,
     report: &mut Report,
 ) -> Result<(), Error> {
-    let format = writable_format(client, access, relay).await?;
+    let format = writable_format(remote, access, relay).await?;
     let needed = space_format(local, access)?;
     let lagging = [
         (relay.behind, SERVER_BEHIND),

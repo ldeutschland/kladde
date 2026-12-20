@@ -247,7 +247,9 @@ test("files shared into the Drive land in its inbox", async ({ page }) => {
     );
     window.dispatchEvent(new Event("focus"));
   });
-  await expect(page.getByText("2 Dateien in „Eingang“")).toBeVisible();
+  await expect(
+    page.getByText("2 Elemente in „Eingang“ gesichert"),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => localStorage.getItem("kladde-test-shared-drive")),
   ).toBe("[]");

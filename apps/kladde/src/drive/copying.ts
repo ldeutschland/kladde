@@ -177,16 +177,35 @@ async function copyBranch(
   return folder;
 }
 
-function copyable(drive: Notebook, ids: string[], target: string | null) {
-  return ids.flatMap((id) => {
-    const page = drive.pages.get(id);
-    const item = page && !page.archived ? driveItem(page) : null;
+function liveItem(drive: Notebook, id: string) {
+  const page = drive.pages.get(id);
+  const item = page && !page.archived ? driveItem(page) : null;
 
-    if (!page || !item) return [];
-    if (item.kind === "folder" && !mayMove(drive.pages, id, target)) return [];
+  return page && item ? [{ page, item }] : [];
+}
 
-    return [{ page, item }];
-  });
+function copyable(
+  drive: Notebook,
+  ids: readonly string[],
+  target: string | null,
+) {
+  return ids.flatMap((id) =>
+    liveItem(drive, id).filter(
+      ({ item }) => item.kind !== "folder" || mayMove(drive.pages, id, target),
+    ),
+  );
+}
+
+export function copiedItems(drive: Notebook, ids: readonly string[]) {
+  return ids.flatMap((id) => liveItem(drive, id).map(({ item }) => item));
+}
+
+export function canPaste(
+  drive: Notebook,
+  ids: readonly string[],
+  target: string | null,
+) {
+  return copyable(drive, ids, target).length > 0;
 }
 
 export async function copyItems(

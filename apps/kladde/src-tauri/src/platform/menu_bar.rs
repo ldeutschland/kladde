@@ -126,7 +126,7 @@ mod native {
                 crate::platform::show_main_window(app);
             }
             REVEAL => crate::drive::finder::drive_finder_reveal(),
-            QUIT => app.exit(0),
+            QUIT => crate::platform::app_lifecycle::quit(app),
             _ => {}
         }
     }

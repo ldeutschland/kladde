@@ -55,6 +55,7 @@ function OfflineRow({
 }) {
   const { drive, t, lang, open } = props;
   const Icon = iconOf(item);
+  const place = drivePlace(drive, item.parent, t("drive"));
 
   return (
     <div className="driverow driverecentrow" role="listitem">
@@ -64,10 +65,12 @@ function OfflineRow({
         <SyncMark state={state} t={t} />
         <PinMark pinned={pinned} t={t} />
       </button>
-      <span className="drivemeta">
-        {drivePlace(drive, item.parent, t("drive"))}
+      <span className="drivemeta" data-column="place" title={place}>
+        {place}
       </span>
-      <span className="drivemeta">{formatBytes(item.size, lang)}</span>
+      <span className="drivemeta" data-column="size">
+        {formatBytes(item.size, lang)}
+      </span>
       <span className="driverowactions">
         <button
           aria-label={t("driveShowInFolder") + ": " + item.name}
@@ -112,6 +115,7 @@ export function DriveOffline(props: OfflineProps) {
           title={t("driveOffline")}
           step={step}
           open={props.open}
+          ask={menus.ask}
           guard={guard}
           t={t}
           lang={lang}

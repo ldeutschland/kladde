@@ -83,6 +83,7 @@ export function useViewMenus(options: ViewMenus) {
   );
 
   return {
+    ask,
     nodes: (
       <>
         {upload.input}

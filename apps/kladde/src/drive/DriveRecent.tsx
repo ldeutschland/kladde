@@ -56,6 +56,7 @@ function RecentRow({
   const { drive, t, lang, open } = props;
   const { item } = entry;
   const Icon = iconOf(item);
+  const place = drivePlace(drive, item.parent, t("drive"));
 
   return (
     <div className="driverow driverecentrow" role="listitem">
@@ -63,10 +64,12 @@ function RecentRow({
         <Icon />
         <span>{item.name}</span>
       </button>
-      <span className="drivemeta">
-        {drivePlace(drive, item.parent, t("drive"))}
+      <span className="drivemeta" data-column="place" title={place}>
+        {place}
       </span>
-      <span className="drivemeta">{formatDate(entry.changed, lang)}</span>
+      <span className="drivemeta" data-column="modified">
+        {formatDate(entry.changed, lang)}
+      </span>
       <span className="driverowactions">
         <button
           aria-label={t("driveShowInFolder") + ": " + item.name}
@@ -106,6 +109,7 @@ export function DriveRecent(props: RecentProps) {
           title={t("driveRecent")}
           step={step}
           open={props.open}
+          ask={menus.ask}
           guard={guard}
           t={t}
           lang={props.lang}
@@ -131,8 +135,8 @@ export function DriveRecent(props: RecentProps) {
         <div className="drivelist" role="list" aria-label={t("driveRecent")}>
           <div className="drivehead driverecentrow" aria-hidden="true">
             <span>{t("name")}</span>
-            <span>{t("driveLocation")}</span>
-            <span>{t("driveModified")}</span>
+            <span data-column="place">{t("driveLocation")}</span>
+            <span data-column="modified">{t("driveModified")}</span>
             <span />
           </div>
           {entries.map((entry) => (

@@ -1,11 +1,21 @@
-use crate::{CONNECT_TIMEOUT, Error, Origin, REPLY_TIMEOUT, account, outdated};
+use crate::{
+    CONNECT_TIMEOUT, Error, Origin, REPLY_TIMEOUT, account,
+    arrivals::{ArrivalStream, Arrivals},
+    outdated, transfer_time,
+};
+
 use futures_util::{SinkExt, StreamExt};
 use kladde_protocol::{
     self as p, Client as Request, Server,
     compat::{self, OUTDATED_HEADER},
 };
 
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+use std::time::Instant;
+use tokio::net::TcpStream;
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream,
+    tungstenite::{Message, client::IntoClientRequest, http::Uri},
+};
 
 pub(crate) enum Heard {
     Nothing,
@@ -13,20 +23,11 @@ pub(crate) enum Heard {
     Message(Box<Server>),
 }
 
-pub(crate) type Stream =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Stream = WebSocketStream<MaybeTlsStream<ArrivalStream<TcpStream>>>;
 
 type ClientRequest = tokio_tungstenite::tungstenite::handshake::client::Request;
 
 type TlsBuilder = rustls::ConfigBuilder<rustls::ClientConfig, rustls::WantsVerifier>;
-
-type Handshake = Result<
-    (
-        Stream,
-        tokio_tungstenite::tungstenite::handshake::client::Response,
-    ),
-    tokio_tungstenite::tungstenite::Error,
->;
 
 fn sync_request(access: &account::Access) -> Result<(ClientRequest, url::Url), Error> {
     let mut url = Origin::parse(&access.origin)?.0;
@@ -58,20 +59,25 @@ fn socket_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig 
         .max_frame_size(Some(p::MAX_WIRE))
 }
 
-async fn open_websocket(request: ClientRequest, url: &url::Url) -> Result<Handshake, Error> {
-    let tls = relay_tls(url)?;
+fn default_port(scheme: Option<&str>) -> Option<u16> {
+    match scheme? {
+        "wss" => Some(443),
+        "ws" => Some(80),
+        _ => None,
+    }
+}
 
-    tokio::time::timeout(
-        CONNECT_TIMEOUT,
-        tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            Some(socket_config()),
-            false,
-            Some(tokio_tungstenite::Connector::Rustls(tls.into())),
-        ),
-    )
-    .await
-    .map_err(|_| Error::Network)
+async fn tcp_to(uri: &Uri) -> Result<TcpStream, Error> {
+    let host = uri.host().ok_or(Error::Url)?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let port = uri
+        .port_u16()
+        .or_else(|| default_port(uri.scheme_str()))
+        .ok_or(Error::Url)?;
+
+    TcpStream::connect((host, port))
+        .await
+        .map_err(|_| Error::Network)
 }
 
 fn tls_builder() -> Result<TlsBuilder, Error> {
@@ -131,37 +137,68 @@ fn handshake_error(error: tokio_tungstenite::tungstenite::Error) -> Error {
     }
 }
 
-pub struct Socket(pub(crate) Stream);
+pub struct Socket {
+    stream: Stream,
+    arrivals: Arrivals,
+}
 
 impl Socket {
     pub async fn connect(access: &account::Access) -> Result<Self, Error> {
         let (request, url) = sync_request(access)?;
-        let (socket, _) = open_websocket(request, &url)
-            .await?
-            .map_err(handshake_error)?;
+        let tls = relay_tls(&url)?;
 
-        Ok(Self(socket))
+        Self::open(request, Some(Connector::Rustls(tls.into()))).await
+    }
+
+    pub(crate) async fn open(
+        request: impl IntoClientRequest,
+        connector: Option<Connector>,
+    ) -> Result<Self, Error> {
+        let request = request.into_client_request().map_err(|_| Error::Url)?;
+        let arrivals = Arrivals::new();
+        let noted = arrivals.clone();
+        let opening = async move {
+            let tcp = tcp_to(request.uri()).await?;
+            let watched = ArrivalStream::new(tcp, noted);
+
+            tokio_tungstenite::client_async_tls_with_config(
+                request,
+                watched,
+                Some(socket_config()),
+                connector,
+            )
+            .await
+            .map_err(handshake_error)
+        };
+
+        let (stream, _) = tokio::time::timeout(CONNECT_TIMEOUT, opening)
+            .await
+            .map_err(|_| Error::Network)??;
+
+        Ok(Self { stream, arrivals })
     }
 
     pub async fn send(&mut self, message: &Request) -> Result<(), Error> {
-        tokio::time::timeout(
-            REPLY_TIMEOUT,
-            self.0.send(Message::Binary(p::packet(message)?.into())),
-        )
-        .await
-        .map_err(|_| Error::Network)?
-        .map_err(|_| Error::Network)
+        let packet = p::packet(message)?;
+        let limit = transfer_time(packet.len());
+
+        tokio::time::timeout(limit, self.stream.send(Message::Binary(packet.into())))
+            .await
+            .map_err(|_| Error::Network)?
+            .map_err(|_| Error::Network)
     }
 
     pub(crate) async fn ping(&mut self) -> Result<(), Error> {
-        tokio::time::timeout(REPLY_TIMEOUT, self.0.send(Message::Ping(Vec::new().into())))
+        let ping = self.stream.send(Message::Ping(Vec::new().into()));
+
+        tokio::time::timeout(REPLY_TIMEOUT, ping)
             .await
             .map_err(|_| Error::Network)?
             .map_err(|_| Error::Network)
     }
 
     pub(crate) async fn listen(&mut self, wait: std::time::Duration) -> Result<Heard, Error> {
-        let Ok(next) = tokio::time::timeout(wait, self.0.next()).await else {
+        let Ok(next) = tokio::time::timeout(wait, self.stream.next()).await else {
             return Ok(Heard::Nothing);
         };
 
@@ -173,18 +210,33 @@ impl Socket {
     }
 
     pub async fn receive(&mut self) -> Result<Server, Error> {
+        let started = Instant::now();
+
         loop {
-            let msg = tokio::time::timeout(REPLY_TIMEOUT, self.0.next())
-                .await
-                .map_err(|_| Error::Network)?
-                .ok_or(Error::Network)?
-                .map_err(|_| Error::Network)?;
-            match msg {
+            match self.next_message(started).await? {
                 Message::Binary(b) => return Ok(p::unpack(&b)?),
                 Message::Ping(_) | Message::Pong(_) => continue,
                 Message::Close(_) => return Err(Error::Network),
                 _ => return Err(Error::Conflict),
             }
+        }
+    }
+
+    async fn next_message(&mut self, started: Instant) -> Result<Message, Error> {
+        let mut wait = REPLY_TIMEOUT;
+
+        loop {
+            if let Ok(next) = tokio::time::timeout(wait, self.stream.next()).await {
+                return next.ok_or(Error::Network)?.map_err(|_| Error::Network);
+            }
+
+            let quiet = self.arrivals.quiet_for();
+
+            if quiet >= REPLY_TIMEOUT || started.elapsed() >= transfer_time(p::MAX_WIRE) {
+                return Err(Error::Network);
+            }
+
+            wait = REPLY_TIMEOUT - quiet;
         }
     }
 }

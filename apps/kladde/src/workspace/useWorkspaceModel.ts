@@ -17,7 +17,6 @@ import { useAppearance } from "./useAppearance";
 import { useBookEvents } from "./useBookEvents";
 import { useQuickCapture, useSharedItems } from "./useCaptureSources";
 import { useClipInbox } from "./useClipInbox";
-import { useSharedDriveItems } from "../drive/useSharedDriveItems";
 import { useFinderRequests } from "../drive/useFinderRequests";
 import { useMenuBar } from "../platform/useMenuBar";
 import { useOverlays } from "./useOverlays";
@@ -96,7 +95,6 @@ export function useWorkspaceModel(props: WorkspaceProps) {
     toasts.setToast,
     (rowId) => void openRow(context, rowId),
   );
-  useSharedDriveItems(mobile, t, toasts.notify);
   useFinderRequests();
   useMenuBar(t);
 

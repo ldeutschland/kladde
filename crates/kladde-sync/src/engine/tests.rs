@@ -191,7 +191,7 @@ async fn relay_answering(replies: Vec<Server>) -> Socket {
     });
     let url = format!("ws://{address}/");
 
-    Socket(tokio_tungstenite::connect_async(url).await.unwrap().0)
+    Socket::open(url, None).await.unwrap()
 }
 
 #[tokio::test]

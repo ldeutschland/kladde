@@ -16,7 +16,7 @@ for i in $(seq 1 80); do
 done
 cargo test --locked -p kladde-sync --test relay -- --ignored
 cargo test --locked -p kladde-sync --test compat -- --ignored
-cargo test --locked -p kladde-sync --features loopback-test --test engine -- --ignored
+cargo test --locked -p kladde-sync --features loopback-test,cloud-fake --test engine -- --ignored --skip icloud_
 if [ -n "${KLADDE_PG_TEST_CONTAINER:-}" ]; then
   docker exec "$KLADDE_PG_TEST_CONTAINER" pg_dump --data-only -U postgres -d postgres > "$work/dump"
 else

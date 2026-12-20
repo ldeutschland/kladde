@@ -12,24 +12,24 @@ use super::report::{Report, error_code};
 use super::resync::follow_keyset;
 use super::space_state::remote_changes;
 use super::untracked_docs::{has_untracked_docs, queue_untracked_docs};
-use crate::{Error, account::Access};
+use crate::{Error, account::Access, remote::Remote};
 use kladde_protocol::account::SpaceState;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub async fn sync_space(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     state: &SpaceState,
     report: &mut Report,
 ) {
     let synced = match remember_checkpoints(local, access, state.checkpoints) {
-        Ok(()) => sync_all(local, access, state, report).await,
+        Ok(()) => sync_all(local, remote, access, state, report).await,
         Err(e) => Err(e),
     };
 
-    finish_round(local, client, access, synced, report).await;
+    finish_round(local, remote, access, synced, report).await;
 
     if report.stopped.is_none()
         && let Err(error) = local.with(|store| store.settle_restored_space(access.space))
@@ -40,22 +40,22 @@ pub async fn sync_space(
 
 pub async fn sync_latest(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     report: &mut Report,
 ) -> Result<(), Error> {
     follow_keyset(local, access)?;
-    let relay = handshake(client, access).await?;
+    let relay = handshake(remote, access).await?;
 
-    agree_on_format(local, client, access, &relay, report).await?;
-    ensure_chains(local, client, access).await?;
+    agree_on_format(local, remote, access, &relay, report).await?;
+    ensure_chains(local, remote, access).await?;
     let after = known_mark(local, access)?;
 
     if after > 0 && !has_untracked_docs(local, access)? && !has_restored(local, access)? {
-        let state = remote_changes(client, access, after, &relay).await?;
+        let state = remote_changes(remote, access, after, &relay).await?;
 
         if state.mark.is_some_and(|mark| mark >= after) {
-            sync_recent(local, client, access, &state, report).await;
+            sync_recent(local, remote, access, &state, report).await;
 
             if report.stopped.is_some() || has_mark(local, access)? {
                 return remember_mark(local, access, &state, report);
@@ -63,29 +63,38 @@ pub async fn sync_latest(
         }
     }
 
-    let state = remote_changes(client, access, 0, &relay).await?;
+    let state = remote_changes(remote, access, 0, &relay).await?;
 
-    sync_space(local, client, access, &state, report).await;
+    sync_space(local, remote, access, &state, report).await;
 
     remember_mark(local, access, &state, report)
 }
 
 async fn sync_recent(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     state: &SpaceState,
     report: &mut Report,
 ) {
-    let remote: BTreeMap<Uuid, i64> = state.docs.iter().copied().collect();
+    let seqs: BTreeMap<Uuid, i64> = state.docs.iter().copied().collect();
     let synced = match recent_removals(local, access, state) {
         Ok(removals) => {
-            sync_some(local, access, &remote, &BTreeSet::new(), &removals, report).await
+            sync_some(
+                local,
+                remote,
+                access,
+                &seqs,
+                &BTreeSet::new(),
+                &removals,
+                report,
+            )
+            .await
         }
         Err(e) => Err(e),
     };
 
-    finish_round(local, client, access, synced, report).await;
+    finish_round(local, remote, access, synced, report).await;
 }
 
 fn has_restored(local: &impl Local, access: &Access) -> Result<bool, Error> {
@@ -127,40 +136,51 @@ fn recent_removals(
 
 pub async fn sync_changes(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     hints: &[(Uuid, i64)],
     report: &mut Report,
 ) {
-    sync_changes_except(local, client, access, hints, &BTreeSet::new(), report).await
+    sync_changes_except(local, remote, access, hints, &BTreeSet::new(), report).await
 }
 
 pub async fn sync_changes_except(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     hints: &[(Uuid, i64)],
     stuck: &BTreeSet<Uuid>,
     report: &mut Report,
 ) {
-    let remote: BTreeMap<Uuid, i64> = hints.iter().copied().collect();
+    let seqs: BTreeMap<Uuid, i64> = hints.iter().copied().collect();
     let synced = match follow_keyset(local, access) {
-        Ok(()) => sync_some(local, access, &remote, stuck, &Removals::default(), report).await,
+        Ok(()) => {
+            sync_some(
+                local,
+                remote,
+                access,
+                &seqs,
+                stuck,
+                &Removals::default(),
+                report,
+            )
+            .await
+        }
         Err(e) => Err(e),
     };
 
-    finish_round(local, client, access, synced, report).await;
+    finish_round(local, remote, access, synced, report).await;
 }
 
 async fn finish_round(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     synced: Result<(), Error>,
     report: &mut Report,
 ) {
     let outcome = match synced {
-        Ok(()) => push_deletions(local, client, access).await,
+        Ok(()) => push_deletions(local, remote, access).await,
         Err(e) => Err(e),
     };
 
@@ -207,31 +227,32 @@ fn held_back_docs(local: &impl Local, access: &Access) -> Result<BTreeSet<Uuid>,
 
 async fn sync_all(
     local: &impl Local,
+    remote: &impl Remote,
     access: &Access,
     state: &SpaceState,
     report: &mut Report,
 ) -> Result<(), Error> {
-    let remote: BTreeMap<Uuid, i64> = state.docs.iter().copied().collect();
+    let seqs: BTreeMap<Uuid, i64> = state.docs.iter().copied().collect();
     let tombstones: BTreeSet<Uuid> = state.deleted.iter().copied().collect();
 
     queue_untracked_docs(local, access, &tombstones)?;
-    let mut link = Link::open(local, access)?;
+    let mut link = Link::open(local, remote, access)?;
     let outbox = outbox_docs(local, access)?;
     let tombstoned = tombstoned_docs(local, access, &tombstones)?;
     let orphans = orphans_of(local, access, tombstoned.iter().copied())?;
     let listings = wanted_listings(local, access, |id| !orphans.contains(id))?;
 
-    announce_pulls(local, access, &listings, &remote, &outbox)?;
-    sync_listings(local, &mut link, &listings, &remote, &outbox, report).await?;
+    announce_pulls(local, access, &listings, &seqs, &outbox)?;
+    sync_listings(local, &mut link, &listings, &seqs, &outbox, report).await?;
 
-    if listings_current(local, access, &listings, &remote)? {
+    if listings_current(local, access, &listings, &seqs)? {
         let doomed = signed_among(access, state, &tombstoned);
 
         remove_deleted(local, access, doomed, report)?;
     }
 
     let held = held_back_docs(local, access)?;
-    let mut docs: BTreeSet<Uuid> = remote.keys().copied().collect();
+    let mut docs: BTreeSet<Uuid> = seqs.keys().copied().collect();
 
     docs.extend(local.with(|store| store.ids(access.space))?);
     docs.retain(|id| {
@@ -240,34 +261,35 @@ async fn sync_all(
             && !held.contains(id)
             && !orphans.contains(id)
     });
-    announce_pulls(local, access, &docs, &remote, &outbox)?;
+    announce_pulls(local, access, &docs, &seqs, &outbox)?;
 
-    sync_docs(local, &mut link, &docs, &remote, &outbox, report).await
+    sync_docs(local, &mut link, &docs, &seqs, &outbox, report).await
 }
 
 async fn sync_some(
     local: &impl Local,
+    remote: &impl Remote,
     access: &Access,
-    remote: &BTreeMap<Uuid, i64>,
+    seqs: &BTreeMap<Uuid, i64>,
     stuck: &BTreeSet<Uuid>,
     removals: &Removals,
     report: &mut Report,
 ) -> Result<(), Error> {
-    let mut link = Link::open(local, access)?;
+    let mut link = Link::open(local, remote, access)?;
     let outbox = outbox_docs(local, access)?;
     let held = held_back_docs(local, access)?;
     let orphans = orphans_of(local, access, removals.gone.iter().copied())?;
-    let mut docs: BTreeSet<Uuid> = remote.keys().copied().collect();
+    let mut docs: BTreeSet<Uuid> = seqs.keys().copied().collect();
 
     docs.extend(outbox.iter().filter(|id| !stuck.contains(id)).copied());
     docs.retain(|id| !held.contains(id) && !removals.gone.contains(id) && !orphans.contains(id));
     let listings = wanted_listings(local, access, |id| docs.contains(id))?;
 
     docs.retain(|id| !listings.contains(id));
-    announce_pulls(local, access, listings.iter().chain(&docs), remote, &outbox)?;
-    let revived = sync_listings(local, &mut link, &listings, remote, &outbox, report).await?;
+    announce_pulls(local, access, listings.iter().chain(&docs), seqs, &outbox)?;
+    let revived = sync_listings(local, &mut link, &listings, seqs, &outbox, report).await?;
 
-    if listings_current(local, access, &listings, remote)? {
+    if listings_current(local, access, &listings, seqs)? {
         let doomed = removals.doomed.iter().copied().collect();
 
         remove_deleted(local, access, doomed, report)?;
@@ -277,5 +299,5 @@ async fn sync_some(
         exchange_doc(local, &mut link, id, report).await?;
     }
 
-    sync_docs(local, &mut link, &docs, remote, &outbox, report).await
+    sync_docs(local, &mut link, &docs, seqs, &outbox, report).await
 }

@@ -16,7 +16,7 @@ kladde-files={path="../crates/kladde-files"}
 kladde-protocol={path="../crates/kladde-protocol"}
 kladde-server={path="../server",features=["fuzzing"]}
 kladde-store={path="../crates/kladde-store",features=["fuzzing"]}
-kladde-sync={path="../crates/kladde-sync"}
+kladde-sync={path="../crates/kladde-sync",features=["fuzzing"]}
 libfuzzer-sys="=0.4.13"
 postcard={version="=1.2.0",default-features=false,features=["alloc"]}
 serde={version="=1.0.230",features=["derive"]}
@@ -29,6 +29,12 @@ zip={version="=9.9.0",default-features=false,features=["deflate-flate2-zlib-rs"]
 [[bin]]
 name="backup_stream"
 path="fuzz_targets/backup_stream.rs"
+test=false
+doc=false
+bench=false
+[[bin]]
+name="cloud_records"
+path="fuzz_targets/cloud_records.rs"
 test=false
 doc=false
 bench=false

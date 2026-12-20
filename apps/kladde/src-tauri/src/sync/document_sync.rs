@@ -1,14 +1,20 @@
 use super::{
     SyncState, drive_sync,
     error_messages::sync_error,
+    icloud::{AppBackend, backend},
+    progress,
     session::renew_session,
     stored_account::{confirmed_access, excluded_spaces, for_space, syncs_here},
     workspaces::{fetch_spaces, refreshed_spaces, store_space_keys},
 };
 
-use crate::notebook::vault::Vault;
+use crate::{notebook::vault::Vault, platform::app_lifecycle::pause_requested};
 use kladde_store::Store;
-use kladde_sync::engine::{self, Report};
+use kladde_sync::{
+    Backend,
+    engine::{self, Report},
+};
+
 use std::collections::BTreeSet;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
@@ -18,6 +24,9 @@ const MAX_HINTS: usize = 4096;
 const SYNC_PREFIX: &str = "sync:";
 const STOPS_ROUND: [&str; 3] = ["offline", "busy", "auth"];
 const UNSYNCED: &str = "unsynced";
+const PAUSED: &str = "busy";
+const AUTH: &str = "auth";
+const ICLOUD_REKEYED: &str = "icloud_rekeyed";
 
 struct Device<'a> {
     vault: &'a Vault,
@@ -55,10 +64,20 @@ impl engine::Local for Device<'_> {
 
         crate::drive::finder::changed(self.space);
         drive_sync::pulled(self.app, self.space);
+        progress::advanced(self.app, self.space);
     }
 
     fn pulling(&self, docs: usize) {
         drive_sync::pulling(self.app, self.space, docs);
+        progress::expect(self.app, self.space, docs);
+    }
+
+    fn pushing(&self, docs: usize) {
+        progress::expect(self.app, self.space, docs);
+    }
+
+    fn pause_requested(&self) -> bool {
+        pause_requested()
     }
 }
 
@@ -82,9 +101,9 @@ pub async fn sync_now(
 #[tauri::command]
 pub async fn sync_others(app: AppHandle, open: Option<Uuid>) -> Result<Vec<Uuid>, String> {
     let vault = app.state::<Vault>();
-    let client = kladde_sync::http().map_err(|e| sync_error(&e))?;
+    let backend = backend(&vault, &app)?;
     let (access, spaces) =
-        refreshed_spaces(&vault, &app, &app.state::<SyncState>(), &client).await?;
+        refreshed_spaces(&vault, &app, &app.state::<SyncState>(), &backend).await?;
     let excluded = excluded_spaces(&vault, &app, access.account)?;
     let before = local_spaces(&vault, &app)?;
 
@@ -120,15 +139,45 @@ fn stops_round(outcome: &Result<Report, String>) -> bool {
     code.is_some_and(|code| STOPS_ROUND.contains(&code))
 }
 
-#[cfg(target_os = "ios")]
-pub async fn sync_on_leave(app: &AppHandle) {
-    if let Some(space) = crate::sync::live_watch::target(app) {
+pub async fn push_pending(app: &AppHandle) {
+    for space in pending_spaces(app) {
         let _ = run_sync(app, space, false, &[]).await;
+    }
+}
+
+fn pending_spaces(app: &AppHandle) -> Vec<Uuid> {
+    let vault = app.state::<Vault>();
+    let waiting = vault.access(app, |store| {
+        let mut waiting = Vec::new();
+
+        for (space, _) in store.spaces()? {
+            if !store.outbox(space)?.is_empty() || !store.deletions(space)?.is_empty() {
+                waiting.push(space);
+            }
+        }
+
+        Ok(waiting)
+    });
+    let mut spaces: Vec<Uuid> = [crate::sync::live_watch::target(app), drive_sync::followed()]
+        .into_iter()
+        .flatten()
+        .collect();
+
+    for space in waiting.unwrap_or_default() {
+        if !spaces.contains(&space) {
+            spaces.push(space);
+        }
     }
 
-    if let Some(space) = drive_sync::followed() {
-        let _ = run_sync(app, space, false, &[]).await;
+    spaces
+}
+
+fn held_back(mut report: Report, paused: bool) -> Report {
+    if paused {
+        report.stopped.get_or_insert(PAUSED);
     }
+
+    report
 }
 
 pub(super) async fn run_sync(
@@ -138,10 +187,15 @@ pub(super) async fn run_sync(
     hints: &[(Uuid, i64)],
 ) -> Result<Report, String> {
     let _hold = crate::platform::app_lifecycle::Hold::new();
+    let paused = full && pause_requested();
 
     drive_sync::syncing(app, space);
-    let outcome = sync_documents(app, space, full, hints).await;
+    progress::started(app, space);
+    let outcome = sync_documents(app, space, full && !paused, hints)
+        .await
+        .map(|report| held_back(report, paused));
 
+    progress::finished(app, space);
     drive_sync::finished(app, space, &outcome);
     let report = outcome?;
 
@@ -174,24 +228,39 @@ async fn sync_documents(
         return Ok(unsynced());
     }
 
-    let client = kladde_sync::http().map_err(|e| sync_error(&e))?;
+    let backend = backend(&vault, app)?;
 
     if !full {
         let stuck = sync.stuck_in(space);
-        let mut report = sync_hinted_docs(app, &vault, &client, space, hints, &stuck).await?;
+        let mut report = sync_hinted_docs(app, &vault, &backend, space, hints, &stuck).await?;
 
-        if !needs_complete(&report) {
+        if !needs_complete(&report) || pause_requested() {
             report.failed.extend(still_stuck_docs(&stuck, hints));
 
-            return Ok(report);
+            return Ok(in_terms_of(&backend, report));
         }
     }
 
-    let report = sync_all_docs(app, &vault, &client, space).await?;
+    let report = sync_all_docs(app, &vault, &backend, space).await?;
 
     sync.remember_stuck(space, &report.failed);
 
-    Ok(report)
+    Ok(in_terms_of(&backend, report))
+}
+
+fn in_terms_of(backend: &AppBackend, mut report: Report) -> Report {
+    if matches!(backend, Backend::Cloud(_)) && report.stopped == Some(AUTH) {
+        report.stopped = Some(ICLOUD_REKEYED);
+    }
+
+    report
+}
+
+fn cloud_error(error: &kladde_sync::Error) -> String {
+    match error {
+        kladde_sync::Error::Auth => format!("{SYNC_PREFIX}{ICLOUD_REKEYED}"),
+        other => sync_error(other),
+    }
 }
 
 fn needs_complete(report: &Report) -> bool {
@@ -207,7 +276,7 @@ fn still_stuck_docs(stuck: &BTreeSet<Uuid>, hints: &[(Uuid, i64)]) -> Vec<Uuid> 
 async fn sync_hinted_docs(
     app: &AppHandle,
     vault: &Vault,
-    client: &reqwest::Client,
+    backend: &AppBackend,
     space: Uuid,
     hints: &[(Uuid, i64)],
     stuck: &BTreeSet<Uuid>,
@@ -217,7 +286,7 @@ async fn sync_hinted_docs(
 
     let mut report = Report::default();
 
-    engine::sync_changes_except(&local, client, &access, hints, stuck, &mut report).await;
+    engine::sync_changes_except(&local, backend, &access, hints, stuck, &mut report).await;
 
     Ok(report)
 }
@@ -225,7 +294,7 @@ async fn sync_hinted_docs(
 async fn sync_latest_once(
     app: &AppHandle,
     vault: &Vault,
-    client: &reqwest::Client,
+    backend: &AppBackend,
     space: Uuid,
 ) -> Result<Report, kladde_sync::Error> {
     let access = for_space(vault, app, space).map_err(|_| kladde_sync::Error::Storage)?;
@@ -233,7 +302,7 @@ async fn sync_latest_once(
 
     let mut report = Report::default();
 
-    engine::sync_latest(&local, client, &access, &mut report).await?;
+    engine::sync_latest(&local, backend, &access, &mut report).await?;
 
     Ok(report)
 }
@@ -241,12 +310,18 @@ async fn sync_latest_once(
 async fn sync_all_docs(
     app: &AppHandle,
     vault: &Vault,
-    client: &reqwest::Client,
+    backend: &AppBackend,
     space: Uuid,
 ) -> Result<Report, String> {
+    let Backend::Relay(client) = backend else {
+        return sync_latest_once(app, vault, backend, space)
+            .await
+            .map_err(|e| cloud_error(&e));
+    };
+
     let used = Zeroizing::new(for_space(vault, app, space)?.token.clone());
 
-    match sync_latest_once(app, vault, client, space).await {
+    match sync_latest_once(app, vault, backend, space).await {
         Err(kladde_sync::Error::Auth) => {}
         outcome => return outcome.map_err(|e| sync_error(&e)),
     }
@@ -255,7 +330,7 @@ async fn sync_all_docs(
         .await
         .map_err(|e| sync_error(&e))?;
 
-    match sync_latest_once(app, vault, client, space).await {
+    match sync_latest_once(app, vault, backend, space).await {
         Err(kladde_sync::Error::Auth) => unsynced_if_removed(app, vault, client, space).await,
         renewed => renewed.map_err(|e| sync_error(&e)),
     }

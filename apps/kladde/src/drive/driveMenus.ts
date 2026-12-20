@@ -2,6 +2,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  CornerLeftUp,
   Download,
   Eraser,
   Eye,
@@ -82,6 +83,24 @@ function openEntries(
   ];
 }
 
+function levelUpEntries(
+  ids: string[],
+  actions: DriveActions,
+  t: T,
+): MenuEntry[] {
+  const up = actions.levelUp(ids);
+
+  if (!up) return [];
+
+  return [
+    {
+      label: t("driveMoveUp").replace("{name}", () => up.name),
+      icon: CornerLeftUp,
+      run: () => actions.move(ids, up.target),
+    },
+  ];
+}
+
 function organizeEntries(
   ids: string[],
   actions: DriveActions,
@@ -100,6 +119,7 @@ function organizeEntries(
       icon: FolderInput,
       run: () => actions.moveTo(ids),
     },
+    ...levelUpEntries(ids, actions, t),
   ];
 }
 

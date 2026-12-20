@@ -17,6 +17,7 @@ import {
   DRIVE_OFF,
   createFolder,
   driveItem,
+  folderName,
   isInTrash,
   type DriveItem,
 } from "./drive";
@@ -57,6 +58,7 @@ import {
   watchReveals,
 } from "./driveSteps";
 import { DriveOffline } from "./DriveOffline";
+import { DrivePasteBar } from "./DrivePasteBar";
 import { DriveRecent } from "./DriveRecent";
 import { useFileStates } from "./fileStates";
 import {
@@ -158,12 +160,6 @@ function neighbour(
   const at = shown.findIndex((item) => item.id === current);
 
   return at < 0 ? null : (shown[at + direction] ?? null);
-}
-
-function folderTitle(drive: Notebook, folder: string | null, t: T) {
-  const page = folder ? drive.pages.get(folder) : undefined;
-
-  return (page && driveItem(page)?.name) || t("drive");
 }
 
 interface DriveProps {
@@ -449,6 +445,7 @@ function DriveView({
   const { actions, ask, asking, shown, setShown, ...more } = useDriveActions({
     drive,
     folder,
+    mobile: props.mobile,
     open: props.open,
     uploads: {
       into: upload.open,
@@ -517,7 +514,7 @@ function DriveView({
           return made;
         });
     });
-  const title = folderTitle(drive, folder, t);
+  const title = folderName(drive, folder, t("drive"));
   const chosen = items.filter((item) => selection.ids.includes(item.id));
   const phoneState = usePhoneState(folder, select);
   const refresh = useCallback(
@@ -570,6 +567,7 @@ function DriveView({
           title={title}
           step={step}
           open={props.open}
+          ask={ask}
           guard={guard}
           t={t}
           lang={lang}
@@ -637,6 +635,9 @@ function DriveView({
         t={t}
         lang={lang}
       />
+      {props.mobile && !phoneState.selecting && !search.active && (
+        <DrivePasteBar drive={drive} folder={folder} actions={actions} t={t} />
+      )}
       {phoneState.selecting && !props.nativeChrome && (
         <DriveToolBar
           entries={phone.menus.tools}
@@ -714,6 +715,7 @@ function DriveView({
           drive={drive}
           ids={more.moving}
           start={folder}
+          mobile={props.mobile}
           ask={ask}
           guard={guard}
           t={t}
@@ -721,6 +723,7 @@ function DriveView({
           move={(target) => {
             actions.move(more.moving ?? [], target);
             more.stopMoving();
+            if (props.mobile) phoneState.setSelecting(false);
           }}
           close={more.stopMoving}
         />

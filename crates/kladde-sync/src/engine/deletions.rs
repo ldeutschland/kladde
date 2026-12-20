@@ -1,83 +1,52 @@
 use super::Local;
-use super::relay_requests::{proof, require_success, signed_call, signed_request};
-use crate::{Error, Origin, account::Access};
-use kladde_protocol::{
-    account::{
-        Erasures, MAX_ERASURES, PROOF_HEADER, SignedErasure, discard_message, erase_blob_message,
-        purge_message, remove_space_message,
-    },
-    compat::Side,
+use super::relay_requests::proof;
+use crate::remote::{Discard, Erased, Remote};
+use crate::{Error, account::Access};
+use kladde_protocol::account::{
+    Erasures, MAX_ERASURES, SignedErasure, discard_message, erase_blob_message, purge_message,
+    remove_space_message,
 };
 
 use kladde_store::Store;
-use reqwest::{Method, StatusCode};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-#[derive(Clone, Copy)]
-enum Erased {
-    Docs,
-    Blobs,
-}
-
-impl Erased {
-    fn path(self, access: &Access, id: Uuid) -> String {
-        let kind = match self {
-            Erased::Docs => "docs",
-            Erased::Blobs => "blobs",
-        };
-
-        format!("v1/spaces/{}/{kind}/{id}", access.space)
-    }
-
-    fn message(self, access: &Access, id: Uuid) -> Result<Vec<u8>, Error> {
-        Ok(match self {
-            Erased::Docs => purge_message(access.account, access.space, id)?,
-            Erased::Blobs => erase_blob_message(access.account, access.space, id)?,
-        })
-    }
+fn erasure_message(access: &Access, erased: Erased, id: Uuid) -> Result<Vec<u8>, Error> {
+    Ok(match erased {
+        Erased::Docs => purge_message(access.account, access.space, id)?,
+        Erased::Blobs => erase_blob_message(access.account, access.space, id)?,
+    })
 }
 
 async fn erase(
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     erased: Erased,
     id: Uuid,
 ) -> Result<(), Error> {
-    let path = erased.path(access, id);
-    let message = erased.message(access, id)?;
+    let message = erasure_message(access, erased, id)?;
 
-    signed_call(client, access, Method::DELETE, &path, &message).await?;
-
-    Ok(())
+    remote
+        .erase(access, erased, id, &proof(access, &message))
+        .await
 }
 
-pub async fn erase_blob(client: &reqwest::Client, access: &Access, id: Uuid) -> Result<(), Error> {
-    erase(client, access, Erased::Blobs, id).await
+pub async fn erase_blob(remote: &impl Remote, access: &Access, id: Uuid) -> Result<(), Error> {
+    erase(remote, access, Erased::Blobs, id).await
 }
 
-pub async fn remove_space(
-    client: &reqwest::Client,
-    access: &Access,
-    space: Uuid,
-) -> Result<(), Error> {
-    let path = format!("v1/workspaces/{space}");
+pub async fn remove_space(remote: &impl Remote, access: &Access, space: Uuid) -> Result<(), Error> {
     let message = remove_space_message(access.account, space)?;
-    let response = signed_request(client, access, Method::DELETE, &path, &message).await?;
 
-    if response.status() == StatusCode::NOT_FOUND {
-        return Err(Error::Outdated(Side::Server));
-    }
-
-    require_success(response)?;
-
-    Ok(())
+    remote
+        .remove_space(access, space, &proof(access, &message))
+        .await
 }
 
 type Done<'a> = dyn Fn(&mut Store, Uuid) -> Result<(), kladde_store::Error> + Sync + 'a;
 
 async fn purge_all(
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     ids: Vec<Uuid>,
     erased: Erased,
@@ -87,7 +56,7 @@ async fn purge_all(
     let mut refused = Vec::new();
 
     for id in ids {
-        match erase(client, access, erased, id).await {
+        match erase(remote, access, erased, id).await {
             Ok(()) => local.with(|store| done(store, id))?,
             Err(Error::Denied) => refused.push(id),
             Err(e) => return Err(e),
@@ -104,7 +73,7 @@ fn signed_erasures(
 ) -> Result<Vec<SignedErasure>, Error> {
     ids.iter()
         .map(|id| {
-            let message = erased.message(access, *id)?;
+            let message = erasure_message(access, erased, *id)?;
 
             Ok(SignedErasure {
                 id: *id,
@@ -115,7 +84,7 @@ fn signed_erasures(
 }
 
 async fn erase_batch(
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     erased: Erased,
     ids: &[Uuid],
@@ -132,23 +101,11 @@ async fn erase_batch(
         },
     };
 
-    let url = Origin::parse(&access.origin)?
-        .0
-        .join(&format!("v1/spaces/{}/erasures", access.space))
-        .map_err(|_| Error::Url)?;
-    let reply = client
-        .post(url)
-        .bearer_auth(&access.token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| Error::Network)?;
-
-    require_success(reply).map(drop)
+    remote.erase_many(access, &body).await
 }
 
 async fn purge_batched(
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     ids: Vec<Uuid>,
     erased: Erased,
@@ -158,10 +115,10 @@ async fn purge_batched(
     let mut refused = Vec::new();
 
     for batch in ids.chunks(MAX_ERASURES) {
-        match erase_batch(client, access, erased, batch).await {
+        match erase_batch(remote, access, erased, batch).await {
             Ok(()) => local.with(|store| batch.iter().try_for_each(|id| done(store, *id)))?,
             Err(Error::Denied) => refused
-                .extend(purge_all(client, access, batch.to_vec(), erased, done, local).await?),
+                .extend(purge_all(remote, access, batch.to_vec(), erased, done, local).await?),
             Err(e) => return Err(e),
         }
     }
@@ -171,31 +128,25 @@ async fn purge_batched(
 
 async fn discard_rows(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
 ) -> Result<Vec<Uuid>, Error> {
-    let path = format!("v1/spaces/{}/discard", access.space);
-    let url = Origin::parse(&access.origin)?
-        .0
-        .join(&path)
-        .map_err(|_| Error::Url)?;
     loop {
         let Some((owner, ids)) = local.with(|store| store.discards(access.space))? else {
             return Ok(Vec::new());
         };
 
-        let body = serde_json::json!({ "owner": owner, "ids": ids });
         let message = discard_message(access.account, access.space, owner, &ids)?;
-        let sent = client
-            .post(url.clone())
-            .bearer_auth(&access.token)
-            .header(PROOF_HEADER, proof(access, &message))
-            .json(&body);
-        let reply = sent.send().await.map_err(|_| Error::Network)?;
+        let signed = proof(access, &message);
+        let discard = Discard {
+            owner,
+            ids: &ids,
+            proof: &signed,
+        };
 
-        match require_success(reply) {
-            Ok(_) => local.with(|store| store.discarded(&ids))?,
-            Err(Error::Denied) => return purge_singly(local, client, access, ids).await,
+        match remote.discard(access, discard).await {
+            Ok(()) => local.with(|store| store.discarded(&ids))?,
+            Err(Error::Denied) => return purge_singly(local, remote, access, ids).await,
             Err(e) => return Err(e),
         }
     }
@@ -203,13 +154,13 @@ async fn discard_rows(
 
 async fn purge_singly(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
     ids: Vec<Uuid>,
 ) -> Result<Vec<Uuid>, Error> {
     let done = |store: &mut Store, id: Uuid| store.discarded(&[id]);
 
-    purge_all(client, access, ids, Erased::Docs, &done, local).await
+    purge_all(remote, access, ids, Erased::Docs, &done, local).await
 }
 
 fn locate_texts(local: &impl Local, access: &Access) -> Result<(), Error> {
@@ -258,20 +209,20 @@ pub(super) fn listed_among(
 
 pub(super) async fn push_deletions(
     local: &impl Local,
-    client: &reqwest::Client,
+    remote: &impl Remote,
     access: &Access,
 ) -> Result<Vec<Uuid>, Error> {
     let space = access.space;
     let docs = publishable_deletions(local, space)?;
     let deleted = |store: &mut Store, id: Uuid| store.deleted(id);
-    let mut refused = purge_batched(client, access, docs, Erased::Docs, &deleted, local).await?;
+    let mut refused = purge_batched(remote, access, docs, Erased::Docs, &deleted, local).await?;
 
-    refused.extend(discard_rows(local, client, access).await?);
+    refused.extend(discard_rows(local, remote, access).await?);
     locate_texts(local, access)?;
     let files = local.with(|store| store.erased_files(space))?;
     let erase = |store: &mut Store, id: Uuid| store.file_erased(space, id);
 
-    refused.extend(purge_batched(client, access, files, Erased::Blobs, &erase, local).await?);
+    refused.extend(purge_batched(remote, access, files, Erased::Blobs, &erase, local).await?);
 
     Ok(refused)
 }

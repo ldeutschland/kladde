@@ -1,6 +1,6 @@
-use super::{Holding, Placement, RETRY_SECONDS, Sending, Uploads, lost_and_dropped};
+use super::{Holding, Placement, RETRY_SECONDS, Sending, Sorted, Uploads, lost_and_dropped};
 use crate::attachments::network::{Hold, Network, Rules};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -96,4 +96,28 @@ fn a_file_waits_while_it_is_processed_and_a_stopped_one_is_left_out() {
     };
 
     assert_eq!(cellular.placement(ready, 1), Placement::Hold(Hold::Wifi));
+}
+
+#[test]
+fn only_files_waiting_for_processing_join_the_batch_while_held() {
+    let mut sorted = Sorted::default();
+    let (ready, busy, on_wifi, stopped) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let parts: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
+
+    sorted.place(parts[0], ready, Placement::Upload);
+    sorted.place(parts[1], busy, Placement::Hold(Hold::Processing));
+    sorted.place(parts[2], on_wifi, Placement::Hold(Hold::Wifi));
+    sorted.place(parts[3], stopped, Placement::Skip);
+
+    assert_eq!(sorted.kept, vec![(parts[0], Some(ready))]);
+    assert_eq!(sorted.processing, vec![(parts[1], Some(busy))]);
+    assert_eq!(
+        sorted.held,
+        BTreeMap::from([(busy, Hold::Processing), (on_wifi, Hold::Wifi)])
+    );
 }

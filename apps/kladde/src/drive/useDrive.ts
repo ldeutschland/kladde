@@ -152,7 +152,9 @@ export function useDrive() {
   return state;
 }
 
-export async function driveSyncState(drive: Notebook) {
+export type DriveSyncState = "none" | "synced" | "local";
+
+export async function driveSyncState(drive: Notebook): Promise<DriveSyncState> {
   const account = await command<unknown>("account_info", {}).catch(() => null);
 
   if (!account) return "none";

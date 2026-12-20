@@ -11,6 +11,7 @@ export interface DriveStorage {
   stored: number;
   waiting: number;
   signedIn: boolean;
+  icloud: boolean;
   server: ServerUsage | null;
 }
 
@@ -47,6 +48,7 @@ export function checkedStorage(value: unknown): DriveStorage | null {
     stored,
     waiting,
     signedIn: raw.signed_in === true,
+    icloud: raw.icloud === true,
     server: raw.signed_in === true ? checkedServer(raw.server) : null,
   };
 }

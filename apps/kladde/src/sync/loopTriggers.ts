@@ -90,6 +90,12 @@ function liveness(state: LoopState, event: SpaceEvent) {
   poll(state);
 }
 
+function accountChanged(state: LoopState) {
+  state.othersDue = 0;
+  want(state, true);
+  urgent(state, REMOTE_MS);
+}
+
 function filed(state: LoopState, event: SpaceEvent) {
   if (event.space !== state.book.id) return;
   const files = event.problem === "full" ? "full" : "files";
@@ -106,5 +112,6 @@ export function listenToRelay(state: LoopState) {
     listen<SpaceEvent>("sync-doc", (event) => changed(state, event.payload)),
     listen<SpaceEvent>("sync-live", (event) => liveness(state, event.payload)),
     listen<SpaceEvent>("sync-files", (event) => filed(state, event.payload)),
+    listen("sync-account", () => accountChanged(state)),
   ];
 }

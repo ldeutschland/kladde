@@ -1,8 +1,9 @@
 use super::{
     SyncState,
-    error_messages::{sync_error, to_message},
+    error_messages::sync_error,
+    icloud::{AppBackend, backend},
     live_watch,
-    session::fresh_access,
+    session::backend_access,
     stored_account::{
         confirmed_access, excluded_spaces, excluded_state, forget_space, is_excluded,
         known_remote_spaces, space_access, stored_access,
@@ -11,7 +12,7 @@ use super::{
 };
 
 use crate::notebook::vault::Vault;
-use kladde_sync::{Socket, account::Access, engine};
+use kladde_sync::{Channel, Remote, account::Access, engine};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tauri::{AppHandle, State};
@@ -42,11 +43,47 @@ struct SpaceRoot {
     drive: bool,
 }
 
+impl SpaceRoot {
+    fn notebook(title: String) -> Self {
+        Self {
+            title,
+            drive: false,
+        }
+    }
+
+    fn drive() -> Self {
+        Self {
+            title: String::new(),
+            drive: true,
+        }
+    }
+}
+
 struct Known {
     primary: Uuid,
-    local: Vec<(Uuid, String)>,
+    local: Vec<(Uuid, SpaceRoot)>,
     remote: BTreeSet<Uuid>,
     excluded: BTreeSet<Uuid>,
+}
+
+fn synced_drive(vault: &Vault, app: &AppHandle, remote: &BTreeSet<Uuid>) -> Option<Uuid> {
+    crate::drive::local_drive(app, vault).filter(|drive| remote.contains(drive))
+}
+
+fn local_roots(
+    vault: &Vault,
+    app: &AppHandle,
+    remote: &BTreeSet<Uuid>,
+) -> Result<Vec<(Uuid, SpaceRoot)>, String> {
+    let notebooks = vault.access(app, |store| store.spaces())?;
+    let mut roots: Vec<(Uuid, SpaceRoot)> = notebooks
+        .into_iter()
+        .map(|(id, title)| (id, SpaceRoot::notebook(title)))
+        .collect();
+
+    roots.extend(synced_drive(vault, app, remote).map(|drive| (drive, SpaceRoot::drive())));
+
+    Ok(roots)
 }
 
 impl Known {
@@ -58,7 +95,7 @@ impl Known {
     ) -> Result<Self, String> {
         Ok(Self {
             primary: access.space,
-            local: vault.access(app, |store| store.spaces())?,
+            local: local_roots(vault, app, &remote)?,
             remote,
             excluded: excluded_spaces(vault, app, access.account)?,
         })
@@ -90,14 +127,7 @@ impl Known {
         let mut choices: Vec<Choice> = self
             .local
             .iter()
-            .map(|(id, title)| {
-                let root = SpaceRoot {
-                    title: title.clone(),
-                    drive: false,
-                };
-
-                self.choice(*id, Some(root), true)
-            })
+            .map(|(id, root)| self.choice(*id, Some(root.clone()), true))
             .collect();
 
         for id in self.remote_only() {
@@ -109,7 +139,7 @@ impl Known {
 }
 
 async fn root_of(
-    socket: &mut Socket,
+    socket: &mut impl Channel,
     vault: &Vault,
     app: &AppHandle,
     space: Uuid,
@@ -129,6 +159,7 @@ async fn root_of(
 async fn remote_roots(
     vault: &Vault,
     app: &AppHandle,
+    backend: &AppBackend,
     access: &Access,
     spaces: &[Uuid],
 ) -> BTreeMap<Uuid, SpaceRoot> {
@@ -138,7 +169,7 @@ async fn remote_roots(
         return roots;
     }
 
-    let Ok(mut socket) = Socket::connect(access).await else {
+    let Ok(mut socket) = backend.channel(access).await else {
         return roots;
     };
 
@@ -148,7 +179,7 @@ async fn remote_roots(
                 roots.insert(*space, root);
             }
             Ok(None) => {}
-            Err(_) => match Socket::connect(access).await {
+            Err(_) => match backend.channel(access).await {
                 Ok(fresh) => socket = fresh,
                 Err(_) => break,
             },
@@ -172,11 +203,11 @@ pub async fn sync_choices(
         return Ok(Known::read(&vault, &app, &access, remote)?.choices(&BTreeMap::new()));
     }
 
-    let client = kladde_sync::http().map_err(to_message)?;
-    let (access, spaces) = refreshed_spaces(&vault, &app, &sync, &client).await?;
+    let backend = backend(&vault, &app)?;
+    let (access, spaces) = refreshed_spaces(&vault, &app, &sync, &backend).await?;
     let remote = spaces.iter().map(|(space, _)| *space).collect();
     let known = Known::read(&vault, &app, &access, remote)?;
-    let roots = remote_roots(&vault, &app, &access, &known.remote_only()).await;
+    let roots = remote_roots(&vault, &app, &backend, &access, &known.remote_only()).await;
 
     Ok(known.choices(&roots))
 }
@@ -240,11 +271,11 @@ pub async fn remove_space(
     space: Uuid,
 ) -> Result<(), String> {
     let _guard = sync.hold().await;
-    let client = kladde_sync::http().map_err(to_message)?;
-    let access = fresh_access(&vault, &app, &client).await?;
+    let backend = backend(&vault, &app)?;
+    let access = backend_access(&vault, &app, &backend).await?;
 
     check_removable(&vault, &app, &access, space)?;
-    engine::remove_space(&client, &access, space)
+    engine::remove_space(&backend, &access, space)
         .await
         .map_err(|e| sync_error(&e))?;
     forget_space(&vault, &app, access.account, space)?;

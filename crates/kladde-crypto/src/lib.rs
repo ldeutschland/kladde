@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod files;
 pub mod opaque;
+pub mod password;
 pub mod share_chunks;
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305,
@@ -60,6 +61,8 @@ pub enum Purpose {
     Settings,
     Backup,
     Inbox,
+    CloudPassword,
+    Retired,
 }
 
 impl Purpose {
@@ -74,6 +77,8 @@ impl Purpose {
             Self::Settings => b"kladde/v1/settings",
             Self::Backup => b"kladde/v1/backup",
             Self::Inbox => b"kladde/v1/clip-inbox",
+            Self::CloudPassword => b"kladde/v1/cloud-password-wrap",
+            Self::Retired => b"kladde/v1/retired-master",
         }
     }
 }

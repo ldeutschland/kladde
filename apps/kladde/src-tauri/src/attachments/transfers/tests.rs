@@ -1,4 +1,4 @@
-use super::{Direction, FileTransfer, Ledger, MAX_LISTED};
+use super::{Direction, FileTransfer, Ledger, MAX_LISTED, Planned};
 use uuid::Uuid;
 
 const PART: u64 = 8 * 1024 * 1024;
@@ -162,4 +162,144 @@ fn a_dropped_file_disappears_at_once() {
     ledger.drop_file(Direction::Up, space, doc);
 
     assert!(file(&ledger, doc).is_none());
+}
+
+fn planned(doc: Uuid, size: u64, held: bool) -> Planned {
+    Planned {
+        part: Uuid::new_v4(),
+        doc,
+        size,
+        held,
+    }
+}
+
+fn amounts(ledger: &Ledger) -> (u64, u64) {
+    let overview = ledger.overview(false);
+
+    (overview.done, overview.total)
+}
+
+#[test]
+fn finished_files_keep_counting_until_the_whole_batch_is_sent() {
+    let mut ledger = Ledger::default();
+    let (space, sent, waiting) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (first, second) = (planned(sent, PART, false), planned(waiting, TAIL, false));
+
+    ledger.plan(Direction::Up, space, &[first, second]);
+    ledger.finish((Direction::Up, first.part));
+
+    assert_eq!(amounts(&ledger), (PART, PART + TAIL));
+    assert!(file(&ledger, sent).is_none());
+    assert!(file(&ledger, waiting).is_some());
+
+    ledger.finish((Direction::Up, second.part));
+
+    assert_eq!(ledger.overview(false), Default::default());
+}
+
+#[test]
+fn files_held_for_processing_count_but_are_not_listed() {
+    let mut ledger = Ledger::default();
+    let (space, ready, busy) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+
+    ledger.plan(
+        Direction::Up,
+        space,
+        &[planned(ready, PART, false), planned(busy, TAIL, true)],
+    );
+
+    let overview = ledger.overview(false);
+
+    assert_eq!(overview.total, PART + TAIL);
+    assert_eq!(overview.files.len(), 1);
+    assert_eq!(overview.files[0].doc, ready);
+}
+
+#[test]
+fn the_next_round_keeps_what_the_batch_already_sent() {
+    let mut ledger = Ledger::default();
+    let (space, done, split, later) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let finished = planned(done, PART, false);
+    let (head, tail) = (planned(split, PART, false), planned(split, TAIL, false));
+
+    ledger.plan(Direction::Up, space, &[finished, head, tail]);
+    ledger.finish((Direction::Up, finished.part));
+    ledger.finish((Direction::Up, head.part));
+    ledger.plan(Direction::Up, space, &[tail, planned(later, TAIL, false)]);
+
+    assert_eq!(amounts(&ledger), (2 * PART, 2 * PART + 2 * TAIL));
+    assert_eq!(file(&ledger, split).unwrap().done, PART);
+}
+
+#[test]
+fn a_plan_changes_only_its_own_space_and_direction() {
+    let mut ledger = Ledger::default();
+    let (space, other_space) = (Uuid::new_v4(), Uuid::new_v4());
+    let (gone, elsewhere, fetched) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+
+    ledger.plan(Direction::Up, space, &[planned(gone, PART, false)]);
+    ledger.plan(
+        Direction::Up,
+        other_space,
+        &[planned(elsewhere, TAIL, false)],
+    );
+    ledger.expect((Direction::Down, Uuid::new_v4()), space, fetched, PART);
+    ledger.plan(Direction::Up, space, &[]);
+
+    assert!(file(&ledger, gone).is_none());
+    assert!(file(&ledger, elsewhere).is_some());
+    assert!(file(&ledger, fetched).is_some());
+}
+
+#[test]
+fn a_batch_left_empty_starts_the_next_one_from_zero() {
+    let mut ledger = Ledger::default();
+    let (space, sent, failed, next) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let first = planned(sent, PART, false);
+
+    ledger.plan(Direction::Up, space, &[first, planned(failed, TAIL, false)]);
+    ledger.finish((Direction::Up, first.part));
+    ledger.drop_file(Direction::Up, space, failed);
+
+    assert_eq!(ledger.overview(false), Default::default());
+
+    ledger.plan(Direction::Up, space, &[planned(next, TAIL, false)]);
+
+    assert_eq!(amounts(&ledger), (0, TAIL));
+}
+
+#[test]
+fn uploads_and_downloads_finish_into_batches_of_their_own() {
+    let mut ledger = Ledger::default();
+    let space = Uuid::new_v4();
+    let (sent, fetched) = (Uuid::new_v4(), Uuid::new_v4());
+    let (up_done, down_done) = (Uuid::new_v4(), Uuid::new_v4());
+
+    ledger.expect((Direction::Up, up_done), space, sent, PART);
+    ledger.expect((Direction::Up, Uuid::new_v4()), space, Uuid::new_v4(), TAIL);
+    ledger.expect((Direction::Down, down_done), space, fetched, PART);
+    ledger.expect(
+        (Direction::Down, Uuid::new_v4()),
+        space,
+        Uuid::new_v4(),
+        TAIL,
+    );
+    ledger.finish((Direction::Up, up_done));
+    ledger.finish((Direction::Down, down_done));
+
+    assert_eq!(amounts(&ledger), (2 * PART, 2 * PART + 2 * TAIL));
+
+    ledger.abandon_all(Direction::Down);
+
+    assert_eq!(amounts(&ledger), (PART, PART + TAIL));
 }

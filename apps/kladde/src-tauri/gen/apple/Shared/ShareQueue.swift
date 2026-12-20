@@ -6,19 +6,21 @@ enum ShareFolder: Int32 {
     case inbox = 0
     case clips = 1
     case drive = 2
+    case catalog = 3
 
     var name: String {
         switch self {
         case .inbox: "Inbox"
         case .clips: "Clips"
         case .drive: "Drive"
+        case .catalog: "Catalog"
         }
     }
 
     var protection: FileProtectionType {
         switch self {
         case .inbox, .clips: .complete
-        case .drive: .completeUnlessOpen
+        case .drive, .catalog: .completeUnlessOpen
         }
     }
 
@@ -27,6 +29,7 @@ enum ShareFolder: Int32 {
         case .inbox: Data(id.utf8)
         case .clips: Data(("clip:" + id).utf8)
         case .drive: Data(("drive:" + id).utf8)
+        case .catalog: Data(("catalog:" + id).utf8)
         }
     }
 }
@@ -40,7 +43,7 @@ private enum DriveShare {
     static let chunk = 1 << 20
     static let maxBytes: Int64 = 2 << 30
     static let reserve: Int64 = 1 << 30
-    static let maxItems = 64
+    static let maxItems = 128
     static let maxName = 255
     static let partial = ".partial"
     static let magic = Data("KLSD".utf8) + [1]
@@ -51,7 +54,6 @@ private enum DriveShare {
 
 enum ShareQueue {
     static let limit = 64 * 1024 * 1024
-    static let maxItems = 32
     static let group = "group.de.kladde.notebook.capture"
 
     static func directory(_ folder: ShareFolder = .inbox) throws -> URL {
@@ -104,31 +106,38 @@ enum ShareQueue {
             }
     }
 
-    static func save(name: String, type: String, bytes: Data) throws {
-        var payload = try JSONSerialization.data(withJSONObject: ["name": String(name.prefix(200)), "type": type])
-        payload.append(0)
-        payload.append(bytes)
-        try store(payload, in: .inbox, size: bytes.count)
-    }
-
-    static func saveClip(_ message: Data) throws {
-        try store(message, in: .clips, size: message.count)
-    }
-
-    private static func store(_ payload: Data, in folder: ShareFolder, size: Int) throws {
-        guard size > 0, size <= limit else { throw CocoaError(.fileReadTooLarge) }
-        guard try items(folder).count < maxItems else { throw CocoaError(.fileWriteOutOfSpace) }
-        let id = UUID().uuidString.lowercased()
-        guard let encrypted = try AES.GCM.seal(payload, using: key(), authenticating: folder.context(id)).combined else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        try encrypted.write(to: directory(folder).appendingPathComponent(id), options: [.atomic, .completeFileProtection])
-    }
-
-    static func saveStreamed(source: URL, name: String, type: String) throws {
+    static func saveStreamed(source: URL, name: String, type: String, share: [String: Any]? = nil) throws {
         let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey])
-        guard values.isRegularFile == true, let size = values.fileSize, size > 0,
-              Int64(size) <= DriveShare.maxBytes else { throw CocoaError(.fileReadTooLarge) }
+        guard values.isRegularFile == true, let size = values.fileSize else { throw CocoaError(.fileReadTooLarge) }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let modified = values.contentModificationDate ?? Date()
+        let header = try streamHeader(name: name, type: type, size: size, modified: modified, share: share)
+        try enqueue(size: size, header: header) { try input.read(upToCount: $0) ?? Data() }
+    }
+
+    static func saveData(_ data: Data, name: String, type: String, share: [String: Any]) throws {
+        var offset = 0
+        let header = try streamHeader(name: name, type: type, size: data.count, modified: Date(), share: share)
+        try enqueue(size: data.count, header: header) { count in
+            let end = min(offset + count, data.count)
+            defer { offset = end }
+            return data.subdata(in: offset..<end)
+        }
+    }
+
+    private static func streamHeader(name: String, type: String, size: Int, modified: Date,
+                                     share: [String: Any]?) throws -> Data {
+        var header: [String: Any] = [
+            "name": String(name.prefix(DriveShare.maxName)), "type": type, "size": size,
+            "modified": Int64(modified.timeIntervalSince1970 * 1000),
+        ]
+        header["share"] = share
+        return try JSONSerialization.data(withJSONObject: header)
+    }
+
+    private static func enqueue(size: Int, header: Data, read: (Int) throws -> Data) throws {
+        guard size > 0, Int64(size) <= DriveShare.maxBytes else { throw CocoaError(.fileReadTooLarge) }
         let folder = try directory(.drive)
         guard try items(.drive).count < DriveShare.maxItems else { throw CocoaError(.fileWriteOutOfSpace) }
         let free = try folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -137,12 +146,8 @@ enum ShareQueue {
         let id = UUID()
         let named = id.uuidString.lowercased()
         let partial = folder.appendingPathComponent(named + DriveShare.partial)
-        let modified = (values.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000
-        let header = try JSONSerialization.data(withJSONObject: [
-            "name": String(name.prefix(DriveShare.maxName)), "type": type, "size": size, "modified": Int64(modified),
-        ])
         do {
-            try sealFile(source, size: size, header: header, id: id, to: partial)
+            try seal(size: size, header: header, id: id, to: partial, read: read)
             try FileManager.default.moveItem(at: partial, to: folder.appendingPathComponent(named))
         } catch {
             try? FileManager.default.removeItem(at: partial)
@@ -150,14 +155,12 @@ enum ShareQueue {
         }
     }
 
-    private static func sealFile(_ source: URL, size: Int, header: Data, id: UUID, to target: URL) throws {
+    private static func seal(size: Int, header: Data, id: UUID, to target: URL, read: (Int) throws -> Data) throws {
         guard FileManager.default.createFile(atPath: target.path, contents: nil,
                                              attributes: [.protectionKey: FileProtectionType.completeUnlessOpen]) else {
             throw CocoaError(.fileWriteUnknown)
         }
         let key = try key(DriveShare.account)
-        let input = try FileHandle(forReadingFrom: source)
-        defer { try? input.close() }
         let output = try FileHandle(forWritingTo: target)
         defer { try? output.close() }
         try output.write(contentsOf: DriveShare.magic)
@@ -166,14 +169,14 @@ enum ShareQueue {
         var written = 0
         while written < size {
             try autoreleasepool {
-                let piece = try input.read(upToCount: DriveShare.chunk) ?? Data()
+                let piece = try read(DriveShare.chunk)
                 guard !piece.isEmpty, written + piece.count <= size else { throw CocoaError(.fileReadCorruptFile) }
                 written += piece.count
                 try output.write(contentsOf: record(piece, index: index, last: written == size, id: id, key: key))
                 index += 1
             }
         }
-        guard try input.read(upToCount: 1)?.isEmpty ?? true else { throw CocoaError(.fileReadCorruptFile) }
+        guard try read(1).isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         try output.synchronize()
     }
 
@@ -204,5 +207,33 @@ enum ShareQueue {
 
     static func remove(_ id: UUID, from folder: ShareFolder = .inbox) throws {
         try FileManager.default.removeItem(at: directory(folder).appendingPathComponent(id.uuidString.lowercased()))
+    }
+}
+
+enum ShareCatalog {
+    private static let account = "catalog"
+    private static let fileName = "places"
+    private static let context = Data("kladde-share-catalog-v1".utf8)
+    private static let maxBytes = 16 * 1024 * 1024
+
+    private static func file() throws -> URL {
+        try ShareQueue.directory(.catalog).appendingPathComponent(fileName)
+    }
+
+    static func write(_ catalog: Data) throws {
+        guard !catalog.isEmpty, catalog.count <= maxBytes,
+              let sealed = try AES.GCM.seal(catalog, using: ShareQueue.key(account), authenticating: context).combined else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try sealed.write(to: file(), options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    static func read() throws -> Data {
+        let source = try file()
+        let properties = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard properties.isRegularFile == true, properties.isSymbolicLink != true,
+              let size = properties.fileSize, size <= maxBytes + 64 else { throw CocoaError(.fileReadCorruptFile) }
+        let sealed = try AES.GCM.SealedBox(combined: Data(contentsOf: source))
+        return try AES.GCM.open(sealed, using: ShareQueue.key(account), authenticating: context)
     }
 }

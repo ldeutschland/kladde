@@ -176,6 +176,73 @@
 .drivephonetools button {
   font-size: 15px;
 }
+.drivepastebar {
+  position: fixed;
+  z-index: 20;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--bar-space) + 8px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 6px 6px 18px;
+  border-radius: 28px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge);
+}
+.drivepastebar p {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.25;
+}
+.drivepastebar small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.drivepastebar strong {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drivepastehere {
+  flex: none;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 16px;
+  font-weight: 600;
+}
+.drivepastehere:disabled {
+  opacity: 0.4;
+}
+.drivepastestop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 22px;
+  color: var(--muted);
+}
+.drivepastestop:active {
+  background: var(--hover-strong);
+}
+.phone .driveview:has(> .drivepastebar) {
+  padding-bottom: calc(var(--bar-space) + 96px);
+}
+.phone .driveview:has(> .drivepastebar) .toastarea {
+  bottom: calc(var(--free-bottom) + 80px);
+}
 .drivephonetools button[data-danger] {
   color: var(--red);
 }
@@ -234,8 +301,112 @@
 .drivesyncnote[data-problem] {
   color: var(--red);
 }
+.drivesyncnote[data-local] {
+  color: var(--accent-text);
+}
 .drivesyncnote svg.lucide {
   width: 14px;
   height: 14px;
   flex: none;
+}
+body:has(.phone) .panel.drivemove > .panelbody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+body:has(.phone) .drivemovewhat {
+  flex: none;
+  margin: 0 0 12px;
+  font-size: 15px;
+  text-align: center;
+}
+body:has(.phone) .drivemovefind {
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--hover-strong);
+  box-shadow: none;
+}
+body:has(.phone) .drivemovefind svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+body:has(.phone) .panel .drivemovefind input {
+  min-height: 0;
+  border-radius: 0;
+  font-size: 17px;
+}
+body:has(.phone) .drivemovetree,
+body:has(.phone) .drivemovenone {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  margin: 0 -12px;
+  padding: 0 4px;
+  border-radius: 0;
+  background: none;
+  overscroll-behavior: contain;
+}
+body:has(.phone) .drivemoverow {
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 12px 4px calc(var(--depth) * 20px + 4px);
+  border-radius: 12px;
+  font-size: 17px;
+}
+body:has(.phone) .drivemoverow > svg.lucide {
+  width: 22px;
+  height: 22px;
+}
+body:has(.phone) .drivemovetoggle {
+  width: 28px;
+}
+body:has(.phone) .drivemovetoggle svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+body:has(.phone) .drivemovename > small,
+body:has(.phone) .drivemovehere {
+  font-size: 13px;
+}
+body:has(.phone) .drivemovedestination {
+  flex: none;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+body:has(.phone) .drivemovedestination .drivecrumbs {
+  font-size: 14px;
+}
+body:has(.phone) .drivemove footer {
+  flex: none;
+}
+body:has(.phone) .panel.drivemove footer button.primary {
+  flex: 1;
+}
+body:has(.phone) .panel.drivemove footer button.drivemovenew {
+  flex: none;
+  width: 48px;
+  margin-right: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+body:has(.phone) .drivemovenew svg.lucide {
+  width: 22px;
+  height: 22px;
+}
+body:has(.phone) .drivemovenew span,
+body:has(.phone) .panel.drivemove footer button.drivemovecancel {
+  display: none;
+}
+body:has(.phone) .drivestorage > label {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+body:has(.phone) .drivestorage > label > .select {
+  max-width: 100%;
+  margin-left: auto;
 }

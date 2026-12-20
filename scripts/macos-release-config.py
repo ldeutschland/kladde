@@ -17,6 +17,12 @@ APP_GROUPS = "com.apple.security.application-groups"
 APP_IDENTIFIER = "com.apple.application-identifier"
 TEAM_IDENTIFIER = "com.apple.developer.team-identifier"
 SANDBOX = "com.apple.security.app-sandbox"
+CONTAINER = re.compile(r"iCloud\.[A-Za-z0-9.-]{1,120}")
+CLOUD_ENVIRONMENTS = re.compile(r"Development|Production")
+CLOUD_SERVICES = "com.apple.developer.icloud-services"
+CLOUD_CONTAINERS = "com.apple.developer.icloud-container-identifiers"
+CLOUD_ENVIRONMENT = "com.apple.developer.icloud-container-environment"
+PUSH_ENVIRONMENT = "com.apple.developer.aps-environment"
 
 
 def authorized_id(profile_path, team, identifier):
@@ -41,6 +47,28 @@ def checked(pattern, value, problem):
     if not pattern.fullmatch(value):
         sys.exit(problem)
     return value
+
+
+def listed(value):
+    return [value] if isinstance(value, str) else value or []
+
+
+def with_icloud(entitlements, profile_path, container, environment):
+    if not profile_path.exists():
+        sys.exit("KLADDE_ICLOUD_CONTAINER needs a provisioning profile")
+    granted = plistlib.loads(profile_path.read_bytes())["Entitlements"]
+    if container not in listed(granted.get(CLOUD_CONTAINERS)):
+        sys.exit("Provisioning profile does not allow the iCloud container " + container)
+    if environment not in listed(granted.get(CLOUD_ENVIRONMENT, environment)):
+        sys.exit("Provisioning profile does not allow the CloudKit environment " + environment)
+    push = granted.get(PUSH_ENVIRONMENT)
+    if push not in ("development", "production"):
+        sys.exit("Provisioning profile does not allow push notifications")
+    entitlements[CLOUD_SERVICES] = ["CloudKit"]
+    entitlements[CLOUD_CONTAINERS] = [container]
+    entitlements[CLOUD_ENVIRONMENT] = environment
+    entitlements[PUSH_ENVIRONMENT] = push
+    return entitlements
 
 
 def write_extension(directory, team, identifier, group, versions):
@@ -71,6 +99,15 @@ if build_number is not None:
 
 granted = plistlib.loads((APP_DIR / "macos.entitlements").read_bytes())
 identified(granted, directory / APP_PROFILE, team, identifier)
+container = os.environ.get("KLADDE_ICLOUD_CONTAINER")
+if container is not None:
+    checked(CONTAINER, container, "KLADDE_ICLOUD_CONTAINER must be an iCloud container identifier")
+    environment = checked(
+        CLOUD_ENVIRONMENTS,
+        os.environ.get("KLADDE_ICLOUD_ENVIRONMENT", "Production"),
+        "KLADDE_ICLOUD_ENVIRONMENT must be Development or Production",
+    )
+    with_icloud(granted, directory / APP_PROFILE, container, environment)
 files = {}
 if (directory / APP_PROFILE).exists():
     files["embedded.provisionprofile"] = str(directory / "embedded.provisionprofile")

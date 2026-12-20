@@ -1,14 +1,18 @@
 use std::sync::{
     OnceLock,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use tauri::AppHandle;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static AWAY: AtomicBool = AtomicBool::new(false);
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static CATCHING_UP: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(target_os = "ios")]
+const QUIT_PUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 type Signal = extern "C" fn();
 
 type NetworkSignal = extern "C" fn(u32);
@@ -35,6 +39,11 @@ unsafe extern "C" {
     fn kladde_watch_memory(warned: Signal) -> bool;
 }
 
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn kladde_watch_wake(woke: Signal) -> bool;
+}
+
 #[cfg(target_os = "ios")]
 const LEAVING_HOLD: u64 = 0;
 
@@ -57,6 +66,11 @@ pub fn start(app: AppHandle) {
     if !unsafe { kladde_watch_memory(memory_warning) } {
         eprintln!("Memory monitor unavailable");
     }
+
+    #[cfg(target_os = "macos")]
+    if !unsafe { kladde_watch_wake(woke) } {
+        eprintln!("Wake monitor unavailable");
+    }
 }
 
 extern "C" fn network_changed(flags: u32) {
@@ -74,14 +88,62 @@ extern "C" fn network_changed(flags: u32) {
     }
 
     if online && flags & FIRST == 0 {
-        crate::attachments::uploads::resume(app);
-        crate::sync::live_watch::wake(app);
-        crate::sync::drive_sync::wake();
+        crate::sync::resume(app);
+    }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn woke() {
+    if let Some(app) = APP.get() {
+        crate::sync::resume(app);
     }
 }
 
 pub fn away() -> bool {
     AWAY.load(Ordering::Acquire)
+}
+
+pub fn pause_requested() -> bool {
+    QUITTING.load(Ordering::Acquire) || (away() && CATCHING_UP.load(Ordering::Acquire) == 0)
+}
+
+pub struct CatchUp;
+
+impl CatchUp {
+    pub fn begin() -> Self {
+        CATCHING_UP.fetch_add(1, Ordering::AcqRel);
+
+        Self
+    }
+}
+
+impl Drop for CatchUp {
+    fn drop(&mut self) {
+        CATCHING_UP.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+pub fn quit(app: &AppHandle) {
+    use tauri::Manager;
+
+    if QUITTING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+
+    for window in app.webview_windows().into_values() {
+        let _ = window.hide();
+    }
+
+    let app = app.clone();
+
+    tauri::async_runtime::spawn(async move {
+        if crate::attachments::network::current().online {
+            let pushing = crate::sync::document_sync::push_pending(&app);
+            let _ = tokio::time::timeout(QUIT_PUSH_LIMIT, pushing).await;
+        }
+
+        app.exit(0);
+    });
 }
 
 pub fn power_constrained() -> bool {
@@ -109,8 +171,14 @@ extern "C" fn leaving() {
 
     tauri::async_runtime::spawn(async move {
         let _hold = hold;
+        let publishing = app.clone();
 
-        crate::sync::document_sync::sync_on_leave(&app).await;
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::capture::share_catalog::publish(&publishing)
+        })
+        .await;
+
+        crate::sync::document_sync::push_pending(&app).await;
         trim_database_log(&app);
         crate::attachments::background_uploads::leave(app).await;
     });
@@ -140,10 +208,7 @@ extern "C" fn returning() {
     crate::attachments::background_uploads::take_back();
 
     if let Some(app) = APP.get() {
-        crate::attachments::uploads::resume(app);
-        crate::attachments::downloads::wake();
-        crate::sync::live_watch::wake(app);
-        crate::sync::drive_sync::wake();
+        crate::sync::resume(app);
     }
 }
 

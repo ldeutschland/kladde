@@ -10,7 +10,7 @@ use super::{
 use crate::{
     drive::offline::{Fit, Need, PART_ESTIMATE, make_room},
     notebook::vault::Vault,
-    sync::stored_account::for_space,
+    sync::{icloud::backend, stored_account::for_space},
 };
 
 use kladde_store::{DerivedBlob, Listing};
@@ -317,8 +317,8 @@ async fn fetched(
         return Err(FileReadError::Invalid);
     }
 
-    let http = kladde_sync::http().map_err(|e| e.to_string())?;
-    let item = fetch_opened(app, vault, &http, &access, id, doc, listing).await?;
+    let backend = backend(vault, app)?;
+    let item = fetch_opened(app, vault, &backend, &access, id, doc, listing).await?;
 
     Ok((access, item))
 }
@@ -474,7 +474,7 @@ async fn fetch_derived(
         return Err(DerivedError::Invalid);
     }
 
-    let http = kladde_sync::http().map_err(|_| DerivedError::Unavailable)?;
+    let http = backend(vault, app).map_err(|_| DerivedError::Unavailable)?;
 
     fetch_small_blob(&http, &access, id, doc, limit + SEALED_OVERHEAD)
         .await

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useRef } from "react";
 import {
   CloudOff,
   CopyPlus,
@@ -17,9 +17,8 @@ import {
 } from "lucide-react";
 import type { T, Word } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
-import { formatBytes } from "./driveFormat";
 import type { Notebook } from "../notebook/notebook";
-import { connectDrive, driveItem, folderTrail } from "./drive";
+import { driveItem, folderTrail } from "./drive";
 import { bulkMenu, showMenuBelow } from "./driveMenus";
 import { DriveSections } from "./DriveSections";
 import type { DriveActions } from "./driveActions";
@@ -32,7 +31,7 @@ import { TransfersButton } from "./TransfersPanel";
 import { IndexingPill } from "./DriveIndexing";
 import { ArrangeButton } from "./DriveArrange";
 import type { NativePick, PickSource } from "./nativePicking";
-import { driveSyncState } from "./useDrive";
+import { useDriveConnect } from "./useDriveConnect";
 import { DriveSyncIcon } from "./DriveSyncBadge";
 
 export interface ToolbarProps {
@@ -109,54 +108,22 @@ function DriveCrumbs(props: ToolbarProps) {
   );
 }
 
-function driveBytes(drive: Notebook) {
-  return [...drive.pages.values()].reduce(
-    (sum, page) =>
-      page.kind === "file" && !page.archived
-        ? sum + (driveItem(page)?.size ?? 0)
-        : sum,
-    0,
-  );
-}
-
 function SyncState({ drive, ask, t, lang, guard }: ToolbarProps) {
-  const [state, setState] = useState("none");
-  const [round, setRound] = useState(0);
+  const sync = useDriveConnect(drive, ask, t, lang);
 
-  useEffect(() => {
-    let live = true;
-
-    driveSyncState(drive).then((next) => live && setState(next));
-
-    return () => {
-      live = false;
-    };
-  }, [drive, round]);
-
-  if (state === "none") return null;
-  if (state === "synced")
+  if (sync.state === "none") return null;
+  if (sync.state === "synced")
     return <DriveSyncIcon drive={drive.id} t={t} guard={guard} />;
 
   return (
     <button
       className="drivesync"
       title={t("driveOnlyHere")}
-      onClick={() =>
-        guard(async () => {
-          const size = formatBytes(driveBytes(drive), lang);
-          const wanted = await ask(t("driveSyncQuestion"), undefined, {
-            detail: t("driveSyncDetail").replace("{size}", size),
-            action: t("sync"),
-          });
-
-          if (!wanted) return;
-          await connectDrive(drive);
-          setRound((n) => n + 1);
-        })
-      }
+      disabled={sync.busy}
+      onClick={() => guard(sync.offer)}
     >
       <CloudOff />
-      {t("sync")}
+      {sync.busy ? t("syncing") : t("sync")}
     </button>
   );
 }

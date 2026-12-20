@@ -1,6 +1,6 @@
 import { command } from "../platform/native";
 import { SHA256, contentHash } from "../files/attachments";
-import { markdown, writeMarkdown } from "../notebook/content";
+import { blockEditor, markdown, writeMarkdown } from "../notebook/content";
 import { addView, fields, newField } from "../database/fields";
 import { readOnlyTypes } from "../database/types";
 import { validValue } from "../database/validValue";
@@ -23,7 +23,7 @@ export interface InboundFile {
   size: number;
   data: string;
 }
-interface Inbound {
+export interface Inbound {
   clip: Clip;
   files: (InboundFile | null)[];
 }
@@ -363,6 +363,14 @@ async function storeFile(book: Notebook, row: Entry, file: InboundFile) {
   return "kladde-file:" + id;
 }
 
+function inboundImages(book: Notebook, files: Inbound["files"]): ImageStore {
+  return (row, address, index) => {
+    const file = files[index];
+
+    return file ? storeFile(book, row, file) : storeImage(book, row, address);
+  };
+}
+
 async function withImages(row: Entry, clip: Clip, store: ImageStore) {
   const stored = await Promise.allSettled(
     clip.images.map((address, index) => store(row, address, index)),
@@ -404,25 +412,51 @@ function readOrDiscard(id: string, inbound: unknown) {
 }
 
 export async function importInboxItem(book: Notebook, id: string, t: T) {
-  const { clip, files } = readOrDiscard(
-    id,
-    await command("clip_inbox_item", { id }),
-  );
+  const inbound = readOrDiscard(id, await command("clip_inbox_item", { id }));
   const row = await storeClip(
     book,
-    clip,
+    inbound.clip,
     t,
-    (row, address, index) => {
-      const file = files[index];
-
-      return file ? storeFile(book, row, file) : storeImage(book, row, address);
-    },
+    inboundImages(book, inbound.files),
     id,
   );
 
   await command("finish_clip_inbox_item", { id });
 
   return row;
+}
+
+export function fileClip(
+  book: Notebook,
+  inbound: Inbound,
+  t: T,
+  id: string,
+  database?: Entry,
+) {
+  const images = inboundImages(book, inbound.files);
+
+  return storeClip(book, inbound.clip, t, images, id, database);
+}
+
+function sourceLink(clip: Clip) {
+  const label = (clip.title || clip.site || clip.url).replace(
+    /[[\]\\]/g,
+    "\\$&",
+  );
+
+  return "[" + label + "](<" + clip.url + ">)";
+}
+
+export async function clipBlocks(
+  book: Notebook,
+  entry: Entry,
+  inbound: Inbound,
+) {
+  const images = inboundImages(book, inbound.files);
+  const body = await withImages(entry, inbound.clip, images);
+  const text = [sourceLink(inbound.clip), body].filter(Boolean).join("\n\n");
+
+  return readableClip(blockEditor().tryParseMarkdownToBlocks(text));
 }
 
 async function clipRow(book: Notebook, db: Entry, title: string, id?: string) {
@@ -435,14 +469,21 @@ async function clipRow(book: Notebook, db: Entry, title: string, id?: string) {
   return addRow(book, db, title, id);
 }
 
+async function chosenDatabase(book: Notebook, t: T, database?: Entry) {
+  if (!database) return clipDatabase(book, t);
+
+  return { db: database, target: clipTarget(database, {}, t) };
+}
+
 async function storeClip(
   book: Notebook,
   clip: Clip,
   t: T,
   store: ImageStore,
   id?: string,
+  database?: Entry,
 ) {
-  const { db, target } = await clipDatabase(book, t);
+  const { db, target } = await chosenDatabase(book, t, database);
   const row = await clipRow(book, db, clip.title || clip.site || clip.url, id);
 
   setValue(book, db, row, target.url, clip.url);

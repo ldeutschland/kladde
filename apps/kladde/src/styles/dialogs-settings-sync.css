@@ -193,6 +193,10 @@ button.outline {
   border-radius: 6px;
   font-size: 13px;
 }
+.syncbook .avatar svg.lucide {
+  width: 15px;
+  height: 15px;
+}
 .syncbook.local .avatar,
 .syncbook.excludedHere .avatar,
 .syncbook.excludedAway .avatar {
@@ -416,6 +420,30 @@ form.stacked footer .primary {
   border-radius: 8px;
   background: rgba(235, 87, 87, 0.1);
   overflow-wrap: anywhere;
+}
+.signout .settinghint {
+  margin: -8px 0 12px;
+}
+.signoutunsent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.signoutunsent p,
+.signoutunsent ul {
+  margin: 0;
+}
+.signoutunsent ul {
+  padding-left: 18px;
+}
+.signoutunsent p:last-child {
+  color: var(--muted);
 }
 .panel footer button.link,
 button.link {

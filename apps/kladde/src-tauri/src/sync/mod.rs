@@ -1,11 +1,17 @@
 pub mod account_setup;
+pub mod cloudkit;
 pub mod devices;
 pub mod document_sync;
 pub mod drive_sync;
 pub mod error_messages;
+pub mod icloud;
+pub mod icloud_account;
+pub mod icloud_watch;
 pub mod live_watch;
+pub mod progress;
 pub mod session;
 pub mod shared_versions;
+pub mod sign_out;
 pub mod space_choices;
 pub mod stored_account;
 pub mod workspaces;
@@ -16,9 +22,19 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use tauri::AppHandle;
 use tokio::sync::{Mutex as SpaceLock, OwnedMutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use uuid::Uuid;
+
+pub fn resume(app: &AppHandle) {
+    crate::attachments::uploads::resume(app);
+    crate::attachments::downloads::wake();
+    live_watch::wake(app);
+    live_watch::announce_open(app);
+    drive_sync::wake();
+    icloud_watch::poke();
+}
 
 #[derive(Default)]
 pub struct SyncState {

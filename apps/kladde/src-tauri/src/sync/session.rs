@@ -88,6 +88,19 @@ pub async fn renewed_access(
     for_space(vault, app, refused.space)
 }
 
+pub async fn backend_access(
+    vault: &Vault,
+    app: &AppHandle,
+    backend: &super::icloud::AppBackend,
+) -> Result<Access, String> {
+    match backend {
+        kladde_sync::Backend::Relay(client) => fresh_access(vault, app, client).await,
+        kladde_sync::Backend::Cloud(_) => {
+            confirmed_access(vault, app)?.ok_or_else(|| "Not connected".into())
+        }
+    }
+}
+
 pub async fn fresh_access(
     vault: &Vault,
     app: &AppHandle,

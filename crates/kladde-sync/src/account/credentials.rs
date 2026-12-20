@@ -35,6 +35,14 @@ pub(super) fn open_ring(
     master: &[u8],
 ) -> Result<(SigningKey, Zeroizing<Vec<u8>>), Error> {
     check_bundle(bundle)?;
+
+    unlock_ring(bundle, master)
+}
+
+pub(super) fn unlock_ring(
+    bundle: &AccountBundle,
+    master: &[u8],
+) -> Result<(SigningKey, Zeroizing<Vec<u8>>), Error> {
     let ring: Ring = decode(&bundle.keys)?;
     let identity = SigningKey::from_bytes(
         c::unwrap(master, bundle.account, Purpose::Identity, &ring.identity)?
