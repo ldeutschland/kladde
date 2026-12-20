@@ -32,7 +32,7 @@ if [ -n "${KLADDE_ICLOUD_CONTAINER:-}" ]; then
   plutil -replace 'com\.apple\.developer\.icloud-container-identifiers' -json "[\"$KLADDE_ICLOUD_CONTAINER\"]" "$app_entitlements"
   plutil -replace 'com\.apple\.developer\.icloud-container-environment' -string Production "$app_entitlements"
   plutil -replace aps-environment -string production "$app_entitlements"
-  plutil -insert UIBackgroundModes.1 -string remote-notification "$app_info"
+  plutil -extract UIBackgroundModes json -o - "$app_info" | grep -Fq '"remote-notification"' || plutil -insert UIBackgroundModes.1 -string remote-notification "$app_info"
   export KLADDE_ICLOUD_CONTAINER
 fi
 pnpm --filter kladde exec tauri ios build --ci --target aarch64 --export-method "$method" --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$KLADDE_BUILD_NUMBER\"}}}"
