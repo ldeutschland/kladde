@@ -110,8 +110,9 @@ impl<D: CloudDb> Shared<D> {
     pub fn lost(&self, failure: Failure) -> Error {
         if let Failure::Busy(seconds) = failure {
             let wait = Duration::from_secs(seconds.clamp(1, LONGEST_PAUSE));
+            let mut paused = locked(&self.paused);
 
-            *locked(&self.paused) = Some(Instant::now() + wait);
+            *paused = (*paused).max(Some(Instant::now() + wait));
         }
 
         error_of(&failure)
