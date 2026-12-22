@@ -4,6 +4,7 @@ import { blockEditor, markdown, writeMarkdown } from "../notebook/content";
 import { fileBlockType, saveFile } from "./attachments";
 import { importCsv } from "../database/csv";
 import type { Notebook } from "../notebook/notebook";
+import type { T } from "../locale/locale";
 import { importNotion, looksLikeNotion } from "../notionImport/notionImport";
 
 const IMPORTABLE = /\.(md|csv)$/i;
@@ -16,6 +17,8 @@ const COUNT_LIMIT = 1000;
 const STORED_TEXT_BYTES = 2_000_000;
 const STORED_STATE_BYTES = 4_194_304;
 const MARKDOWN_TOO_LARGE = "Markdown too large";
+const SHOWN_SKIPPED = 5;
+const HIDDEN_FILE = /^\./;
 
 export function importable(file: File) {
   if (IMPORTABLE.test(file.name)) return file.size <= FILE_LIMIT;
@@ -95,25 +98,64 @@ function importMarkdown(
   throw Error(MARKDOWN_TOO_LARGE);
 }
 
+export function skippedText(t: T, skipped: string[]) {
+  const names = skipped.slice(0, SHOWN_SKIPPED).join(", ");
+  const more = skipped.length - SHOWN_SKIPPED;
+
+  return `${t("notionSkipped")} ${names}${more > 0 ? ` +${more}` : ""}`;
+}
+
+async function importEach(
+  book: Notebook,
+  files: File[],
+  root: string | null,
+  skipped: string[],
+) {
+  const folders = new Map<string, string>();
+  const failures: unknown[] = [];
+  let first = "";
+
+  for (const file of files) {
+    try {
+      const parent = folderFor(book, file, root, folders);
+      const id = await importOne(book, file, parent);
+
+      first ||= id;
+    } catch (error) {
+      failures.push(error);
+      skipped.push(file.name);
+    }
+  }
+
+  if (!first && failures.length) throw failures[0];
+
+  return first;
+}
+
 export async function importFiles(
   book: Notebook,
   list: File[],
   root: string | null = null,
+  skipped: string[] = [],
 ) {
-  if (looksLikeNotion(list))
-    return (await importNotion(book, list, { root, remoteImages: false }))
-      .first;
-  if (list.length > COUNT_LIMIT) throw Error("Import limit");
-  const files = list.filter(importable);
-  const folders = new Map<string, string>();
-  let first = "";
+  if (looksLikeNotion(list)) {
+    const result = await importNotion(book, list, {
+      root,
+      remoteImages: false,
+    });
 
-  for (const file of files) {
-    const parent = folderFor(book, file, root, folders);
-    const id = await importOne(book, file, parent);
+    skipped.push(...result.skipped);
 
-    first ||= id;
+    return result.first;
   }
+
+  if (list.length > COUNT_LIMIT) throw Error("Import limit");
+  const unsupported = list.filter(
+    (file) => !importable(file) && !HIDDEN_FILE.test(file.name),
+  );
+
+  skipped.push(...unsupported.map((file) => file.name));
+  const first = await importEach(book, list.filter(importable), root, skipped);
 
   await book.flush();
 

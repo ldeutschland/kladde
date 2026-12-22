@@ -5,7 +5,7 @@ import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
 import { backupActions } from "./backupActions";
 import { download } from "./download";
-import { importFiles } from "./importFiles";
+import { importFiles, skippedText } from "./importFiles";
 import { zipNotebook } from "./zipNotebook";
 
 export { BACKUP_SUFFIX } from "./backupActions";
@@ -78,10 +78,12 @@ export function useTransfer(options: TransferOptions) {
   const importList = (list: File[]) =>
     work(async () => {
       setMessage(t("importBusy"));
-      const first = await importFiles(book, list);
+      const skipped: string[] = [];
+      const first = await importFiles(book, list, null, skipped);
 
-      if (first) open(first);
-      else setMessage(t("importUnsupported"));
+      if (!first) setMessage(t("importUnsupported"));
+      else if (skipped.length) setMessage(skippedText(t, skipped));
+      else open(first);
     });
   const exportAll = () =>
     work(async () => {

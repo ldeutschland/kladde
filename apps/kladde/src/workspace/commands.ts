@@ -153,7 +153,8 @@ export async function importPages(
   feedback: Feedback,
 ) {
   try {
-    const { importFiles, importable } = await import("../files/importFiles");
+    const { importFiles, importable, skippedText } =
+      await import("../files/importFiles");
 
     if (!files.some(importable)) {
       feedback.toast({ text: t("importUnsupported") });
@@ -161,8 +162,10 @@ export async function importPages(
       return;
     }
 
-    const first = await importFiles(book, files, parent);
+    const skipped: string[] = [];
+    const first = await importFiles(book, files, parent, skipped);
 
+    if (skipped.length) feedback.toast({ text: skippedText(t, skipped) });
     if (first) await feedback.open(first);
   } catch (problem) {
     feedback.toast({ text: String(problem) });
