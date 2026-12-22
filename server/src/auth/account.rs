@@ -1,7 +1,7 @@
 use super::{
     challenges::take_ticket,
     checks::{device_signed, request_signed},
-    recovery::{drop_spaces, erase_unreferenced},
+    recovery::{drop_spaces, erase_unreferenced, hold_spaces},
 };
 
 use crate::{
@@ -147,6 +147,7 @@ pub async fn remove_space(
     request_signed(&relay, &headers, account, device, &message).await?;
     let mut tx = relay.pool.begin().await?;
 
+    hold_spaces(&mut tx, account).await?;
     lock_session(&mut tx, account, &hash).await?;
 
     if space == primary_space(&mut tx, account).await? {

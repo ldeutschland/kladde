@@ -177,6 +177,15 @@ async fn replace_space_keys(
     Ok(dropped)
 }
 
+pub(super) async fn hold_spaces(tx: &mut sqlx_postgres::PgConnection, owner: Uuid) -> Result<()> {
+    query("SELECT id FROM workspaces WHERE owner=$1 ORDER BY id FOR NO KEY UPDATE")
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+
+    Ok(())
+}
+
 pub(super) async fn drop_spaces(
     tx: &mut sqlx_postgres::PgConnection,
     account: Uuid,
@@ -240,6 +249,7 @@ pub async fn recovery_finish(State(relay): State<App>, request: Request) -> Resu
     check_bundle(&input.bundle)?;
     let mut tx = relay.pool.begin().await?;
 
+    hold_spaces(&mut tx, account).await?;
     query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
         .bind(account)
         .fetch_one(&mut *tx)
