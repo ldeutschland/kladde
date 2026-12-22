@@ -41,6 +41,7 @@ import {
   type Search as SearchState,
   type SearchScope,
 } from "./useSearch";
+import { useSettledEnter } from "./useSettledEnter";
 
 const RECENT_COUNT = 8;
 const QUERY_LENGTH = 256;
@@ -533,6 +534,11 @@ export function SearchPalette({
   const searching = !!query.trim();
   const found = pageEntries(book, all, search, searching);
   const inDrive = driveEntries(search, searching);
+  const settled =
+    !searching ||
+    !!search.error ||
+    search.hitsFor === resultKey(query, search.mode);
+  const holdEnter = useSettledEnter(query, settled);
 
   return (
     <Panel
@@ -550,6 +556,7 @@ export function SearchPalette({
         onKeyDown={(e) =>
           quickActionKey(e, actions, mobile) ||
           hideKeyboardOnEnter(e, mobile) ||
+          holdEnter(e) ||
           listKeys(e)
         }
         onScroll={(e) => (scrolled.current = e.currentTarget.scrollTop)}
