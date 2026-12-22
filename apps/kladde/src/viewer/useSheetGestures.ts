@@ -47,6 +47,7 @@ export function useSheetGestures(options: GestureOptions) {
   const { marks, tool, typing } = options;
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const skipUp = useRef(false);
+  const holding = useRef<number | null>(null);
   const pointOf = (event: { clientX: number; clientY: number }) =>
     sourcePoint(options.group.current, event);
 
@@ -61,11 +62,16 @@ export function useSheetGestures(options: GestureOptions) {
   function down(event: PointerEvent<SVGSVGElement>) {
     if (!options.active || event.button > 0) return;
 
-    if (typing.typing) {
-      skipUp.current = true;
+    if (!event.isPrimary) {
+      holding.current = null;
+      setGesture(null);
 
       return;
     }
+
+    holding.current = event.pointerId;
+    skipUp.current = !!typing.typing;
+    if (skipUp.current) return;
 
     const at = pointOf(event);
     const index = markAt(at);
@@ -79,7 +85,7 @@ export function useSheetGestures(options: GestureOptions) {
   }
 
   function move(event: PointerEvent<SVGSVGElement>) {
-    if (!gesture) return;
+    if (!gesture || event.pointerId !== holding.current) return;
 
     if (gesture.kind === "pan") {
       event.currentTarget
@@ -103,8 +109,10 @@ export function useSheetGestures(options: GestureOptions) {
   }
 
   function up(event: PointerEvent<SVGSVGElement>) {
+    if (event.pointerId !== holding.current) return;
     const finished = gesture;
 
+    holding.current = null;
     setGesture(null);
 
     if (skipUp.current) {
