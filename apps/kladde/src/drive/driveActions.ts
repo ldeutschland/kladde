@@ -261,8 +261,14 @@ function movedNotice(context: ActionContext, step: Step, target: Target) {
   );
 }
 
+function folderOf(drive: Notebook, ids: string[]) {
+  const page = drive.pages.get(ids[0]);
+
+  return page ? treeParent(drive.pages, page) : null;
+}
+
 function useClipboard(context: ActionContext, busyWith: BusyWith) {
-  const { drive, folder, mobile, t, guard } = context;
+  const { drive, mobile, t, guard } = context;
   const copied = [...useCopied(drive.id)];
   const copyInto = (ids: string[], target: string | null) =>
     busyWith(counted(t, "driveCopying", ids.length), async () => {
@@ -289,7 +295,7 @@ function useClipboard(context: ActionContext, busyWith: BusyWith) {
     copied: copied.length,
     copy: (ids: string[]) => rememberCopied(drive.id, ids),
     stopCopying: forgetCopied,
-    duplicate: (ids: string[]) => copyInto(ids, folder),
+    duplicate: (ids: string[]) => copyInto(ids, folderOf(drive, ids)),
     paste,
   };
 }
