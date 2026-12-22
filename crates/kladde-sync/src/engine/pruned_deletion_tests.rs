@@ -4,7 +4,7 @@ use crate::{Error, account::Access};
 
 use ed25519_dalek::{Signature, SigningKey, Verifier};
 use kladde_crypto as c;
-use kladde_protocol::account::{PROOF_HEADER, erase_blob_message};
+use kladde_protocol::account::{Erasures, erase_blob_message};
 use kladde_store::{DRIVE, FILE, KEPT, Note, PRUNE_GRACE_SECONDS, PruneRun, Store};
 use std::{
     collections::HashMap,
@@ -34,7 +34,7 @@ impl Local for Device {
     }
 }
 
-type Seen = Arc<Mutex<Vec<(String, String)>>>;
+type Seen = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
 fn header_of(head: &str, name: &str) -> String {
     head.lines()
@@ -57,10 +57,10 @@ async fn answer(mut stream: tokio::net::TcpStream, seen: Seen) {
 
     let head = String::from_utf8_lossy(&head).to_string();
     let request = head.lines().next().unwrap_or_default().to_string();
+    let mut body = vec![0; header_of(&head, "content-length").parse().unwrap_or(0)];
 
-    seen.lock()
-        .unwrap()
-        .push((request, header_of(&head, PROOF_HEADER)));
+    stream.read_exact(&mut body).await.unwrap();
+    seen.lock().unwrap().push((request, body));
     let _ = stream.write_all(NO_CONTENT).await;
 }
 
@@ -184,16 +184,14 @@ fn file_with_history(parts: [Uuid; 3]) -> Vec<u8> {
 }
 
 fn deletes(seen: &Seen, space: Uuid) -> Vec<(Uuid, String)> {
-    let prefix = format!("DELETE /v1/spaces/{space}/blobs/");
+    let route = format!("POST /v1/spaces/{space}/erasures ");
 
     seen.lock()
         .unwrap()
         .iter()
-        .filter_map(|(request, proof)| {
-            let id = request.strip_prefix(&prefix)?.split_whitespace().next()?;
-
-            Some((id.parse().ok()?, proof.clone()))
-        })
+        .filter(|(request, _)| request.starts_with(&route))
+        .flat_map(|(_, body)| serde_json::from_slice::<Erasures>(body).unwrap().blobs)
+        .map(|erasure| (erasure.id, erasure.proof))
         .collect()
 }
 
