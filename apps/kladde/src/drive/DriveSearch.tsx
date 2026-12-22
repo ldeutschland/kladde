@@ -24,6 +24,7 @@ import {
   NO_FILTERS,
   PAGE_SIZE,
   SIZE_RANGES,
+  foundIn,
   isFiltering,
   searchDrive,
   type DriveFilters,
@@ -91,12 +92,17 @@ function withPage(
   };
 }
 
-function merged(pages: DriveResults[]): DriveResults | null {
+function merged(
+  drive: Notebook,
+  pages: DriveResults[],
+  root: string,
+): DriveResults | null {
   const last = pages.at(-1);
 
   if (!last) return null;
+  const hits = pages.flatMap((page) => page.found.map((found) => found.hit));
 
-  return { ...last, found: pages.flatMap((page) => page.found) };
+  return { ...last, found: foundIn(drive, hits, root) };
 }
 
 function useResults(
@@ -138,7 +144,7 @@ function useResults(
 
   return {
     active,
-    results: mine ? merged(mine.pages) : null,
+    results: mine ? merged(drive, mine.pages, root) : null,
     failed: mine?.failed ?? false,
     loadMore: () => setPaging({ key, offset: loaded * PAGE_SIZE }),
   };
