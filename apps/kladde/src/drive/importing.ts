@@ -1,6 +1,6 @@
 import type { Notebook } from "../notebook/notebook";
 import { addFile, addPicked, createFolder } from "./drive";
-import { wasRemovedMeanwhile } from "./removedMeanwhile";
+import { removedMeanwhile, wasRemovedMeanwhile } from "./removedMeanwhile";
 import { eachAtOnce } from "./atOnce";
 import { discardPicked, type PickedFile } from "./nativePicking";
 
@@ -95,6 +95,15 @@ export async function gathered(entries: FileSystemEntry[]) {
   return found;
 }
 
+function livePlace(drive: Notebook, folder: string | null) {
+  if (!folder) return null;
+  const page = drive.pages.get(folder);
+
+  if (!page || page.archived) throw removedMeanwhile();
+
+  return folder;
+}
+
 function folderFor(
   drive: Notebook,
   made: Map<string, string>,
@@ -107,18 +116,22 @@ function folderFor(
     const key = folders.slice(0, depth + 1).join("/");
     const known = made.get(key);
 
-    current = known ?? createFolder(drive, name, current).id;
+    current = known ?? createFolder(drive, name, livePlace(drive, current)).id;
     made.set(key, current);
   }
 
-  return current;
+  return livePlace(drive, current);
 }
 
-async function unlessRemoved(adding: Promise<unknown>) {
+async function addedUnlessRemoved(add: () => Promise<unknown>) {
   try {
-    await adding;
+    await add();
+
+    return true;
   } catch (error) {
     if (!wasRemovedMeanwhile(error)) throw error;
+
+    return false;
   }
 }
 
@@ -136,9 +149,9 @@ export async function importInto(
     FILES_AT_ONCE,
     async (item, index) => {
       left(incoming.length - index);
-      const folder = folderFor(drive, made, item.folders, parent);
-
-      await unlessRemoved(addFile(drive, item.file, folder));
+      await addedUnlessRemoved(async () =>
+        addFile(drive, item.file, folderFor(drive, made, item.folders, parent)),
+      );
     },
     signal,
   );
@@ -160,10 +173,11 @@ export async function importPicked(
       FILES_AT_ONCE,
       async (item, index) => {
         left(picked.length - index);
-        const folder = folderFor(drive, made, item.folders, parent);
+        const isAdded = await addedUnlessRemoved(async () =>
+          addPicked(drive, item, folderFor(drive, made, item.folders, parent)),
+        );
 
-        await unlessRemoved(addPicked(drive, item, folder));
-        added.add(item.token);
+        if (isAdded) added.add(item.token);
       },
       signal,
     );
