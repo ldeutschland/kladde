@@ -7,6 +7,7 @@ export interface PageDrag {
   start: (index: number) => void;
   over: (event: DragEvent, index: number) => void;
   drop: (index: number) => void;
+  end: () => void;
   marked: boolean;
 }
 
@@ -65,6 +66,7 @@ export function usePageEdits(
         if (dragging && dragging.from !== to) move(dragging.from, to);
         setDragging(null);
       },
+      end: () => setDragging(null),
       marked: !!dragging && dragging.over === index && dragging.from !== index,
     };
   }

@@ -233,6 +233,7 @@ export function Thumb({
         event.preventDefault();
         drag?.drop(index);
       }}
+      onDragEnd={drag?.end}
     >
       {near ? (
         <Sheet
