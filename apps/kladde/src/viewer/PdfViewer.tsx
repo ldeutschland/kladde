@@ -58,7 +58,9 @@ function usePdfViewer(props: ViewerProps) {
   const foundPage = target.page ?? 0;
   const found = useFoundMarks(source, foundPage, target.found);
   const originals = useMemo(() => originalPages(info), [info]);
-  const session = useEditSession<PageDraft[]>(NO_PAGES, props);
+  const started = useEditSession<PageDraft[]>(NO_PAGES, props);
+  const editable = info === undefined || !!info?.editable;
+  const session = { ...started, editing: started.editing && editable };
   const { history, editing } = session;
   const edits = usePageEdits(history, info, editing);
   const pages = editing ? history.state : originals;
