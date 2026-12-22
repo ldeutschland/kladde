@@ -24,9 +24,20 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     }
 
     private func changed(_ body: [String: Any]) throws -> DriveItem {
-        let reply = try AppLink.request(body)
-        guard let item = DriveItem(reply["item"]) else { throw LinkError(code: "failed") }
-        return item
+        do {
+            let reply = try AppLink.request(body)
+            guard let item = DriveItem(reply["item"]) else { throw LinkError(code: "failed") }
+            return item
+        } catch {
+            discardHanded(body["file"])
+            throw error
+        }
+    }
+
+    private func discardHanded(_ token: Any?) {
+        guard let token = token as? String,
+              let incoming = try? AppLink.exchangeFolder(FinderLink.incoming) else { return }
+        try? FileManager.default.removeItem(at: incoming.appendingPathComponent(token, isDirectory: true))
     }
 
     private func handed(_ contents: URL?) throws -> String {
@@ -35,10 +46,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         let target = folder.appendingPathComponent(FinderLink.content)
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: privateFolder])
-        if let contents {
-            try manager.copyItem(at: contents, to: target)
-        } else if !manager.createFile(atPath: target.path, contents: Data()) {
-            throw LinkError(code: "failed")
+        do {
+            if let contents {
+                try manager.copyItem(at: contents, to: target)
+            } else if !manager.createFile(atPath: target.path, contents: Data()) {
+                throw LinkError(code: "failed")
+            }
+        } catch {
+            try? manager.removeItem(at: folder)
+            throw error
         }
         return token
     }

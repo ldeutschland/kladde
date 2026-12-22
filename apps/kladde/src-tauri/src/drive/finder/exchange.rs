@@ -84,6 +84,12 @@ pub fn prepare(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub fn clear(root: &Path) {
+    for name in [INCOMING, OUTGOING] {
+        remove(&root.join(name));
+    }
+}
+
 fn incoming_folder(root: &Path, token: Uuid) -> PathBuf {
     root.join(INCOMING).join(token.to_string())
 }

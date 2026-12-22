@@ -221,6 +221,10 @@ pub async fn disable(app: &AppHandle) -> Result<(), String> {
 
     native::set_domain(false).await;
 
+    if let Some(root) = native::group_folder() {
+        exchange::clear(&root);
+    }
+
     remember(app, false)
 }
 

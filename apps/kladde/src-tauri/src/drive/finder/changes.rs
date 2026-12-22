@@ -231,12 +231,13 @@ pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
         return restore(app, &edit, item).await;
     }
 
-    let name = edit.name.as_deref().map(named).transpose()?;
+    let name = edit.name.as_deref().map(named).transpose();
+    let name = name.inspect_err(|_| discard_content(&edit))?;
     let name = name.filter(|name| *name != item.name);
     let moved = edit.moved && (item.trashed || edit.parent != item.parent);
 
     if moved {
-        folder_exists(edit.parent)?;
+        folder_exists(edit.parent).inspect_err(|_| discard_content(&edit))?;
     }
 
     let picked = content_of(&edit, &item)?;

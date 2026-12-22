@@ -1,4 +1,4 @@
-use super::{discard_incoming, incoming, outgoing, prepare};
+use super::{clear, discard_incoming, incoming, outgoing, prepare};
 use std::{
     fs::{self, File},
     os::unix::fs::{PermissionsExt, symlink},
@@ -146,4 +146,19 @@ fn stale_files_are_swept_and_fresh_ones_kept() {
     assert!(incoming(&scratch.0, fresh, "a.txt", 0).is_ok());
     assert!(incoming(&scratch.0, stale, "a.txt", 0).is_err());
     assert!(!left_over.exists());
+}
+
+#[test]
+fn clearing_leaves_no_handed_files_behind() {
+    let scratch = Scratch::new();
+    let other = scratch.0.join("kept");
+
+    scratch.hand(b"eins");
+    outgoing(&scratch.0).unwrap();
+    fs::write(&other, b"zwei").unwrap();
+    clear(&scratch.0);
+
+    assert!(!scratch.0.join("in").exists());
+    assert!(!scratch.0.join("out").exists());
+    assert!(other.exists());
 }
