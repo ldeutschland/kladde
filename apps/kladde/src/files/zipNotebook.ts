@@ -13,7 +13,7 @@ function safeName(title: string, id: string) {
   );
 }
 
-async function pageExport(book: Notebook, page: Page, entry: Entry) {
+export async function pageExport(book: Notebook, page: Page, entry: Entry) {
   if (page.kind !== "database") return markdown(entry);
 
   return csv(
@@ -21,6 +21,10 @@ async function pageExport(book: Notebook, page: Page, entry: Entry) {
     Array.from(fields(entry).values()),
     (id) => book.pages.get(id)?.title ?? "",
   );
+}
+
+export function exportExtension(page: Page) {
+  return page.kind === "database" ? ".csv" : ".md";
 }
 
 export async function zipNotebook(book: Notebook) {
@@ -31,9 +35,8 @@ export async function zipNotebook(book: Notebook) {
   for (const page of book.pages.values()) {
     if (page.archived || page.kind === "chat") continue;
     const entry = await book.load(page.id);
-    const extension = page.kind === "database" ? ".csv" : ".md";
 
-    data[safeName(page.title, page.id) + extension] = strToU8(
+    data[safeName(page.title, page.id) + exportExtension(page)] = strToU8(
       await pageExport(book, page, entry),
     );
   }

@@ -255,6 +255,8 @@ function ShareItems({
   actions: PageMenuActions;
   print?: () => void;
 }) {
+  const exportLabel = t(page.kind === "database" ? "csv" : "export");
+
   return (
     <>
       <hr />
@@ -272,7 +274,7 @@ function ShareItems({
       )}
       <button onClick={() => actions.export(page)}>
         {mobile ? <Share /> : <Download />}
-        {mobile ? t("shareFile") : t("export")}
+        {mobile ? t("shareFile") : exportLabel}
       </button>
       {print && current && page.kind !== "database" && (
         <button onClick={print}>

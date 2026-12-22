@@ -91,13 +91,16 @@ async function eraseBranches(book: Notebook, roots: string[]) {
 }
 
 export async function exportPage(book: Notebook, t: T, target: Page) {
+  const table = target.kind === "database";
+
+  if (table) await book.flush();
   const loaded = await book.load(target.id);
-  const { markdown } = await import("../notebook/content");
+  const { exportExtension, pageExport } = await import("../files/zipNotebook");
 
   await download(
-    (target.title || t("untitled")) + ".md",
-    markdown(loaded),
-    "text/markdown",
+    (target.title || t("untitled")) + exportExtension(target),
+    await pageExport(book, target, loaded),
+    table ? "text/csv" : "text/markdown",
   );
 }
 
