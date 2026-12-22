@@ -81,6 +81,7 @@ function subscribe(listener: () => void) {
     if (listeners.size) return;
     detach?.();
     detach = null;
+    current = new Map();
   };
 }
 
