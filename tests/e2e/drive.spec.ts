@@ -105,9 +105,14 @@ test("uploads folders, selects several items and moves them by drag", async ({
   await page.keyboard.press("Meta+[");
   await rows.filter({ hasText: "a.txt" }).click();
   await rows.filter({ hasText: "b.txt" }).click({ modifiers: ["Meta"] });
-  await expect(
-    page.getByRole("toolbar", { name: "2 ausgewählt" }),
-  ).toBeVisible();
+  const chosen = page.getByRole("toolbar", { name: "2 ausgewählt" });
+  const search = page.getByRole("searchbox", { name: "In Drive suchen" });
+
+  await expect(chosen).toBeVisible();
+  await search.fill("Archiv");
+  await expect(chosen).toBeHidden();
+  await search.fill("");
+  await expect(chosen).toBeVisible();
   await rows
     .filter({ hasText: "b.txt" })
     .dragTo(rows.filter({ hasText: "Archiv" }));

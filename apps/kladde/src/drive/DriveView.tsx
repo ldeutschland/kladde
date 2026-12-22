@@ -423,7 +423,7 @@ function DriveView({
   const items = listing.items;
   const { selection, select } = useFolderSelection(
     folder,
-    items.map((item) => item.id),
+    search.active ? [] : items.map((item) => item.id),
   );
   const importing = useImport(drive, t, guard);
   const sources = useNativeSources();
