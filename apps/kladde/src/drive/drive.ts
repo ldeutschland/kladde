@@ -567,8 +567,10 @@ export async function keepVersion(
   drive: Notebook,
   id: string,
   chosen: Revision,
+  seen?: string[],
 ) {
   const entry = await fileEntry(drive, id);
+  const shown = seen ?? fileState(entry).heads;
 
   await roomToKeep(drive, entry);
   const { heads } = fileState(entry);
@@ -585,7 +587,11 @@ export async function keepVersion(
     await deviceKind(),
   );
 
-  dropOthers(entry, heads, chosen.id);
+  dropOthers(
+    entry,
+    heads.filter((head) => shown.includes(head)),
+    chosen.id,
+  );
   listRevision(drive, entry, meta, kept.id);
   await drive.flush();
 

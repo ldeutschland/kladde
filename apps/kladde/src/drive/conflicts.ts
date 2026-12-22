@@ -54,7 +54,7 @@ export async function keepBoth(
     copies.push(await copyRevision(drive, id, other, page.parent, name));
   }
 
-  await keepVersion(drive, id, winner);
+  await keepVersion(drive, id, winner, state.heads);
 
   return copies;
 }
