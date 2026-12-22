@@ -14,6 +14,11 @@ export type Node =
   | { kind: "unary"; op: string; arg: Node }
   | { kind: "binary"; op: string; left: Node; right: Node };
 
+const WORD_FUNCTIONS: Record<string, string> = {
+  "&&": "and",
+  "||": "or",
+  "!": "not",
+};
 const BINARY_LEVELS = [
   ["||"],
   ["&&"],
@@ -47,6 +52,13 @@ class Parser {
     return token?.kind === "op" && values.includes(token.value)
       ? token.value
       : null;
+  }
+
+  private functionName(token: Token | undefined) {
+    if (token?.kind === "name") return token.value;
+    if (token?.kind !== "op" || !this.peekOp(["("])) return undefined;
+
+    return WORD_FUNCTIONS[token.value];
   }
 
   private expect(value: string) {
@@ -102,11 +114,11 @@ class Parser {
 
     while (this.peekOp(["."])) {
       this.index++;
-      const token = this.tokens[this.index++];
+      const name = this.functionName(this.tokens[this.index++]);
 
-      if (token?.kind !== "name") throw new FormulaError("syntax", ".");
+      if (!name) throw new FormulaError("syntax", ".");
       this.expect("(");
-      node = this.call(token.value, [node, ...this.items(")", depth)]);
+      node = this.call(name, [node, ...this.items(")", depth)]);
     }
 
     return node;
@@ -152,15 +164,17 @@ class Parser {
 
     if (token.kind === "op" && token.value === "[")
       return this.call("list", this.items("]", depth));
-    if (token.kind !== "name") throw new FormulaError("syntax", token.value);
-    const lower = token.value.toLowerCase();
+    const name = this.functionName(token);
+
+    if (!name) throw new FormulaError("syntax", token.value);
+    const lower = name.toLowerCase();
 
     if (lower === "true" || lower === "false")
       return { kind: "literal", value: lower === "true" };
     if (!this.peekOp(["("])) return { kind: "variable", name: lower };
     this.index++;
 
-    return this.call(token.value, this.items(")", depth));
+    return this.call(name, this.items(")", depth));
   }
 }
 

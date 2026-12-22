@@ -55,6 +55,21 @@ describe("formulas", () => {
     expect(runFormula("not true or 1 = 1 and 2 <> 3", values)).toBe(true);
   });
 
+  it("takes and, or and not as operators, functions and methods", () => {
+    const values = scope({ A: true, B: false });
+
+    expect(runFormula('and(prop("A"), prop("B"))', values)).toBe(false);
+    expect(runFormula('or(prop("B"), prop("B"), prop("A"))', values)).toBe(
+      true,
+    );
+    expect(runFormula('prop("A").and(prop("B")).not()', values)).toBe(true);
+    expect(runFormula('prop("A") and (prop("B") or prop("A"))', values)).toBe(
+      true,
+    );
+    expect(() => runFormula('prop("A") and or', values)).toThrow(FormulaError);
+    expect(() => runFormula("true.&&", values)).toThrow(FormulaError);
+  });
+
   it("handles dates", () => {
     const values = scope({ Start: "2026-01-31/2026-02-03" });
 
