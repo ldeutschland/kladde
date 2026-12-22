@@ -60,6 +60,15 @@ fn drop_oldest(open: &mut HashMap<Uuid, (Instant, Challenge)>, kind: u8) {
     }
 }
 
+pub(super) fn awaits_new_keys(relay: &Shared) -> Result<bool> {
+    let challenges = relay.challenges.lock().map_err(|_| bad())?;
+
+    Ok(challenges.values().any(|(created, challenge)| {
+        matches!(challenge, Challenge::Rekey(_) | Challenge::Repair(..))
+            && created.elapsed().as_secs() < CHALLENGE_SECONDS
+    }))
+}
+
 pub(super) fn take_challenge(relay: &Shared, id: Uuid) -> Result<Challenge> {
     let (created, challenge) = relay
         .challenges

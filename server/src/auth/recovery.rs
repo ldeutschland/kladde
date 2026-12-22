@@ -1,5 +1,5 @@
 use super::{
-    challenges::{Challenge, open_challenge, take_challenge, take_ticket},
+    challenges::{Challenge, awaits_new_keys, open_challenge, take_challenge, take_ticket},
     checks::{admit_client, check_bundle, check_username, verify_signature},
 };
 
@@ -7,13 +7,13 @@ use crate::{
     App, Fault, Result, Shared, bad,
     blobs::storage::BlobStorage,
     closings::{close_spaces, rotation_state},
-    denied,
+    denied, json_body,
     usage::stored_in_spaces,
 };
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Request, State},
     http::{HeaderMap, StatusCode},
 };
 
@@ -223,10 +223,14 @@ async fn drop_space(
     Ok(files)
 }
 
-pub async fn recovery_finish(
-    State(relay): State<App>,
-    Json(input): Json<Reset>,
-) -> Result<Json<bool>> {
+pub async fn recovery_finish(State(relay): State<App>, request: Request) -> Result<Json<bool>> {
+    admit_client(&relay, request.headers())?;
+
+    if !awaits_new_keys(&relay)? {
+        return Err(denied());
+    }
+
+    let input: Reset = json_body(request).await?;
     let (account, listed) = match take_challenge(&relay, input.nonce)? {
         Challenge::Repair(account, listed) if input.login_ticket.is_none() => (account, listed),
         Challenge::Repair(account, _) | Challenge::Rekey(account) => (account, Vec::new()),

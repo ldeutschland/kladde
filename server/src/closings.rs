@@ -1,12 +1,12 @@
 use crate::{
     App, Fault, Result, Shared,
     auth::checks::{device_signed, require_active_device, verify_signature},
-    bad, request_owner, require_member,
+    bad, json_body, request_owner, require_member,
 };
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::{HeaderMap, StatusCode},
 };
 
@@ -214,13 +214,14 @@ async fn store_shared(
 
 pub async fn share_closing(
     State(relay): State<App>,
-    headers: HeaderMap,
     Path(space): Path<Uuid>,
-    Json(input): Json<DeviceClosing>,
+    request: Request,
 ) -> Result<StatusCode> {
-    let (account, device) = request_owner(&relay, &headers).await?;
+    let (account, device) = request_owner(&relay, request.headers()).await?;
 
     require_member(&relay, account, space).await?;
+    let input: DeviceClosing = json_body(request).await?;
+
     check_shared_heads(&input.heads)?;
     let message = closing_message(account, space, &c::digest(&input.heads))?;
 

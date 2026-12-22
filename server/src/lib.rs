@@ -16,8 +16,8 @@ mod test_relay;
 pub mod fuzzing;
 
 use axum::{
-    Router,
-    extract::{DefaultBodyLimit, Request, State},
+    Json, Router,
+    extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -27,6 +27,7 @@ use blobs::storage::{BlobStorage, Volume};
 
 use kladde_crypto::opaque::{ServerSetup, Suite};
 use rand::rngs::OsRng;
+use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use sqlx_core::{
     error::{Error as DatabaseFault, ErrorKind},
@@ -187,6 +188,14 @@ fn trusts_forwarded_for() -> std::result::Result<bool, &'static str> {
 
 fn opens_registration() -> std::result::Result<bool, &'static str> {
     switch("OPEN_REGISTRATION", "OPEN_REGISTRATION must be 0 or 1")
+}
+
+async fn json_body<T: DeserializeOwned>(request: Request) -> Result<T> {
+    let Json(body) = Json::from_request(request, &())
+        .await
+        .map_err(|refused| Fault(refused.status()))?;
+
+    Ok(body)
 }
 
 fn throttled() -> Fault {
