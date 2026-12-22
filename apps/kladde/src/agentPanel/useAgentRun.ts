@@ -3,6 +3,7 @@ import { driveForAi } from "../ai/driveTools";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Entry, Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
+import { command } from "../platform/native";
 import type { Ask } from "../ui/dialog";
 import { AgentRun } from "../ai/AgentRun";
 import { memoryAuto, pageText, roleContext, ROLE_BUDGETS } from "../ai/aiPages";
@@ -162,6 +163,12 @@ async function waitForMemory(sending: RefObject<boolean>, saving: ReplySaving) {
   }
 }
 
+async function isStored(book: Notebook) {
+  const books = await command<[string, string][]>("spaces");
+
+  return books.some(([id]) => id === book.id);
+}
+
 export function useAgentRun(options: AgentRunOptions) {
   const { book, policy, chat, composer, attachments } = options;
   const [busy, setBusy] = useState(false);
@@ -234,7 +241,7 @@ export function useAgentRun(options: AgentRunOptions) {
       : await runAgentLoop(request);
 
     running.current = null;
-    if (!chat.alive.current) return;
+    if (!chat.alive.current && !(await isStored(book))) return;
     const finished = finishedChat(options, {
       task,
       outcome,
@@ -243,7 +250,7 @@ export function useAgentRun(options: AgentRunOptions) {
       question,
     });
 
-    chat.setThread(finished.shown);
+    chat.showIfAlive(finished.shown);
     setBusy(false);
     await options.saving.save(finished);
   }

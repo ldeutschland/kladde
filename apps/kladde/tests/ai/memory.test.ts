@@ -67,7 +67,9 @@ describe("Remembering an exchange", () => {
   beforeEach(() => {
     state.answer = "";
     state.events = [];
+
     state.meanwhile = () => {};
+
     state.requests = [];
     state.written = [];
     writeParagraphs(memoryEntry, [["m", "- Lehrer"]]);
