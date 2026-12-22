@@ -1,5 +1,6 @@
 import type { Notebook } from "../notebook/notebook";
 import { addFile, addPicked, createFolder } from "./drive";
+import { wasRemovedMeanwhile } from "./removedMeanwhile";
 import { eachAtOnce } from "./atOnce";
 import { discardPicked, type PickedFile } from "./nativePicking";
 
@@ -113,6 +114,14 @@ function folderFor(
   return current;
 }
 
+async function unlessRemoved(adding: Promise<unknown>) {
+  try {
+    await adding;
+  } catch (error) {
+    if (!wasRemovedMeanwhile(error)) throw error;
+  }
+}
+
 export async function importInto(
   drive: Notebook,
   incoming: Incoming[],
@@ -127,11 +136,9 @@ export async function importInto(
     FILES_AT_ONCE,
     async (item, index) => {
       left(incoming.length - index);
-      await addFile(
-        drive,
-        item.file,
-        folderFor(drive, made, item.folders, parent),
-      );
+      const folder = folderFor(drive, made, item.folders, parent);
+
+      await unlessRemoved(addFile(drive, item.file, folder));
     },
     signal,
   );
@@ -153,11 +160,9 @@ export async function importPicked(
       FILES_AT_ONCE,
       async (item, index) => {
         left(picked.length - index);
-        await addPicked(
-          drive,
-          item,
-          folderFor(drive, made, item.folders, parent),
-        );
+        const folder = folderFor(drive, made, item.folders, parent);
+
+        await unlessRemoved(addPicked(drive, item, folder));
         added.add(item.token);
       },
       signal,

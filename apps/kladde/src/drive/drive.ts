@@ -34,6 +34,7 @@ import {
   validType,
 } from "./revisions";
 import { shortenedName } from "../files/download";
+import { removedMeanwhile } from "./removedMeanwhile";
 import type { EditedFile } from "../viewer/viewing";
 
 export const DRIVE_TITLE = "Drive";
@@ -348,6 +349,13 @@ async function storeRevision(
   return revision;
 }
 
+async function abandoned(drive: Notebook, id: string, error: unknown) {
+  if (!drive.pages.has(id)) return removedMeanwhile();
+  await discardItem(drive, id).catch(() => undefined);
+
+  return error;
+}
+
 export async function addFile(
   drive: Notebook,
   file: File,
@@ -361,8 +369,7 @@ export async function addFile(
   try {
     await storeRevision(drive, entry, describe(file), file, null);
   } catch (error) {
-    await discardItem(drive, entry.id).catch(() => undefined);
-    throw error;
+    throw await abandoned(drive, entry.id, error);
   }
 
   return entry;
@@ -397,8 +404,7 @@ export async function addPicked(
     listRevision(drive, entry, meta, revision.id);
     await drive.flush();
   } catch (error) {
-    await discardItem(drive, entry.id).catch(() => undefined);
-    throw error;
+    throw await abandoned(drive, entry.id, error);
   }
 
   return entry;
