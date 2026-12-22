@@ -18,15 +18,16 @@ export function useReplySaving(book: Notebook, t: T, chat: ChatThread) {
 
   async function remember(finished: FinishedChat, chatId: string) {
     const { question, answer, items, onDevice } = finished;
-    const mark = await rememberReply(book, t, question, answer, onDevice);
 
-    if (mark) {
-      await chat.patchReply(chatId, items.length - 1, { memory: mark });
+    try {
+      const mark = await rememberReply(book, t, question, answer, onDevice);
 
-      return;
+      if (mark)
+        await chat.patchReply(chatId, items.length - 1, { memory: mark });
+      else chat.dropSavingMemory(chatId);
+    } catch {
+      chat.dropSavingMemory(chatId);
     }
-
-    chat.dropSavingMemory(chatId);
   }
 
   async function save(finished: FinishedChat) {
