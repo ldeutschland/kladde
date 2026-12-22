@@ -105,12 +105,15 @@ export function retainRows(book: Notebook, id: string) {
   };
 }
 
-function timeFields(schema: Field[]) {
-  const timed = schema.filter(
-    (f) => f.type === "created" || f.type === "edited",
-  );
+function isTimed(field: Field) {
+  return field.type === "created" || field.type === "edited";
+}
 
-  return timed.map((f) => f.type + f.id).join();
+function timeFields(schema: Field[]) {
+  return schema
+    .filter(isTimed)
+    .map((f) => f.type + f.id)
+    .join();
 }
 
 function relist(cache: RowCache) {
@@ -219,11 +222,29 @@ export function rowIndex(
 
   return result;
 }
+
+type PageTimes = Pick<Page, "created" | "order" | "updated">;
+
+export function currentRow(
+  book: Notebook,
+  entry: Entry,
+  title: string,
+  schema: Field[],
+): Row {
+  const values = entry.doc.getMap<string>("properties").toJSON();
+
+  if (!schema.some(isTimed)) return { id: entry.id, title, values };
+  const now = Date.now();
+  const times = book.dated(entry.id) ?? { order: now, updated: now };
+
+  return timedRow(entry.id, title, values, times, schema);
+}
+
 export function timedRow(
   id: string,
   title: string,
   values: Record<string, string>,
-  page: Page | undefined,
+  page: PageTimes | undefined,
   schema: Field[],
 ): Row {
   if (!page) return { id, title, values };

@@ -111,7 +111,7 @@ export function freshPage(
     wide: false,
   };
 }
-export function createdAt(page: Page) {
+export function createdAt(page: Pick<Page, "created" | "order">) {
   return page.created ?? page.order;
 }
 export function unpack(data: number[]) {

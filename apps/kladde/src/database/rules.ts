@@ -6,6 +6,7 @@ import {
 import { type Field, type FieldType, type Rule, type Row } from "./types";
 import { computeScope } from "./computedRows";
 import { fields } from "./fields";
+import { currentRow } from "./rowIndex";
 import { currentOptions, validValue } from "./validValue";
 import {
   computeRows,
@@ -672,9 +673,9 @@ export function applyAutomations(
   scope = hidden ? visibleTitles(book, hidden) : computeScope(book),
 ) {
   const props = entry.doc.getMap<string>("properties");
-  const row: Row = { id: entry.id, title, values: props.toJSON() };
   const schema = fields(db);
   const list = Array.from(schema.values());
+  const row = currentRow(book, entry, title, list);
   const today = localDate();
   const visible = () => (hidden ? visibleLinks(row, list, hidden) : row);
   const current = () => computeRows([visible()], list, scope)[0];
