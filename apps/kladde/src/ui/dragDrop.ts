@@ -58,7 +58,7 @@ export function startPageDrag(e: DragEvent, page: Page, label: string) {
   endPageDrag();
   draggedPageId = page.id;
   e.dataTransfer.setData(PAGE_TYPE, page.id);
-  e.dataTransfer.effectAllowed = "copyMove";
+  e.dataTransfer.effectAllowed = "all";
   showDragChip(e, page, label);
   markSource(e.currentTarget);
 }

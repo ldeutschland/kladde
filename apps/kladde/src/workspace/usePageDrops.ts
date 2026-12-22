@@ -32,6 +32,13 @@ function useDropTarget() {
   const [zone, setZone] = useState<DropZone | null>(null);
 
   useEffect(() => guardWindowDrops(), []);
+  useEffect(() => {
+    const clear = () => setZone(null);
+
+    window.addEventListener("dragend", clear, true);
+
+    return () => window.removeEventListener("dragend", clear, true);
+  }, []);
 
   return (
     name: DropZone,
