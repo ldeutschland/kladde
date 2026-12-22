@@ -165,17 +165,16 @@ function useCellDraft({ target, save, close }: CellProps) {
   const [draft, setDraft] = useState(initial);
   const [problem, setProblem] = useState(false);
 
-  async function commit(raw: string, dismissed = false) {
-    if (raw.trim() === initial.trim()) {
-      close();
-
-      return;
-    }
-
+  async function store(raw: string, dismissed = false) {
     const stored = await save(raw);
 
     if (stored || dismissed) close();
     else setProblem(true);
+  }
+
+  async function commit(raw: string, dismissed = false) {
+    if (raw.trim() === initial.trim()) close();
+    else await store(raw, dismissed);
   }
 
   function change(raw: string) {
@@ -183,7 +182,7 @@ function useCellDraft({ target, save, close }: CellProps) {
     setDraft(raw);
   }
 
-  return { initial, draft, problem, commit, change };
+  return { initial, draft, problem, store, commit, change };
 }
 
 type CellDraft = ReturnType<typeof useCellDraft>;
@@ -223,7 +222,7 @@ function CellBody(props: CellProps & { cell: CellDraft; label: string }) {
         searchLabel={t("search")}
         value={cell.initial}
         choices={optionChoices(field, t)}
-        pick={(raw) => void cell.commit(raw)}
+        pick={(raw) => void cell.store(raw)}
       />
     );
   if (field?.type === "relation")
