@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { renameOption, rowEntries } from "../../src/database/rowEntries";
+import { addView, views } from "../../src/database/fields";
+import { automations } from "../../src/database/rules";
+import type { Rule } from "../../src/database/types";
 import type { Entry, Notebook, Page } from "../../src/notebook/notebook";
 
 const db: Entry = { id: "db", doc: new Y.Doc(), rev: 0, kind: "database" };
@@ -60,6 +63,61 @@ describe("row entries", () => {
 });
 
 describe("renaming options", () => {
+  it("renames the option in views and automations of the database", async () => {
+    const { book } = bookWith([], {});
+    const own: Entry = {
+      id: "own",
+      doc: new Y.Doc(),
+      rev: 0,
+      kind: "database",
+    };
+    const open: Rule = { field: "tags", op: "hasOption", value: "Open" };
+    const title: Rule = { field: "name", op: "contains", value: "Open" };
+    const view = addView(own, "Board", "board");
+
+    views(own).set(view.id, {
+      ...view,
+      group: "tags",
+      columns: ["Open", "Later"],
+      filters: [open, title],
+      groups: [{ filters: [open], match: "all" }],
+      tints: [{ filters: [open], match: "all", color: 1 }],
+    });
+    automations(own).set("a", {
+      id: "a",
+      name: "a",
+      enabled: true,
+      trigger: "change",
+      watch: "",
+      filters: [open],
+      match: "all",
+      field: "tags",
+      action: "set",
+      value: "Open",
+      actions: [
+        { field: "tags", action: "addOption", value: "Open" },
+        { field: "name", action: "append", value: "Open" },
+      ],
+    });
+    await renameOption(book, own, "tags", "Open", "Doing");
+    const renamed = { ...open, value: "Doing" };
+
+    expect(views(own).get(view.id)).toMatchObject({
+      columns: ["Doing", "Later"],
+      filters: [renamed, title],
+      groups: [{ filters: [renamed] }],
+      tints: [{ filters: [renamed] }],
+    });
+    expect(automations(own).get("a")).toMatchObject({
+      filters: [renamed],
+      value: "Doing",
+      actions: [
+        { field: "tags", value: "Doing" },
+        { field: "name", value: "Open" },
+      ],
+    });
+  });
+
   it("renames exact entries in every row and flushes once", async () => {
     const { book, tags, flushes } = bookWith(
       [rowPage("a"), rowPage("b"), rowPage("c")],
