@@ -31,10 +31,12 @@ const SEARCH_DELAY_MS = 250;
 const NO_MATCHES: FileMatch[] = [];
 const NO_MARKS = new Map<number, PageMarks>();
 
-function of(known: Found | undefined, key: string): Found {
-  if (known?.key === key) return known;
-
+function unsearched(key: string): Found {
   return { ...NOTHING_GATHERED, key, searching: true };
+}
+
+function of(known: Found | undefined, key: string): Found {
+  return known?.key === key ? known : unsearched(key);
 }
 
 async function searchFile(
@@ -77,8 +79,11 @@ function useFound(
     const settle = () => {
       if (live) setFound((known) => ({ ...of(known, key), searching: false }));
     };
-    const search = () =>
-      searchFile({ space, doc, file, term }, startPage.current, keep);
+    const search = () => {
+      setFound((known) => (known?.key === key ? unsearched(key) : known));
+
+      return searchFile({ space, doc, file, term }, startPage.current, keep);
+    };
     const timer = setTimeout(
       () => void search().then(settle, settle),
       SEARCH_DELAY_MS,
