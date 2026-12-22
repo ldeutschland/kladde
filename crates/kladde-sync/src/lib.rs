@@ -155,6 +155,22 @@ async fn post<T: DeserializeOwned>(
     post_limited(client, url, path, body, REPLY_LIMIT).await
 }
 
+async fn send_sized(
+    client: &reqwest::Client,
+    mut request: reqwest::Request,
+    limit: usize,
+) -> Result<reqwest::Response, Error> {
+    let body = request.body().and_then(|body| body.as_bytes());
+    let size = body.map_or(0, <[u8]>::len);
+
+    *request.timeout_mut() = Some(transfer_time(size.saturating_add(limit)));
+
+    tokio::time::timeout(transfer_time(size), client.execute(request))
+        .await
+        .map_err(|_| Error::Network)?
+        .map_err(|_| Error::Network)
+}
+
 async fn post_limited<T: DeserializeOwned>(
     client: &reqwest::Client,
     url: &Origin,
@@ -162,12 +178,13 @@ async fn post_limited<T: DeserializeOwned>(
     body: &impl Serialize,
     limit: usize,
 ) -> Result<T, Error> {
-    let response = client
-        .post(url.0.join(path).map_err(|_| Error::Url)?)
+    let address = url.0.join(path).map_err(|_| Error::Url)?;
+    let request = client
+        .post(address)
         .json(body)
-        .send()
-        .await
+        .build()
         .map_err(|_| Error::Network)?;
+    let response = send_sized(client, request, limit).await?;
     let status = response.status();
 
     if status.is_server_error() {
