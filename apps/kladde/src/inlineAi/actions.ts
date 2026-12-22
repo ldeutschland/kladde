@@ -22,6 +22,7 @@ export interface InlineStart {
   top: number;
   selection: string;
   blocks: string[];
+  partial?: boolean;
   action?: Word;
 }
 

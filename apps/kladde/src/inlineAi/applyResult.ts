@@ -17,6 +17,8 @@ export function replaceSelection(
     Array.isArray(first.content)
   )
     editor.insertInlineContent(first.content);
+  else if (start.partial)
+    editor.pasteHTML(editor.blocksToFullHTML(blocks), true);
   else editor.replaceBlocks(start.blocks, blocks);
 }
 
