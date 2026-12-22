@@ -209,10 +209,15 @@ function folderNamed(run: AgentRun, parent: string | null, name: string) {
 
   if (found && run.excluded(found.id)) throw Error("Unknown Drive folder");
 
-  return found?.id ?? createFolder(drive, name, parent).id;
+  return found?.id;
 }
 
-function folderAt(run: AgentRun, path: string) {
+interface FolderPlace {
+  parent: string | null;
+  missing: string[];
+}
+
+function folderNames(path: string) {
   const names = path
     .split("/")
     .map((part) => part.trim())
@@ -222,18 +227,36 @@ function folderAt(run: AgentRun, path: string) {
   if (!names.length || names.length > MAX_FOLDER_DEPTH)
     throw Error("Invalid folder path");
 
-  return names.reduce<string | null>(
-    (parent, name) => folderNamed(run, parent, name),
-    null,
-  );
+  return names;
 }
 
-function targetFolder(run: AgentRun, args: ToolArgs) {
+function placeAt(run: AgentRun, path: string): FolderPlace {
+  const names = folderNames(path);
+  let parent: string | null = null;
+
+  for (const [index, name] of names.entries()) {
+    const found = folderNamed(run, parent, name);
+
+    if (!found) return { parent, missing: names.slice(index) };
+    parent = found;
+  }
+
+  return { parent, missing: [] };
+}
+
+function targetPlace(run: AgentRun, args: ToolArgs): FolderPlace | undefined {
   if (args.folder !== undefined)
-    return folderAt(run, textArg(args.folder, FOLDER_PATH));
+    return placeAt(run, textArg(args.folder, FOLDER_PATH));
   if (args.parent === undefined) return undefined;
 
-  return chosenFolder(run, args.parent);
+  return { parent: chosenFolder(run, args.parent), missing: [] };
+}
+
+function createdFolder(drive: Notebook, { parent, missing }: FolderPlace) {
+  return missing.reduce<string | null>(
+    (folder, name) => createFolder(drive, name, folder).id,
+    parent,
+  );
 }
 
 function placeOf(run: AgentRun, id: string) {
@@ -247,12 +270,12 @@ function placeOf(run: AgentRun, id: string) {
 
 async function moved(run: AgentRun, item: DriveItem, args: ToolArgs) {
   const drive = run.drive!;
-  const target = targetFolder(run, args);
+  const place = targetPlace(run, args);
 
-  if (target !== undefined && !mayMove(drive.pages, item.id, target))
+  if (place && !mayMove(drive.pages, item.id, place.parent))
     throw Error("Invalid parent");
   run.recordDriveChange(item.id);
-  if (target !== undefined) await moveAll(drive, [item.id], target);
+  if (place) await moveAll(drive, [item.id], createdFolder(drive, place));
   if (args.title)
     await renameItem(drive, item.id, textArg(args.title, NAME_LENGTH));
   await drive.flush();
