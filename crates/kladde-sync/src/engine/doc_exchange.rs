@@ -291,6 +291,10 @@ impl Pull<'_> {
         )?;
         let device = envelope.header.device;
 
+        if self.skips_to(seq) {
+            self.held.clear();
+        }
+
         if predates_identity(self.access, &envelope.header)? {
             let head = next.heads.get(&device).copied().ok_or(Error::Conflict)?;
 
@@ -302,6 +306,10 @@ impl Pull<'_> {
         self.working = next;
 
         Ok(())
+    }
+
+    fn skips_to(&self, seq: i64) -> bool {
+        self.working.seq.checked_add(1) != Some(seq)
     }
 
     fn hold(

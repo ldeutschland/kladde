@@ -605,6 +605,70 @@ async fn an_old_chain_continued_past_the_listed_head_stops_there() {
     assert_eq!(local.with(|s| s.get(id)).unwrap().unwrap().title, "eins");
 }
 
+const COMPACTING: Writing = Writing {
+    checkpoints: true,
+    format: compat::NOTEBOOK_FORMAT,
+};
+
+fn page_saying(space: Uuid, id: Uuid, text: &str) -> Note {
+    let doc = Doc::new();
+    let body = doc.get_or_insert_text("body");
+
+    body.insert(&mut doc.transact_mut(), 0, text);
+
+    shaped(space, id, "page", None, &doc)
+}
+
+fn chain_with_checkpoint(removed: &Access, id: Uuid) -> Envelope {
+    let mut author = Cursor::default();
+    let (first, second) = old_chain(removed, id);
+
+    author
+        .accept(removed, id, 1, &first, &removed.cert)
+        .unwrap();
+    author
+        .accept(removed, id, 2, &second, &removed.cert)
+        .unwrap();
+    author.updates = u32::MAX;
+    let note = kladde_store::wire_form(page_saying(removed.space, id, "echt"));
+    let request = author
+        .push_as(removed, id, &p::encode(&note).unwrap(), COMPACTING)
+        .unwrap();
+
+    envelope(&request).unwrap().clone()
+}
+
+#[tokio::test]
+async fn an_old_entry_a_checkpoint_skips_past_is_not_merged() {
+    let (local, _dir) = empty_device();
+    let r = rotated();
+    let id = Uuid::new_v4();
+    let checkpoint = chain_with_checkpoint(&r.removed, id);
+    let forged = sealed(
+        &r.removed,
+        &Cursor::default(),
+        id,
+        page_saying(r.removed.space, id, "eingeschleust"),
+    );
+    let head = (id, r.removed.cert.device, 3, c::hash(&checkpoint).unwrap());
+
+    assert_eq!(checkpoint.header.kind, p::Kind::Checkpoint);
+    cover(&local, &r.reader, &[head]);
+    let replies = vec![
+        item(1, &forged, &r.removed),
+        item(3, &checkpoint, &r.removed),
+        Server::Head { doc: id, seq: 3 },
+    ];
+    let (pulled, cursor) = pulled_from(&local, &r.reader, id, replies).await;
+    let kept = local.with(|s| s.get(id)).unwrap().unwrap();
+    let body = String::from_utf8_lossy(&kept.data);
+
+    pulled.unwrap();
+    assert_eq!(cursor.seq, 3);
+    assert!(body.contains("echt"));
+    assert!(!body.contains("eingeschleust"));
+}
+
 #[test]
 fn a_second_rotation_carries_old_chains_only_as_far_as_the_lists_reached() {
     let r = rotated();
