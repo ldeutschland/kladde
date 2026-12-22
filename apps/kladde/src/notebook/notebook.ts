@@ -631,10 +631,12 @@ export class Notebook {
   }
   private async save(entries: Entry[], unsaved: Set<Entry>) {
     if (!entries.length) return;
-    await command("save", { notes: entries.map((e) => this.record(e)) });
+    const notes = entries.map((entry) => this.record(entry));
 
-    for (const entry of entries) {
-      entry.rev++;
+    await command("save", { notes });
+
+    for (const [index, entry] of entries.entries()) {
+      entry.rev = Math.max(entry.rev, notes[index].rev + 1);
       unsaved.delete(entry);
     }
   }

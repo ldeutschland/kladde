@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import type { Notebook } from "../../src/notebook/notebook";
 
 const native = vi.hoisted(() => ({
-  replies: [] as ArrayBuffer[],
+  replies: [] as (ArrayBuffer | Promise<ArrayBuffer>)[],
   calls: [] as Record<string, unknown>[],
 }));
 
@@ -15,7 +14,7 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
-const { loadState } = await import("../../src/notebook/notebook");
+const { Notebook, loadState } = await import("../../src/notebook/notebook");
 const { applyRemote } = await import("../../src/sync/sync");
 
 function stamped(rev: number, data: Uint8Array = new Uint8Array()) {
@@ -40,6 +39,8 @@ beforeEach(() => {
   native.replies = [];
   native.calls = [];
 });
+
+type Book = InstanceType<typeof Notebook>;
 
 describe("document state from the core", () => {
   it("tells missing, unchanged and new states apart", async () => {
@@ -75,7 +76,7 @@ describe("document state from the core", () => {
     const { book, entry } = bookWith(new Y.Doc(), 7);
 
     native.replies = [stamped(7)];
-    await applyRemote(book as unknown as Notebook, "page");
+    await applyRemote(book as unknown as Book, "page");
     expect(entry.rev).toBe(7);
     expect(native.calls[0].after).toBe(7);
   });
@@ -87,11 +88,35 @@ describe("document state from the core", () => {
     const { book, entry } = bookWith(new Y.Doc(), 3);
 
     native.replies = [stamped(5, Y.encodeStateAsUpdate(remote))];
-    const applying = applyRemote(book as unknown as Notebook, "page");
+    const applying = applyRemote(book as unknown as Book, "page");
 
     entry.rev = 6;
     await applying;
     expect(entry.rev).toBe(6);
     expect(entry.doc.getMap("meta").get("title")).toBe("Von drüben");
+  });
+
+  it("keeps the revision of a change that arrives while a save is running", async () => {
+    const book = await Notebook.create("Buch");
+    const page = book.add("Seite");
+
+    await book.flush();
+    page.doc.getMap("meta").set("text", "Von hier");
+    const remote = new Y.Doc();
+
+    remote.getMap("meta").set("cover", "Von drüben");
+    const save = Promise.withResolvers<ArrayBuffer>();
+
+    native.calls = [];
+    native.replies = [save.promise, stamped(3, Y.encodeStateAsUpdate(remote))];
+    const saving = book.flush();
+
+    await vi.waitFor(() => expect(native.calls).toHaveLength(1));
+    await applyRemote(book, page.id);
+    save.resolve(new ArrayBuffer(0));
+    await saving;
+
+    expect(page.rev).toBe(3);
+    expect(page.doc.getMap("meta").get("cover")).toBe("Von drüben");
   });
 });
