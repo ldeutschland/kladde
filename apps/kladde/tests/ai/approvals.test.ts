@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askForAi } from "../../src/ai/approvals";
+import { askForAi, shortened } from "../../src/ai/approvals";
 import { translator } from "../../src/locale/locale";
 import type { AskOptions } from "../../src/ui/dialog";
 
@@ -46,5 +46,14 @@ describe("Dialogs of the AI", () => {
     expect(shown[0].label).toBe("May the AI do this?");
     expect(shown[0].detail).toBe("Delete blocks in “Plan $& {count}”: 3");
     expect(shown[0].danger).toBe(true);
+  });
+
+  it("never cuts off where something is moved to", async () => {
+    const { ask, shown } = dialogs();
+    const title = shortened("x".repeat(300)) + " → " + "Folder / ".repeat(40);
+
+    await ask("move", undefined, { tool: "move_page", title, count: 0 });
+    expect(shown[0].detail).toBe("Move or rename: " + title);
+    expect(title).toContain("x… → Folder");
   });
 });

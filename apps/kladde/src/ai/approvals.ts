@@ -3,7 +3,7 @@ import type { T, Word } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
 
 const QUESTION_LENGTH = 1000;
-const TITLE_LENGTH = 200;
+const NAME_LENGTH = 200;
 
 const WORDS: Record<string, Word> = {
   archive_page: "aiWantsTrash",
@@ -25,9 +25,15 @@ export type AgentAsk = (
   approval?: Approval,
 ) => Promise<string | null>;
 
+export function shortened(name: string) {
+  if (name.length <= NAME_LENGTH) return name;
+
+  return clippedText(name, NAME_LENGTH) + "…";
+}
+
 function approvalText({ tool, title, count }: Approval, t: T) {
   const values: Record<string, string> = {
-    title: clippedText(title, TITLE_LENGTH),
+    title,
     count: String(count),
   };
 

@@ -24,6 +24,7 @@ import { existingDrive } from "../drive/useDrive";
 import { isFixedDriveFolder } from "../drive/fixedDriveFolders";
 import { HOLDS_LOCKED_PAGES, textArg, type ToolArgs } from "./toolArguments";
 import type { AgentRun } from "./AgentRun";
+import { shortened } from "./approvals";
 
 const TREE_PAGE_SIZE = 50;
 const MAX_MATCHES = 25;
@@ -315,7 +316,7 @@ function approved(run: AgentRun, item: DriveItem, args: ToolArgs) {
   const where = wantedPlace(run, args);
   const to = where ? " → " + where : "";
   const named = args.title ? " → " + textArg(args.title, NAME_LENGTH) : "";
-  const title = DRIVE_TITLE + ": " + item.name + to + named;
+  const title = DRIVE_TITLE + ": " + shortened(item.name) + to + named;
 
   return run.ask("move_page · " + title + "?", undefined, {
     tool: "move_page",

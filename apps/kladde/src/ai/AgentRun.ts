@@ -12,7 +12,7 @@ import { markdown } from "../notebook/content";
 import { fields, views } from "../database/fields";
 import { automations, counters, numberRows } from "../database/rules";
 import { aiProtected, markdownForAi, sharingChecker } from "./aiPages";
-import type { AgentAsk } from "./approvals";
+import { shortened, type AgentAsk } from "./approvals";
 import { keepOriginalBlocks } from "./blockReview";
 import { keepVersion, shareVersions } from "../versions/versions";
 import { placementOf, type AiChange } from "./aiUndo";
@@ -282,7 +282,7 @@ export class AgentRun {
 
     return this.ask(name + " · " + title + "?", undefined, {
       tool: name,
-      title,
+      title: shortened(title),
       count: deletions(name, args),
     });
   }
