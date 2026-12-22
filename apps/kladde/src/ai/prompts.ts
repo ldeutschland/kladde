@@ -160,8 +160,10 @@ export const MEMORY_SYSTEM = [
     ".",
 ].join("\n");
 
-function stripTags(text: string) {
-  return text.replace(/<\/?(memory|user|assistant)>/gi, "");
+const DELIMITER = /<(?=[\s/]*(memory|user|assistant)\b)/gi;
+
+function withoutDelimiters(text: string) {
+  return text.replace(DELIMITER, "&lt;");
 }
 
 export function memoryRequest(
@@ -171,13 +173,13 @@ export function memoryRequest(
 ) {
   return [
     "<memory>",
-    stripTags(current.trim()) || "(empty)",
+    withoutDelimiters(current.trim()) || "(empty)",
     "</memory>",
     "<user>",
-    stripTags(clippedText(question, EXCHANGE_TEXT)),
+    withoutDelimiters(clippedText(question, EXCHANGE_TEXT)),
     "</user>",
     "<assistant>",
-    stripTags(clippedText(answer, EXCHANGE_TEXT)),
+    withoutDelimiters(clippedText(answer, EXCHANGE_TEXT)),
     "</assistant>",
     "Return the updated memory or " + NO_CHANGE + ".",
   ].join("\n");
