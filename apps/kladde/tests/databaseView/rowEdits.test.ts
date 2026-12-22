@@ -82,8 +82,8 @@ describe("storing cell values", () => {
     expect(rows().find((r) => r.id === "mine")?.values).toEqual({ n: "42" });
   });
 
-  it("refuses invalid values without loading the row", async () => {
-    const { store, calls } = setup();
+  it("refuses invalid values without changing the row", async () => {
+    const { store, props } = setup();
     const url = field("u", "url");
 
     expect(await storeValue(store, "mine", url, "javascript:alert(1)")).toBe(
@@ -92,7 +92,17 @@ describe("storing cell values", () => {
     expect(await storeValue(store, "mine", field("f", "formula"), "1")).toBe(
       false,
     );
-    expect(calls).toEqual([]);
+    expect(props("mine").size).toBe(0);
+  });
+
+  it("keeps a link to a row that is gone and still adds another one", async () => {
+    const { store, props } = setup();
+    const link = field("r", "relation", { target: "db" });
+
+    props("mine").set("r", "erased");
+    expect(await storeValue(store, "mine", link, "erased,mine")).toBe(true);
+    expect(await storeValue(store, "mine", link, "erased,made-up")).toBe(false);
+    expect(props("mine").get("r")).toBe("erased,mine");
   });
 
   it("refuses rows that belong to another database", async () => {

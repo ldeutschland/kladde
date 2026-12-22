@@ -6,7 +6,7 @@ import {
 import { type Field, type FieldType, type Rule, type Row } from "./types";
 import { computeScope } from "./computedRows";
 import { fields } from "./fields";
-import { validValue } from "./validValue";
+import { currentOptions, validValue } from "./validValue";
 import {
   computeRows,
   evaluateFor,
@@ -585,8 +585,13 @@ function incremented(current: string, raw: string) {
   return String(Number((base + step).toFixed(10)));
 }
 
-function withOption(current: string, option: string, add: boolean) {
-  const chosen = splitList(current).filter((v) => v !== option);
+function withOption(
+  field: Field,
+  current: string,
+  option: string,
+  add: boolean,
+) {
+  const chosen = currentOptions(field, current).filter((v) => v !== option);
 
   return (add ? [...chosen, option] : chosen).join(",");
 }
@@ -627,7 +632,12 @@ function stepValue(step: AutomationStep, field: Field, context: StepContext) {
       return current ? current + " " + step.value : step.value;
     case "addOption":
     case "removeOption":
-      return withOption(current, step.value, step.action === "addOption");
+      return withOption(
+        field,
+        current,
+        step.value,
+        step.action === "addOption",
+      );
     case "formula":
       return storedValue(
         evaluateFor(
@@ -694,7 +704,7 @@ export function applyAutomations(
         if (raw === null) continue;
         const value = withoutHidden(
           field,
-          validValue(field, raw, book),
+          validValue(field, raw, book, row.values[field.id]),
           hidden,
         );
 

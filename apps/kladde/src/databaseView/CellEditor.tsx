@@ -5,6 +5,7 @@ import { ChoiceMenu, type Choice } from "../ui/Select";
 import { TextArea } from "../ui/TextArea";
 import { type Field, type FieldType, type Row } from "../database/types";
 import { splitList } from "../database/compute";
+import { currentOptions } from "../database/validValue";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 
@@ -244,7 +245,7 @@ function CellBody(props: CellProps & { cell: CellDraft; label: string }) {
           label: option,
         }))}
         tagged
-        value={cell.initial}
+        value={currentOptions(field, cell.initial).join(",")}
         save={(raw) => void save(raw)}
       />
     );

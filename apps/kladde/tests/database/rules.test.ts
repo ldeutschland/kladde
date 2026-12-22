@@ -466,6 +466,17 @@ describe("running automations", () => {
     expect(props.get("t")).toBe("hit");
   });
 
+  it("adds an option to a row that still holds a deleted one", () => {
+    const { run, props } = setup(
+      { actions: [{ field: "m", action: "addOption", value: "c" }] },
+      [field("m", "multi", { options: ["a", "c"] })],
+    );
+
+    props.set("m", "a,deleted");
+    run();
+    expect(props.get("m")).toBe("a,c");
+  });
+
   it("refuses rules with too many filters or an unknown match mode", () => {
     const filters = Array.from({ length: FILTER_LIMIT + 1 }, () => ({
       field: "",

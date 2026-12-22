@@ -22,9 +22,14 @@ export function pageLanguage() {
   return document.documentElement.lang || "de";
 }
 
-export function tryValue(field: Field, raw: string, book: Notebook) {
+export function tryValue(
+  field: Field,
+  raw: string,
+  book: Notebook,
+  stored = "",
+) {
   try {
-    return validValue(field, raw, book);
+    return validValue(field, raw, book, stored);
   } catch {
     return null;
   }

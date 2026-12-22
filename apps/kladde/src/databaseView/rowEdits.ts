@@ -44,13 +44,14 @@ export async function storeValue(
   field: Field,
   raw: string,
 ) {
-  const valid = tryValue(field, raw.trim(), store.book);
-
-  if (!isRow(store, id) || valid === null) return false;
+  if (!isRow(store, id)) return false;
   const entry = await store.book.load(id);
   const properties = entry.doc.getMap<string>("properties");
+  const stored = properties.get(field.id) ?? "";
+  const valid = tryValue(field, raw.trim(), store.book, stored);
 
-  if ((properties.get(field.id) ?? "") === valid) return true;
+  if (valid === null) return false;
+  if (stored === valid) return true;
   properties.set(field.id, valid);
   store.setRows((list) =>
     list.map((r) =>

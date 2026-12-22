@@ -16,6 +16,7 @@ import { rowScope } from "../database/computedRows";
 import { timedRow } from "../database/rowIndex";
 import { type Field, type FieldType, type Row } from "../database/types";
 import { computeRows, splitList } from "../database/compute";
+import { currentOptions } from "../database/validValue";
 import { Cell, pageLanguage, tryValue } from "./Cell";
 import { FieldIcon } from "./icons";
 import { runRule } from "./rowEdits";
@@ -112,7 +113,8 @@ export function Properties({
   if (!schema.length) return null;
 
   const save = (field: Field, raw: string) => {
-    const value = tryValue(field, raw.trim(), book);
+    const stored = props.get(field.id) ?? "";
+    const value = tryValue(field, raw.trim(), book, stored);
 
     if (value === null) {
       setInvalid(field.id);
@@ -121,7 +123,7 @@ export function Properties({
     }
 
     setInvalid("");
-    if (value !== (props.get(field.id) ?? "")) props.set(field.id, value);
+    if (value !== stored) props.set(field.id, value);
 
     return true;
   };
@@ -214,10 +216,7 @@ function TimestampValue({
 }
 
 function MultiValue({ field, value, save }: ValueProps) {
-  const chosen = value
-    .split(",")
-    .map((v) => v.trim())
-    .filter(Boolean);
+  const chosen = currentOptions(field, value);
   const toggle = (option: string) => {
     if (chosen.includes(option))
       save(chosen.filter((c) => c !== option).join(","));
