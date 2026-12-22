@@ -69,7 +69,8 @@ const DATE_TYPES: FieldType[] = ["date", "created", "edited"];
 const LIST_TYPES: FieldType[] = ["multi", "relation", ...COMPUTED_TYPES];
 const DAY_MS = 86400000;
 const BOOLEAN_TEXT = ["true", "false"];
-const DIGIT_CODE = /^(?:\+|-?0[0-9a-z])/i;
+const DIGIT_CODE = /^(?:\+|-?0[0-9a-z])|\de\d/i;
+const WHOLE_NUMBER = /^-?\d+$/;
 const CURRENCIES: Partial<Record<NumberFormat, string>> = {
   euro: "EUR",
   dollar: "USD",
@@ -108,10 +109,16 @@ export function numericField(field: Field | undefined) {
   );
 }
 
+function isCode(text: string) {
+  if (DIGIT_CODE.test(text)) return true;
+
+  return WHOLE_NUMBER.test(text) && String(Number(text)) !== text;
+}
+
 export function isNumberIn(field: Field, raw: string) {
   if (!numericField(field) || !isNumeric(raw)) return false;
 
-  return !COMPUTED_TYPES.includes(field.type) || !DIGIT_CODE.test(raw.trim());
+  return !COMPUTED_TYPES.includes(field.type) || !isCode(raw.trim());
 }
 
 export function compareValues(
