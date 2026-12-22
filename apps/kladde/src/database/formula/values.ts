@@ -109,7 +109,7 @@ export function round(value: Value, digits: Value = 0) {
   if (places < 0 || places > 10) throw new FormulaError("arguments");
   const factor = 10 ** places;
 
-  return Math.round(toNumber(value) * factor) / factor;
+  return Math.round(cleanNumber(toNumber(value) * factor)) / factor;
 }
 
 export function storedValue(value: Value) {

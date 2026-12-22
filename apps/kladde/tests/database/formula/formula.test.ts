@@ -55,6 +55,16 @@ describe("formulas", () => {
     expect(runFormula("not true or 1 = 1 and 2 <> 3", values)).toBe(true);
   });
 
+  it.each([
+    ["round(1.005, 2)", 1.01],
+    ["round(8.325, 2)", 8.33],
+    ["round(1.004, 2)", 1],
+    ["round(1234567.895, 2)", 1234567.9],
+    ["round(2.5)", 3],
+  ])("rounds half a cent up in %s", (source, expected) => {
+    expect(runFormula(source, scope({}))).toBe(expected);
+  });
+
   it("inserts a replacement with dollar signs as it is", () => {
     const values = scope({});
 
