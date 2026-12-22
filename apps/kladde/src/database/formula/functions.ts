@@ -42,6 +42,10 @@ const MAX_REPEAT = 200;
 
 export type Eager = (args: Value[], scope: FormulaScope) => Value;
 
+function cleanOrEmpty(value: number | null) {
+  return value === null ? null : cleanNumber(value);
+}
+
 export const eager: Record<string, [number, number, Eager]> = {
   title: [
     0,
@@ -125,17 +129,23 @@ export const eager: Record<string, [number, number, Eager]> = {
     100,
     (args) => (numbers(args).length ? Math.max(...numbers(args)) : null),
   ],
-  sum: [1, 100, (args) => numbers(args).reduce((a, b) => a + b, 0)],
+  sum: [
+    1,
+    100,
+    (args) => cleanNumber(numbers(args).reduce((a, b) => a + b, 0)),
+  ],
   average: [
     1,
     100,
     (args) => {
       const list = numbers(args);
 
-      return list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+      return list.length
+        ? cleanNumber(list.reduce((a, b) => a + b, 0) / list.length)
+        : null;
     },
   ],
-  median: [1, 100, (args) => median(numbers(args))],
+  median: [1, 100, (args) => cleanOrEmpty(median(numbers(args)))],
   today: [0, 0, (_, scope) => scope.today],
   dateadd: [3, 3, ([d, n, unit]) => shiftDate(d, toNumber(n), toText(unit))],
   datesubtract: [
