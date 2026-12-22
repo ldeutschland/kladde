@@ -1,5 +1,8 @@
 const LINK =
-  /(!?)\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(((?:[^()\s]|\([^()\s]*\))*(?:\([^()\s]*)?)\)/g;
+  /(?<bang>!?)\[(?<label>(?:[^[\]\n]|\[[^[\]\n]*\])*)\]\((?<href>(?:[^()\s]|\([^()\s]*\))*(?:\([^()\s]*)?)\)/;
+const CODE_SPAN = /(?<![\\`])(?<ticks>`+)(?!`).*?(?<!`)\k<ticks>(?!`)/;
+const CODE_OR_LINK = new RegExp(`${CODE_SPAN.source}|${LINK.source}`, "g");
+const CODE_FENCE = /^[\s>]*(`{3,}|~{3,})[^`]*$/;
 const HEADING = /^#\s+\S/;
 const FENCE = /^\s*(```|~~~)/;
 const CALLOUT_START = /^\s*<aside>\s*$/;
@@ -14,24 +17,48 @@ export interface MarkdownLink {
   href: string;
 }
 
-export function markdownLinks(text: string): MarkdownLink[] {
-  return Array.from(text.matchAll(LINK), (match) => ({
-    whole: match[0],
-    image: match[1] === "!",
-    label: match[2],
-    href: match[3],
-  }));
+function mapOutsideCodeBlocks(text: string, change: (line: string) => string) {
+  let openFence = "";
+
+  return text
+    .split("\n")
+    .map((line) => {
+      const fence = CODE_FENCE.exec(line)?.[1] ?? "";
+      const inCode = Boolean(openFence || fence);
+
+      if (!openFence) openFence = fence;
+      else if (fence.startsWith(openFence)) openFence = "";
+
+      return inCode ? line : change(line);
+    })
+    .join("\n");
 }
 
 export function rewriteLinks(
   text: string,
   replace: (link: MarkdownLink) => string,
 ) {
-  return text.replace(
-    LINK,
-    (whole, bang: string, label: string, href: string) =>
-      replace({ whole, image: bang === "!", label, href }),
+  return mapOutsideCodeBlocks(text, (line) =>
+    line.replace(CODE_OR_LINK, (whole: string, ...details) => {
+      const { ticks, bang, label, href } = details.at(-1);
+
+      return ticks
+        ? whole
+        : replace({ whole, image: bang === "!", label, href });
+    }),
   );
+}
+
+export function markdownLinks(text: string): MarkdownLink[] {
+  const links: MarkdownLink[] = [];
+
+  rewriteLinks(text, (link) => {
+    links.push(link);
+
+    return link.whole;
+  });
+
+  return links;
 }
 
 function propertyName(line: string, names: Set<string>) {

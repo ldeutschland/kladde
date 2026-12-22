@@ -474,11 +474,11 @@ function propertyNames(run: Run, node: PlanNode) {
 
 async function writeBody(run: Run, node: PlanNode) {
   const entry = await run.book.load(run.ids.get(node.notionId)!);
-  const body = convertCallouts(
-    splitPage(node.text, propertyNames(run, node)).body,
-  );
+  const { body } = splitPage(node.text, propertyNames(run, node));
   const { urls, attachments } = await uploadAll(run, node, entry, body);
-  const text = rewriteLinks(body, (link) => replaceLink(run, node, link, urls));
+  const text = convertCallouts(
+    rewriteLinks(body, (link) => replaceLink(run, node, link, urls)),
+  );
 
   writeMarkdown(entry, text, fileBlocks(attachments));
   entry.doc.getMap("meta").set("text", markdown(entry));
