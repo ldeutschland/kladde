@@ -112,12 +112,26 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         ])
     }
 
+    private func existing(_ template: NSFileProviderItem) throws -> DriveItem? {
+        let reply = try AppLink.request([
+            "op": "find", "parent": try place(template.parentItemIdentifier), "name": template.filename,
+        ])
+        guard let found = reply["item"], !(found is NSNull) else { return nil }
+        guard let item = DriveItem(found) else { throw LinkError(code: "failed") }
+        return item
+    }
+
+    private func imported(_ template: NSFileProviderItem, contents: URL?, merge: Bool) throws -> DriveItem? {
+        let isPlaceholder = merge && contents == nil && !isFolder(template) && !isLink(template)
+        if isPlaceholder { return try existing(template) }
+        return try created(template, in: template.parentItemIdentifier, contents: contents, merge: merge)
+    }
+
     func createItem(basedOn itemTemplate: NSFileProviderItem, fields: NSFileProviderItemFields, contents url: URL?,
                     options: NSFileProviderCreateItemOptions, request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         run({
-            let item = try self.created(itemTemplate, in: itemTemplate.parentItemIdentifier, contents: url,
-                                        merge: options.contains(.mayAlreadyExist))
+            let item = try self.imported(itemTemplate, contents: url, merge: options.contains(.mayAlreadyExist))
             completionHandler(item, [], false, nil)
         }, failed: { completionHandler(nil, [], false, $0) })
     }

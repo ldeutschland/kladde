@@ -54,6 +54,10 @@ enum Ask {
     Fetch {
         id: Uuid,
     },
+    Find {
+        parent: Option<Uuid>,
+        name: String,
+    },
     CreateFolder {
         parent: Option<Uuid>,
         name: String,
@@ -119,6 +123,7 @@ fn fetched(outcome: Result<(Uuid, super::journal::Item), String>) -> Value {
 async fn handled(app: &AppHandle, ask: Ask) -> Value {
     match ask {
         Ask::Fetch { id } => fetched(changes::fetch(app, id).await),
+        Ask::Find { parent, name } => answered("item", changes::find_file(parent, &name)),
         Ask::CreateFolder { parent, name } => {
             answered("item", changes::create_folder(app, parent, &name).await)
         }

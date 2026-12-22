@@ -51,6 +51,15 @@ fn known_requests_are_read() {
 }
 
 #[test]
+fn a_file_without_contents_is_looked_up_and_not_created() {
+    let found = parsed(r#"{"op":"find","parent":null,"name":"a.txt"}"#);
+    let created = parsed(r#"{"op":"createFile","parent":null,"name":"a.txt","merge":true}"#);
+
+    assert!(matches!(found, Some(Ask::Find { parent: None, name }) if name == "a.txt"));
+    assert!(created.is_none());
+}
+
+#[test]
 fn unknown_requests_and_fields_are_refused() {
     let id = Uuid::new_v4();
 

@@ -111,6 +111,14 @@ async fn asked(app: &AppHandle, change: Change, picked: Option<&Picked>) -> Resu
     settled(app, outcome?)
 }
 
+pub fn find_file(parent: Option<Uuid>, name: &str) -> Result<Option<Item>, String> {
+    let name = named(name)?;
+
+    folder_exists(parent)?;
+
+    Ok(twin(parent, &name, false))
+}
+
 pub async fn create_folder(
     app: &AppHandle,
     parent: Option<Uuid>,
