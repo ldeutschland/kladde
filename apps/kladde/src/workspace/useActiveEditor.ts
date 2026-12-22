@@ -35,9 +35,8 @@ export function useActiveEditor() {
 
   function insertNote(blocks: NoteBlock[]) {
     const current = editor.current;
-    const target = recordAt.current
-      ? current?.getBlock(recordAt.current)
-      : current?.document.at(-1);
+    const marked = recordAt.current && current?.getBlock(recordAt.current);
+    const target = marked || current?.document.at(-1);
 
     if (!current || !target) return;
     if (isEmptyParagraph(target)) current.replaceBlocks([target.id], blocks);
