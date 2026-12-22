@@ -32,8 +32,20 @@ function isPrintable(event: KeyboardEvent) {
   return event.key.length === 1 && !event.metaKey && !event.ctrlKey;
 }
 
-function pickedBlocks({ editor, picked }: SelectionContext) {
-  return picked
+function pickedInOrder({ root, picked }: SelectionContext) {
+  if (!root) return picked;
+  const chosen = new Set(picked);
+  const elements = blockElements(root).filter((element) =>
+    chosen.has(element.dataset.id ?? ""),
+  );
+
+  return outermost(elements).map((element) => element.dataset.id ?? "");
+}
+
+function pickedBlocks(context: SelectionContext) {
+  const { editor } = context;
+
+  return pickedInOrder(context)
     .map((id) => editor.getBlock(id))
     .filter((block): block is NonNullable<typeof block> => !!block);
 }
@@ -115,7 +127,7 @@ function step(context: SelectionContext, direction: 1 | -1, extend: boolean) {
 }
 
 function remove(context: SelectionContext) {
-  context.editor.removeBlocks(context.picked);
+  context.editor.removeBlocks(pickedInOrder(context));
   context.setPicked([]);
 }
 
