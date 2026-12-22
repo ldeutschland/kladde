@@ -1,4 +1,4 @@
-use crate::{Result, Shared, admit_forwarded, bad, denied, throttled};
+use crate::{Result, Shared, admit_forwarded, bad, client_network, denied, throttled};
 use axum::http::HeaderMap;
 use ed25519_dalek::{Signature, VerifyingKey};
 use kladde_crypto::device_key;
@@ -13,8 +13,18 @@ pub(super) fn admit_client(relay: &Shared, headers: &HeaderMap) -> Result<()> {
     admit_forwarded(relay.clients.as_ref(), headers)
 }
 
-pub(super) fn charge_password_attempt(relay: &Shared, user: &str, known: bool) -> Result<()> {
-    if known && !relay.logins.allow(user) {
+pub(super) fn charge_password_attempt(
+    relay: &Shared,
+    headers: &HeaderMap,
+    account: Option<Uuid>,
+) -> Result<()> {
+    let Some(account) = account else {
+        return Ok(());
+    };
+
+    let network = client_network(relay, headers);
+
+    if !relay.sign_ins.admit(account, network.as_deref()) {
         return Err(throttled());
     }
 

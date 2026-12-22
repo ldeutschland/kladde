@@ -9,8 +9,9 @@ use std::{
 const MAX_TRACKED: usize = 65536;
 const SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 const MINUTE: Duration = Duration::from_secs(60);
-const LOGIN_ATTEMPTS: u32 = 10;
-const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
+const SIGN_IN_ATTEMPTS: u32 = 10;
+const STRANGER_ATTEMPTS: u32 = 50;
+const SIGN_IN_WINDOW: Duration = Duration::from_secs(15 * 60);
 const CLIENT_STARTS: u32 = 30;
 const FORWARDED_FOR: &str = "x-forwarded-for";
 
@@ -60,8 +61,12 @@ impl Throttle {
         }
     }
 
-    pub fn logins() -> Self {
-        Self::new(LOGIN_ATTEMPTS, LOGIN_WINDOW)
+    pub fn sign_ins() -> Self {
+        Self::new(SIGN_IN_ATTEMPTS, SIGN_IN_WINDOW)
+    }
+
+    pub fn strangers() -> Self {
+        Self::new(STRANGER_ATTEMPTS, SIGN_IN_WINDOW)
     }
 
     pub fn clients() -> Self {
@@ -94,6 +99,16 @@ impl Throttle {
         window.used += 1;
 
         true
+    }
+
+    pub fn has_left(&self, key: &str) -> bool {
+        let Ok(windows) = self.windows.lock() else {
+            return false;
+        };
+
+        windows.open.get(key).is_none_or(|window| {
+            window.used < self.budget || window.opened.elapsed() >= self.period
+        })
     }
 
     pub fn forget(&self, key: &str) {

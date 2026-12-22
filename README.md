@@ -264,7 +264,8 @@ Every wrapped key is bound to its account or workspace ID and purpose as additio
 
 - Every device generates its own Ed25519 key. The account's identity key signs a certificate for it at sign-in.
 - The server issues a session token valid for 24 hours. It only stores a SHA-256 hash of the token. Devices renew their session by signing a fresh challenge with their device key.
-- Sign-in attempts are limited to 10 per 15 minutes for each existing username. With `TRUST_FORWARDED_FOR=1`, the relay also allows at most 30 sign-in, registration, recovery and session starts per minute from one client IP (one /64 network for IPv6).
+- Sign-in attempts for an existing username are limited to 10 per 15 minutes. With `TRUST_FORWARDED_FOR=1`, this limit applies to each client IP (one /64 network for IPv6), and all networks the account has not used in the last seven days share another limit of 50 per 15 minutes. Someone who only knows your username can therefore not lock you out where your devices sync. The relay keeps up to 16 such networks per account in memory only. Without `TRUST_FORWARDED_FOR`, it cannot tell clients apart, and all of them share the 10 attempts.
+- With `TRUST_FORWARDED_FOR=1`, the relay also allows at most 30 sign-in, registration, recovery and session starts per minute from one client IP.
 
 ### Changing the password, recovery and removing devices
 

@@ -8,7 +8,7 @@ use axum::{
 
 use kladde_crypto::opaque::*;
 use kladde_protocol::{account::*, encode};
-use sqlx_core::query::query;
+use sqlx_core::{query::query, row::Row};
 use uuid::Uuid;
 
 fn require_open(relay: &Shared) -> Result<()> {
@@ -26,13 +26,13 @@ pub async fn register_start(
 ) -> Result<Json<Reply>> {
     admit_client(&relay, &headers)?;
     check_username(&input.user)?;
-    let known = query("SELECT 1 FROM accounts WHERE username=$1")
+    let known = query("SELECT id FROM accounts WHERE username=$1")
         .bind(&input.user)
         .fetch_optional(&relay.pool)
         .await?
-        .is_some();
+        .map(|account| account.get(0));
 
-    charge_password_attempt(&relay, &input.user, known)?;
+    charge_password_attempt(&relay, &headers, known)?;
     let msg = RegistrationRequest::deserialize(&input.message).map_err(|_| bad())?;
     let registration = ServerRegistration::<Suite>::start(&relay.setup, msg, input.user.as_bytes())
         .map_err(|_| bad())?;
@@ -83,4 +83,51 @@ pub async fn register_finish(
     tx.commit().await?;
 
     Ok(Json(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::test_relay::{Member, Relay, start_behind_proxy};
+
+    const HOME: &str = "198.51.100.9";
+
+    async fn start_status(relay: &Relay, owner: &Member, network: &str) -> u16 {
+        let mut headers = kladde_protocol::compat::client_headers().to_vec();
+        let user = owner.account.simple().to_string();
+        let body = serde_json::json!({ "user": user, "message": [] }).to_string();
+
+        headers.push(("content-type", "application/json".into()));
+        headers.push(("x-forwarded-for", network.into()));
+
+        relay
+            .call("POST", "/v1/register/start", &headers, body.as_bytes())
+            .await
+            .status
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn strangers_cannot_keep_an_account_from_changing_its_keys() {
+        let relay = start_behind_proxy().await;
+        let owner = relay.member().await;
+        let mut headers = owner.headers();
+
+        headers.push(("x-forwarded-for", HOME.into()));
+        assert_eq!(
+            relay.call("GET", "/v1/usage", &headers, &[]).await.status,
+            200
+        );
+
+        for n in 0..5 {
+            for _ in 0..10 {
+                let status = start_status(&relay, &owner, &format!("203.0.113.{n}")).await;
+
+                assert_eq!(status, 400);
+            }
+        }
+
+        assert_eq!(start_status(&relay, &owner, "203.0.113.99").await, 429);
+        assert_eq!(start_status(&relay, &owner, HOME).await, 400);
+        relay.finish().await;
+    }
 }

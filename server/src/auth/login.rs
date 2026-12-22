@@ -4,7 +4,7 @@ use super::{
     sessions::issue_session,
 };
 
-use crate::{App, Result, bad, denied};
+use crate::{App, Result, bad, client_network, denied};
 use axum::{Json, extract::State, http::HeaderMap};
 use ed25519_dalek::{Signature, VerifyingKey};
 use kladde_crypto::{device_key, opaque::*};
@@ -30,11 +30,12 @@ pub async fn login_start(
 ) -> Result<Json<Reply>> {
     admit_client(&relay, &headers)?;
     check_username(&input.user)?;
-    let row = query("SELECT record FROM accounts WHERE username=$1")
+    let row = query("SELECT record,id FROM accounts WHERE username=$1")
         .bind(&input.user)
         .fetch_optional(&relay.pool)
         .await?;
-    charge_password_attempt(&relay, &input.user, row.is_some())?;
+
+    charge_password_attempt(&relay, &headers, row.as_ref().map(|login| login.get(1)))?;
 
     let record = row
         .map(|login| {
@@ -60,6 +61,7 @@ pub async fn login_start(
 
 pub async fn login_finish(
     State(relay): State<App>,
+    headers: HeaderMap,
     Json(input): Json<Login>,
 ) -> Result<Json<GetKeys>> {
     let Challenge::Login(name, state) = take_challenge(&relay, input.challenge)? else {
@@ -72,12 +74,15 @@ pub async fn login_finish(
             login_parameters(),
         )
         .map_err(|_| denied())?;
-    relay.logins.forget(&name);
     let row=query("SELECT a.id,b.bundle FROM accounts a JOIN key_blobs b ON a.id=b.account WHERE a.username=$1").bind(name).fetch_one(&relay.pool).await?;
+    let account = row.get(0);
+    let network = client_network(&relay, &headers);
+
+    relay.sign_ins.succeeded(account, network.as_deref());
     let secret = hex::encode(kladde_crypto::random::<32>());
     let ticket = open_challenge(
         &relay,
-        Challenge::Ticket(row.get(0), Sha256::digest(secret.as_bytes()).into()),
+        Challenge::Ticket(account, Sha256::digest(secret.as_bytes()).into()),
     )?;
 
     Ok(Json(GetKeys {

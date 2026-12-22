@@ -129,13 +129,19 @@ pub(crate) async fn apply_schema(pool: &PgPool) {
         .unwrap();
 }
 
-fn shared(pool: PgPool, blobs: PathBuf, quota: i64, max_blobs: i64) -> App {
+fn shared(
+    pool: PgPool,
+    blobs: PathBuf,
+    quota: i64,
+    max_blobs: i64,
+    clients: Option<Throttle>,
+) -> App {
     Arc::new(Shared {
         pool,
         setup: ServerSetup::<Suite>::new(&mut OsRng),
         challenges: Mutex::default(),
-        logins: Throttle::logins(),
-        clients: None,
+        sign_ins: crate::sign_ins::SignIns::new(),
+        clients,
         sockets: Mutex::default(),
         uploads: Mutex::default(),
         downloads: Mutex::default(),
@@ -153,11 +159,25 @@ fn shared(pool: PgPool, blobs: PathBuf, quota: i64, max_blobs: i64) -> App {
 }
 
 pub(crate) async fn start(quota: i64, max_blobs: i64) -> Relay {
+    started(quota, max_blobs, None).await
+}
+
+pub(crate) async fn start_behind_proxy() -> Relay {
+    started(TEST_QUOTA, TEST_BLOB_LIMIT, Some(Throttle::clients())).await
+}
+
+async fn started(quota: i64, max_blobs: i64, clients: Option<Throttle>) -> Relay {
     let admin = admin_options();
     let database = format!("kladde_test_{}", Uuid::new_v4().simple());
     let pool = fresh_pool(&admin, &database).await;
     let blob_dir = tempfile::tempdir().unwrap();
-    let app = shared(pool, blob_dir.path().to_path_buf(), quota, max_blobs);
+    let app = shared(
+        pool,
+        blob_dir.path().to_path_buf(),
+        quota,
+        max_blobs,
+        clients,
+    );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let served = router(app.clone());

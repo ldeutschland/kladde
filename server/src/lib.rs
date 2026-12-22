@@ -4,6 +4,7 @@ mod closings;
 mod compat;
 mod erasures;
 mod reports;
+mod sign_ins;
 mod space_documents;
 mod sync_socket;
 mod throttle;
@@ -101,7 +102,7 @@ struct Shared {
     pool: PgPool,
     setup: ServerSetup<Suite>,
     challenges: Mutex<HashMap<Uuid, (Instant, auth::challenges::Challenge)>>,
-    logins: throttle::Throttle,
+    sign_ins: sign_ins::SignIns,
     clients: Option<throttle::Throttle>,
     sockets: Mutex<HashMap<Uuid, sync_socket::AccountSockets>>,
     uploads: Mutex<HashMap<Uuid, u8>>,
@@ -230,8 +231,20 @@ fn admit_forwarded(clients: Option<&throttle::Throttle>, headers: &HeaderMap) ->
     Ok(())
 }
 
+fn client_network(relay: &Shared, headers: &HeaderMap) -> Option<String> {
+    relay.clients.as_ref()?;
+
+    throttle::forwarded_client(headers)
+}
+
 async fn request_owner(relay: &Shared, headers: &HeaderMap) -> Result<(Uuid, Uuid)> {
-    session_owner(relay, &token_hash(headers)?).await
+    let (account, device) = session_owner(relay, &token_hash(headers)?).await?;
+
+    if let Some(network) = client_network(relay, headers) {
+        relay.sign_ins.recognize(account, &network);
+    }
+
+    Ok((account, device))
 }
 
 fn parsed_quota(value: &str) -> std::result::Result<i64, &'static str> {
@@ -358,7 +371,7 @@ async fn shared_state() -> Startup<App> {
         setup,
         blobs,
         challenges: Mutex::default(),
-        logins: throttle::Throttle::logins(),
+        sign_ins: sign_ins::SignIns::new(),
         clients: forwarded.then(throttle::Throttle::clients),
         sockets: Mutex::default(),
         uploads: Mutex::default(),
