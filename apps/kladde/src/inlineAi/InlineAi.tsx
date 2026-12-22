@@ -189,6 +189,9 @@ export function InlineAi(props: InlineAiProps) {
       />
       {run.error && <p role="alert">{run.error}</p>}
       {run.cutOff && <p role="alert">{t("inlineCutOff")}</p>}
+      {run.result && commands.shortened && (
+        <p className="ainote">{t("inlineShortened")}</p>
+      )}
       <p className="ainote">
         {t("aiNote")} · {policy.model}
       </p>

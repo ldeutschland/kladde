@@ -742,6 +742,10 @@ const copy = {
     "Die Auswahl hat sich geändert. Bitte darunter einfügen.",
     "The selection changed. Insert below instead.",
   ],
+  inlineShortened: [
+    "Die Seite ist lang. Die KI hat nur den Anfang gelesen.",
+    "This page is long. The AI read only the beginning.",
+  ],
   inlineCutOff: [
     "Die Antwort ist unvollständig, weil sie zu lang wurde. Wähle weniger Text aus.",
     "The answer is incomplete because it got too long. Select less text.",

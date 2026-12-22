@@ -68,6 +68,12 @@ export const PREFILLS: Partial<Record<Word, Word>> = {
   brainstorm: "brainstormPrefix",
 };
 
+export const WHOLE_PAGE_ACTIONS: Word[] = [
+  "summarize",
+  "actionItems",
+  "outline",
+];
+
 export const EDIT_ACTIONS: Word[] = [
   "improve",
   "fixGrammar",

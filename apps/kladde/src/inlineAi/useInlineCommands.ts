@@ -1,14 +1,16 @@
-import { useEffect, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 import type { Block, BlockNoteEditor } from "@blocknote/core";
 import type { T, Word } from "../locale/locale";
 import { pageLinkContextOf, withLinksHidden } from "../editor/pageLinkSpec";
 import { sharingChecker } from "../ai/aiPages";
+import { clippedText } from "../notebook/clippedText";
 import {
   EDIT_ACTIONS,
   INLINE_SYSTEM,
   INSTRUCTIONS,
   INSTRUCTION_LENGTH,
   PREFILLS,
+  WHOLE_PAGE_ACTIONS,
   WRITE_ACTIONS,
   type InlineStart,
 } from "./actions";
@@ -55,10 +57,16 @@ function sourceText(
   editor: BlockNoteEditor,
   start: InlineStart,
   limit: number,
+  fromStart: boolean,
 ) {
-  if (start.selection) return selectedMarkdown(editor, start);
+  if (start.selection)
+    return { text: selectedMarkdown(editor, start), shortened: false };
+  const page = sharedMarkdown(editor, editor.document);
 
-  return sharedMarkdown(editor, editor.document).slice(-limit);
+  return {
+    text: fromStart ? clippedText(page, limit) : page.slice(-limit),
+    shortened: fromStart && page.length > limit,
+  };
 }
 
 function shownActions(options: CommandOptions) {
@@ -73,6 +81,7 @@ function shownActions(options: CommandOptions) {
 
 export function useInlineCommands(options: CommandOptions) {
   const { editor, start, prompt, run } = options;
+  const [shortened, setShortened] = useState(false);
   const shown = shownActions(options);
 
   useEffect(() => {
@@ -81,7 +90,7 @@ export function useInlineCommands(options: CommandOptions) {
     if (start.action) choose(start.action);
   }, []);
 
-  function instruct(instruction: string) {
+  function instruct(instruction: string, wholePage = false) {
     const text = instruction.trim().slice(0, INSTRUCTION_LENGTH);
 
     if (!text) return;
@@ -95,14 +104,15 @@ export function useInlineCommands(options: CommandOptions) {
       return;
     }
 
+    const limit = run.textLimit(DOCUMENT_TEXT);
+    const source = sourceText(editor, start, limit, wholePage);
+
+    setShortened(source.shortened);
     void run.ask([
       { role: "system", content: INLINE_SYSTEM },
       {
         role: "user",
-        content: JSON.stringify({
-          instruction: text,
-          text: sourceText(editor, start, run.textLimit(DOCUMENT_TEXT)),
-        }),
+        content: JSON.stringify({ instruction: text, text: source.text }),
       },
     ]);
   }
@@ -119,7 +129,7 @@ export function useInlineCommands(options: CommandOptions) {
 
     const instruction = INSTRUCTIONS[word];
 
-    if (instruction) instruct(instruction);
+    if (instruction) instruct(instruction, WHOLE_PAGE_ACTIONS.includes(word));
   }
 
   function submit() {
@@ -143,7 +153,7 @@ export function useInlineCommands(options: CommandOptions) {
     }
   }
 
-  return { shown, choose, submit, moveHighlight };
+  return { shown, shortened, choose, submit, moveHighlight };
 }
 
 export type InlineCommands = ReturnType<typeof useInlineCommands>;
