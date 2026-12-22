@@ -342,13 +342,26 @@ async function backlinks(run: AgentRun, request: ToolRequest) {
     .slice(0, MAX_BACKLINKS);
 }
 
+function blockPart(text: string, offset: number, from: number) {
+  const part = clippedText(text.slice(from), BLOCK_TEXT);
+  const end = from + part.length;
+
+  if (end >= text.length) return part;
+
+  return `${part}\n[Block cut off here. Read on with offset ${offset} and from ${end}.]`;
+}
+
 async function readPage(run: AgentRun, { id, args, excluded }: ToolRequest) {
   if (isDriveTarget(run, id))
     throw Error("This is a Drive item: use read_attachment for a file");
   const entry = await run.entry(id, false);
   const offset = Number(args.offset ?? 0);
-  const shown = (block: ReturnType<typeof blocks>[number]) =>
-    clippedText("[b:" + block.id + "] " + blockMarkdown(block), BLOCK_TEXT);
+  const from = Number(args.from ?? 0);
+  const shown = (block: ReturnType<typeof blocks>[number], index: number) =>
+    "[b:" +
+    block.id +
+    "] " +
+    blockPart(blockMarkdown(block), offset + index, index ? 0 : from);
 
   run.shared.add(id);
 
