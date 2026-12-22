@@ -13,6 +13,7 @@ import {
   type PickedFile,
 } from "./nativePicking";
 import { deviceKind } from "./deviceKind";
+import { whileAdding } from "./adding";
 import { eachAtOnce } from "./atOnce";
 import { command, rawCommand } from "../platform/native";
 import {
@@ -356,6 +357,22 @@ async function abandoned(drive: Notebook, id: string, error: unknown) {
   return error;
 }
 
+async function filled(
+  drive: Notebook,
+  entry: Entry,
+  fill: () => Promise<unknown>,
+) {
+  await drive.flush();
+
+  try {
+    await fill();
+  } catch (error) {
+    throw await abandoned(drive, entry.id, error);
+  }
+
+  return entry;
+}
+
 export async function addFile(
   drive: Notebook,
   file: File,
@@ -363,16 +380,29 @@ export async function addFile(
 ) {
   if (file.size > MAX_FILE_BYTES) throw Error(TOO_LARGE);
   const entry = drive.add(driveName(file.name), "file", parent);
+  const store = () => storeRevision(drive, entry, describe(file), file, null);
 
+  return whileAdding(entry.id, () => filled(drive, entry, store));
+}
+
+async function storePicked(
+  drive: Notebook,
+  entry: Entry,
+  picked: PickedFile,
+  name: string,
+) {
+  const saved = await importPickedFile(picked.token, drive.id, entry.id);
+  const meta: RevisionMeta = {
+    name,
+    type: validType(picked.type) ? picked.type : "",
+    size: saved.size,
+    modified: boundedTime(picked.modified),
+  };
+  const by = await deviceKind();
+  const revision = recordRevision(entry, saved, meta, null, by);
+
+  listRevision(drive, entry, meta, revision.id);
   await drive.flush();
-
-  try {
-    await storeRevision(drive, entry, describe(file), file, null);
-  } catch (error) {
-    throw await abandoned(drive, entry.id, error);
-  }
-
-  return entry;
 }
 
 export async function addPicked(
@@ -382,32 +412,9 @@ export async function addPicked(
 ) {
   const name = driveName(picked.name);
   const entry = drive.add(name, "file", parent);
+  const store = () => storePicked(drive, entry, picked, name);
 
-  await drive.flush();
-
-  try {
-    const saved = await importPickedFile(picked.token, drive.id, entry.id);
-    const meta: RevisionMeta = {
-      name,
-      type: validType(picked.type) ? picked.type : "",
-      size: saved.size,
-      modified: boundedTime(picked.modified),
-    };
-    const revision = recordRevision(
-      entry,
-      saved,
-      meta,
-      null,
-      await deviceKind(),
-    );
-
-    listRevision(drive, entry, meta, revision.id);
-    await drive.flush();
-  } catch (error) {
-    throw await abandoned(drive, entry.id, error);
-  }
-
-  return entry;
+  return whileAdding(entry.id, () => filled(drive, entry, store));
 }
 
 async function fileEntry(drive: Notebook, id: string) {

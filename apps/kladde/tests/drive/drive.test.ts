@@ -46,6 +46,7 @@ const {
   openDrive,
   replaceFile,
 } = await import("../../src/drive/drive");
+const { removeItems } = await import("../../src/drive/removing");
 
 async function drive() {
   return Notebook.create("Drive", "drive");
@@ -142,6 +143,19 @@ describe("drive", () => {
     );
 
     expect(listed).toHaveLength(0);
+  });
+
+  it("erases a file that is deleted while it is still being added", async () => {
+    const book = await drive();
+    const adding = addFile(book, new File(["inhalt"], "weg.txt"), null);
+    const listed = [...book.pages.values()].find(
+      (page) => page.title === "weg.txt",
+    )!;
+    const erased = removeItems(book, [listed.id], 7);
+
+    await expect(adding).rejects.toThrow();
+    expect(await erased).toEqual([listed.id]);
+    expect(book.pages.has(listed.id)).toBe(false);
   });
 
   it("builds a replaced file on its current revision", async () => {

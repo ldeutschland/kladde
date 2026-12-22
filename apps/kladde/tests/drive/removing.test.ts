@@ -24,6 +24,7 @@ vi.mock("../../src/platform/native", () => ({
 }));
 
 const { removeItems } = await import("../../src/drive/removing");
+const { whileAdding } = await import("../../src/drive/adding");
 
 const DRIVE = "6f1d1c3e-2b7a-4c1e-9b1a-0f6f3c2d1a00";
 const FOLDER = "1b2c3d4e-5f60-4a1b-8c2d-3e4f5a6b7c8d";
@@ -103,13 +104,26 @@ describe("removing Drive items", () => {
     native.states.set(WAITING, "waiting");
     native.states.set(SYNCED, "synced");
 
-    const erased = await removeItems(drive, [FOLDER], 7);
+    const erased = await whileAdding(EMPTY, () =>
+      removeItems(drive, [FOLDER], 7),
+    );
 
     expect(erased.sort()).toEqual([EMPTY, WAITING].sort());
     expect(native.forgotten.sort()).toEqual([EMPTY, WAITING].sort());
     expect(listed.has(WAITING) || listed.has(EMPTY)).toBe(false);
     expect(listed.get(FOLDER)?.archived).toBe(7);
     expect(listed.get(SYNCED)?.archived).toBe(7);
+  });
+
+  it("trashes a file another device is still adding", async () => {
+    const { drive, listed } = fakeDrive([
+      page(FOLDER, "folder"),
+      file(EMPTY, { revision: undefined }),
+    ]);
+
+    expect(await removeItems(drive, [FOLDER], 7)).toEqual([]);
+    expect(native.forgotten).toEqual([]);
+    expect(listed.get(EMPTY)?.archived).toBe(7);
   });
 
   it("only asks for new files that never reached the server", async () => {

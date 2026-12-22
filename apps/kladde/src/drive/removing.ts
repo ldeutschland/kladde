@@ -1,5 +1,6 @@
 import type { Notebook } from "../notebook/notebook";
 import { command } from "../platform/native";
+import { isAddedHere } from "./adding";
 import { driveItem, eraseItems, type DriveItem } from "./drive";
 import { checkedStates } from "./fileStates";
 
@@ -53,7 +54,7 @@ async function notUploaded(
   const waiting = await waitingAmong(drive, shown, onlyNew);
 
   return files
-    .filter((file) => !file.revision || waiting.has(file.id))
+    .filter((file) => isAddedHere(file.id) || waiting.has(file.id))
     .map((file) => file.id);
 }
 
