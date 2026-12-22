@@ -92,6 +92,24 @@ describe("csv export", () => {
     },
   );
 
+  it("keeps negative numbers as numbers and still guards other values", () => {
+    const schema: Field[] = [
+      { ...field("n"), type: "number" },
+      { ...field("f"), type: "formula" },
+      { ...field("g"), type: "formula" },
+      field("t"),
+    ];
+    const values = { n: "-5.25", f: "-3", g: "-3+cmd", t: "-7" };
+
+    expect(parse(exported([row("One", values)], schema))[1]).toEqual([
+      "One",
+      "-5.25",
+      "-3",
+      "'-3+cmd",
+      "'-7",
+    ]);
+  });
+
   it("writes linked rows by their title and leaves out missing ones", () => {
     const relation: Field = { ...field("a"), type: "relation" };
     const text = exported([row("One", { a: "r1,r2,gone" })], [relation]);
