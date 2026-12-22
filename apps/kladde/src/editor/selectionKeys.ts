@@ -140,7 +140,8 @@ function leaveToText(context: SelectionContext) {
 }
 
 function commandFor(event: KeyboardEvent, context: SelectionContext) {
-  const command = event.metaKey || event.ctrlKey;
+  const command =
+    (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
   const lower = event.key.toLowerCase();
 
   if (event.key === "Escape") return () => context.setPicked([]);
