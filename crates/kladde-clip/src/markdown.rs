@@ -60,7 +60,6 @@ pub fn convert(root: &NodeRef, base: &Url) -> Markdown {
         base,
         blocks: Vec::new(),
         images: Vec::new(),
-        code: Vec::new(),
         pending: Vec::new(),
         size: 0,
     };
@@ -140,16 +139,6 @@ fn separated_text(node: &NodeRef, separator: char) -> String {
     text
 }
 
-fn indented(block: &str, indent: usize) -> String {
-    let margin = " ".repeat(indent);
-
-    block
-        .lines()
-        .map(|line| format!("{margin}{line}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn surround(inner: String, open: &str, close: &str) -> String {
     let text = collapse(&inner);
 
@@ -188,6 +177,17 @@ fn code_span(text: &str) -> String {
     format!("{fence} {text} {fence}")
 }
 
+fn code_lines(text: &str) -> String {
+    let code: String = text.chars().take(MAX_CODE).collect();
+    let spans: Vec<String> = code
+        .split(['\n', '\r'])
+        .map(code_span)
+        .filter(|span| !span.is_empty())
+        .collect();
+
+    format!(" {} ", spans.join(" "))
+}
+
 fn code_block(text: &str) -> String {
     let code: String = clean(text).chars().take(MAX_CODE).collect();
     let code = code.trim_matches('\n').trim_end();
@@ -205,7 +205,6 @@ struct Writer<'a> {
     base: &'a Url,
     blocks: Vec<String>,
     images: Vec<String>,
-    code: Vec<String>,
     pending: Vec<String>,
     size: usize,
 }
@@ -223,11 +222,8 @@ impl Writer<'_> {
     fn finish(&mut self, block: String) {
         self.push(block);
 
-        let code = std::mem::take(&mut self.code);
-        let images = std::mem::take(&mut self.pending);
-
-        for later in code.into_iter().chain(images) {
-            self.push(later);
+        for image in std::mem::take(&mut self.pending) {
+            self.push(image);
         }
     }
 
@@ -330,11 +326,7 @@ impl Writer<'_> {
 
                 String::new()
             }
-            "pre" => {
-                self.code.push(code_block(&separated_text(node, '\n')));
-
-                " ".into()
-            }
+            "pre" => code_lines(&separated_text(node, '\n')),
             "strong" | "b" => surround(self.inline_children(node, depth), "**", "**"),
             "em" | "i" => surround(self.inline_children(node, depth), "*", "*"),
             "s" | "del" | "strike" => surround(self.inline_children(node, depth), "~~", "~~"),
@@ -467,9 +459,6 @@ impl Writer<'_> {
                 below.push(self.list(&child, name == "ol", inside, depth + 1));
             } else {
                 text.push_str(&self.inline(&child, depth + 1));
-                let code = std::mem::take(&mut self.code);
-
-                below.extend(code.iter().map(|block| indented(block, inside)));
             }
         }
 
