@@ -248,6 +248,20 @@ describe("Agent loop", () => {
     expect(String(sent.at(-1)!.content)[0]).toBe("9");
   });
 
+  it("never cuts an emoji of the history in half", async () => {
+    const history: Item[] = Array.from({ length: 4 }, () => ({
+      role: "user",
+      text: "x".repeat(3999) + "😀",
+    }));
+
+    model.turns = [{ content: "ok" }];
+    await loop(fakeTask(), { history });
+    const sent = model.requests[0].messages.slice(1, -1);
+    const texts = sent.map((message) => String(message.content));
+
+    expect(texts.every((text) => text && text.isWellFormed())).toBe(true);
+  });
+
   it("stops calling the model once the budget is spent", async () => {
     model.turns = [
       { cost: 10, calls: [call("c1", "search", '{"query":"a"}')] },

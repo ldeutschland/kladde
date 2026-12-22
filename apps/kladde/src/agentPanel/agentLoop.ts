@@ -1,3 +1,4 @@
+import { clippedText } from "../notebook/clippedText";
 import type { RefObject } from "react";
 import type { AgentRun } from "../ai/AgentRun";
 import { toolsForMode } from "../ai/toolCatalog";
@@ -78,11 +79,14 @@ function conversationContext(items: Item[]): Message[] {
 
   for (const item of items.slice(-HISTORY_ITEMS).reverse()) {
     if (!item.text) continue;
-    const content = item.text.slice(0, Math.min(HISTORY_ITEM_TEXT, remaining));
+    const content = clippedText(
+      item.text,
+      Math.min(HISTORY_ITEM_TEXT, remaining),
+    );
 
+    if (!content) break;
     messages.unshift({ role: item.role, content });
     remaining -= content.length;
-    if (!remaining) break;
   }
 
   return messages;

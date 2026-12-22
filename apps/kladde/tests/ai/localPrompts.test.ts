@@ -53,4 +53,20 @@ describe("local reply language", () => {
     expect(notes.split("\n")).toContain(rule);
     expect(agent).not.toContain("English");
   });
+
+  it("never cuts an emoji of the user's instructions in half", () => {
+    const budget = { ...localBudget(CONTEXT_TOKENS), personal: 30 };
+    const long = "x".repeat(9) + "😀 und noch mehr";
+    const prompt = localInstructions(
+      {
+        ...context,
+        instructions: [{ id: "a", title: "", text: long, truncated: false }],
+      },
+      budget,
+      "German",
+    );
+
+    expect(prompt).toContain("x".repeat(9) + " […]");
+    expect(prompt.isWellFormed()).toBe(true);
+  });
 });

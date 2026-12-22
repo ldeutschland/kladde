@@ -1,3 +1,4 @@
+import { clippedText } from "../notebook/clippedText";
 import { searchTerms, type Passage } from "../search/search";
 import type { AgentRun } from "./AgentRun";
 import type { LocalHandles } from "./localHandles";
@@ -113,10 +114,7 @@ export function linkTo(handle: string, title: string) {
 function clean(text: unknown, limit: number) {
   if (typeof text !== "string") return "";
 
-  return text
-    .replace(/[\p{Cc}\s]+/gu, " ")
-    .trim()
-    .slice(0, limit);
+  return clippedText(text.replace(/[\p{Cc}\s]+/gu, " ").trim(), limit);
 }
 
 function textRoom(room: number) {
@@ -216,7 +214,7 @@ function fitBlocks(blocks: string[], room: number) {
 
   for (const block of blocks) {
     if (used + block.length > room) {
-      if (!shown.length) shown.push(block.slice(0, room));
+      if (!shown.length) shown.push(clippedText(block, room));
       break;
     }
 

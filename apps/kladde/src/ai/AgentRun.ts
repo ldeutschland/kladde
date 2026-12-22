@@ -1,3 +1,4 @@
+import { clippedText } from "../notebook/clippedText";
 import * as Y from "yjs";
 import {
   Notebook,
@@ -145,7 +146,7 @@ export class AgentRun {
         entry.kind === "database"
           ? ""
           : markdownForAi(entry, this.exclusions());
-      const text = full.slice(0, Math.min(ATTACHED_PAGE_TEXT, remaining));
+      const text = clippedText(full, Math.min(ATTACHED_PAGE_TEXT, remaining));
 
       remaining -= text.length;
       this.shared.add(id);

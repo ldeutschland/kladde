@@ -125,6 +125,16 @@ function children(parent: string, count: number) {
 }
 
 describe("local search tool", () => {
+  it("never cuts an emoji of a snippet in half", async () => {
+    const snippet = "x".repeat(179) + "😀 mehr";
+    const task = fakeTask(
+      [],
+      searcher(new Map([["Notiz", [match("a", "Seite", snippet)]]])),
+    );
+
+    expect((await search(task, "Notiz")).isWellFormed()).toBe(true);
+  });
+
   it("keeps the matches of the full query", async () => {
     const task = fakeTask(
       [],

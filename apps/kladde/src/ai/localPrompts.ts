@@ -1,3 +1,4 @@
+import { clippedText } from "../notebook/clippedText";
 import type { Item } from "../agentPanel/types";
 import type { AttachedPage } from "./AgentRun";
 import type { ContextPage } from "./aiPages";
@@ -77,7 +78,9 @@ const ANSWER_ONLY =
 function clipped(text: string, limit: number) {
   const trimmed = text.trim();
 
-  return trimmed.length <= limit ? trimmed : trimmed.slice(0, limit) + " […]";
+  return trimmed.length <= limit
+    ? trimmed
+    : clippedText(trimmed, limit) + " […]";
 }
 
 function personalSection(heading: string, pages: ContextPage[], limit: number) {

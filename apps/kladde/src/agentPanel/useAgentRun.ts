@@ -1,3 +1,4 @@
+import { clippedText } from "../notebook/clippedText";
 import { driveForAi } from "../ai/driveTools";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Entry, Notebook, Page } from "../notebook/notebook";
@@ -196,7 +197,7 @@ export function useAgentRun(options: AgentRunOptions) {
     chatId: string | null,
     pages: string[] = attachments.attached,
   ) {
-    const question = text.trim().slice(0, QUESTION_LENGTH);
+    const question = clippedText(text.trim(), QUESTION_LENGTH);
 
     if (!question || blocked()) return;
     await waitForMemory(sending, options.saving);

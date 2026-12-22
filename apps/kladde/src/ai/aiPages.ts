@@ -1,3 +1,4 @@
+import { clippedText } from "../notebook/clippedText";
 import { markdown, writeMarkdown } from "../notebook/content";
 import { withLinksHidden } from "../editor/pageLinkSpec";
 import { command } from "../platform/native";
@@ -459,7 +460,7 @@ export async function pageText(book: Notebook, id: string, limit: number) {
   if (aiExcluded(book, id)) return null;
   const entry = await book.load(id);
   const full = markdownForAi(entry, sharingChecker(book.pages)).trim();
-  const text = full.slice(0, Math.max(0, limit));
+  const text = clippedText(full, Math.max(0, limit));
 
   return {
     id,
