@@ -11,6 +11,7 @@ import { DRIVE_RECENT, driveStep } from "./driveSteps";
 import { SectionBar } from "./DriveSections";
 import { useStickyBar } from "./useStickyBar";
 import { useGuard } from "./guard";
+import { ImportProblem } from "./Problem";
 import { PhoneDriveHead } from "./PhoneDriveHead";
 import { useViewMenus } from "./useViewMenus";
 import { useFocusOnArrival } from "./useFocusOnArrival";
@@ -131,6 +132,7 @@ export function DriveRecent(props: RecentProps) {
           {problem}
         </p>
       )}
+      <ImportProblem t={t} />
       {entries.length ? (
         <div className="drivelist" role="list" aria-label={t("driveRecent")}>
           <div className="drivehead driverecentrow" aria-hidden="true">

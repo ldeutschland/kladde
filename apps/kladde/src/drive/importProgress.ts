@@ -27,6 +27,7 @@ const running = new Map<number, Running>();
 const listeners = new Set<() => void>();
 const waiting = new Set<() => void>();
 let current = NO_IMPORT;
+let problem = "";
 let made = 0;
 
 function summed(): ImportProgress {
@@ -41,9 +42,13 @@ function summed(): ImportProgress {
   };
 }
 
+function announce() {
+  listeners.forEach((listener) => listener());
+}
+
 function changed() {
   current = summed();
-  listeners.forEach((listener) => listener());
+  announce();
   if (running.size) return;
   waiting.forEach((resolve) => resolve());
   waiting.clear();
@@ -99,4 +104,13 @@ function subscribe(listener: () => void) {
 
 export function useImportProgress() {
   return useSyncExternalStore(subscribe, () => current);
+}
+
+export function reportImportProblem(text: string) {
+  problem = text;
+  announce();
+}
+
+export function useImportProblem() {
+  return useSyncExternalStore(subscribe, () => problem);
 }

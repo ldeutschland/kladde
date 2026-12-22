@@ -9,7 +9,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { HardDrive, SearchX, X } from "lucide-react";
+import { HardDrive, SearchX } from "lucide-react";
 import type { T } from "../locale/locale";
 import { treeParent, type Notebook } from "../notebook/notebook";
 import { allowDrop, carriesFiles } from "../ui/dragDrop";
@@ -73,6 +73,7 @@ import {
 } from "./DriveSearch";
 import { DriveTrash } from "./DriveTrash";
 import { useGuard } from "./guard";
+import { ImportProblem, Problem } from "./Problem";
 import { useDrive } from "./useDrive";
 import { usePhoneDrive } from "./usePhoneDrive";
 import {
@@ -357,27 +358,6 @@ function useViewDrop(receive: (transfer: DataTransfer) => void) {
   };
 }
 
-function Problem({
-  problem,
-  dismiss,
-  t,
-}: {
-  problem: string;
-  dismiss: () => void;
-  t: T;
-}) {
-  if (!problem) return null;
-
-  return (
-    <div className="drivealert" role="alert">
-      <p className="driveproblem">{problem}</p>
-      <button aria-label={t("close")} title={t("close")} onClick={dismiss}>
-        <X />
-      </button>
-    </div>
-  );
-}
-
 function Adopted({ adopted, t }: { adopted: number; t: T }) {
   if (!adopted) return null;
 
@@ -441,7 +421,10 @@ function DriveView({
   const toasts = useToast();
   const announce: Announce = (text, undo) => toasts.setToast({ text, undo });
   const problemNote = (
-    <Problem problem={problem} dismiss={() => setProblem("")} t={t} />
+    <>
+      <Problem problem={problem} dismiss={() => setProblem("")} t={t} />
+      <ImportProblem t={t} />
+    </>
   );
   const { actions, ask, asking, shown, setShown, ...more } = useDriveActions({
     drive,

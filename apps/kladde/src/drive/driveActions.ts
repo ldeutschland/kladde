@@ -21,7 +21,7 @@ import type { DriveShown } from "./DrivePreview";
 import { previewKind, quickLookable, type PreviewKind } from "./previewKinds";
 import { command } from "../platform/native";
 import { MAX_FILE_BYTES, fileState, type Revision } from "./revisions";
-import type { Guard } from "./guard";
+import { problemText, type Guard } from "./guard";
 import { pinOf, type PinState } from "./pins";
 import { freeUp, keepOffline, usePins } from "./usePins";
 import {
@@ -36,7 +36,11 @@ import {
 } from "./importing";
 import { missedPicks, pickNative, type PickSource } from "./nativePicking";
 import { bytesBelow, keepTransferring } from "./keepTransferring";
-import { beginImport, type ImportHandle } from "./importProgress";
+import {
+  beginImport,
+  reportImportProblem,
+  type ImportHandle,
+} from "./importProgress";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
 import { removeItems } from "./removing";
 import { copyDriveLink } from "./driveLinkCopy";
@@ -428,13 +432,15 @@ export function useImport(drive: Notebook, t: T, guard: Guard) {
     guard(async () => {
       const handle = beginImport();
 
+      reportImportProblem("");
+
       try {
         const { sizes, missed } = await work(handle);
 
         keepTransferring(bytesOf(sizes), t("driveKeepTitle"));
         if (missed) throw missedPicks(missed, t);
       } catch (error) {
-        throw readable(error, t);
+        reportImportProblem(problemText(readable(error, t)));
       } finally {
         handle.end();
       }

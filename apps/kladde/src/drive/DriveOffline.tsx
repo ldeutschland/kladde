@@ -12,6 +12,7 @@ import { SectionBar } from "./DriveSections";
 import { useStickyBar } from "./useStickyBar";
 import { useFileStates, type FileSync } from "./fileStates";
 import { useGuard } from "./guard";
+import { ImportProblem } from "./Problem";
 import { PhoneDriveHead } from "./PhoneDriveHead";
 import { pinOf } from "./pins";
 import { PinMark, SyncMark } from "./SyncMark";
@@ -137,6 +138,7 @@ export function DriveOffline(props: OfflineProps) {
           {problem}
         </p>
       )}
+      <ImportProblem t={t} />
       {mode === "all" && <p className="drivenote">{t("driveOfflineAll")}</p>}
       {kept.length ? (
         <div className="drivelist" role="list" aria-label={t("driveOffline")}>

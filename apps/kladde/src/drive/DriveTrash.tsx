@@ -19,6 +19,7 @@ import { DRIVE_TRASH } from "./driveSteps";
 import { SectionBar } from "./DriveSections";
 import { useStickyBar } from "./useStickyBar";
 import { useGuard, type Guard } from "./guard";
+import { ImportProblem } from "./Problem";
 import { useFocusOnArrival } from "./useFocusOnArrival";
 
 interface TrashProps {
@@ -166,6 +167,7 @@ export function DriveTrash({
           {problem}
         </p>
       )}
+      <ImportProblem t={t} />
       {entries.length ? (
         <div
           className="drivelist"
