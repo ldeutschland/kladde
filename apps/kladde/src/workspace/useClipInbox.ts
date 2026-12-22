@@ -8,6 +8,7 @@ import type { Toast } from "./types";
 
 const CLIP_INBOX_MS = 3000;
 const CLIP_RETRY_MS = 60000;
+const importing = new Set<string>();
 
 interface ClipPreview {
   kind: string;
@@ -67,13 +68,27 @@ export async function approveClip(inbox: Pick<Inbox, "t" | "ask">, id: string) {
   return false;
 }
 
-async function receiveClip(inbox: Inbox, id: string) {
+async function importOnce(inbox: Inbox, id: string) {
+  const { importInboxItem } = await import("../capture/clipper");
+
+  if (!inbox.live() || importing.has(id)) return null;
+  importing.add(id);
+
+  try {
+    return await importInboxItem(inbox.book, id, inbox.t);
+  } finally {
+    importing.delete(id);
+  }
+}
+
+export async function receiveClip(inbox: Inbox, id: string) {
   const { book, t } = inbox;
 
   try {
     if (!(await approveClip(inbox, id))) return;
-    const { importInboxItem } = await import("../capture/clipper");
-    const row = await importInboxItem(book, id, t);
+    const row = await importOnce(inbox, id);
+
+    if (!row) return;
 
     inbox.retries.delete(id);
     const title = book.pages.get(row.id)?.title || t("webClip");

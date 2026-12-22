@@ -20,14 +20,40 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
-const { approveClip } = await import("../../src/workspace/useClipInbox");
+const clipper = vi.hoisted(() => ({ imported: [] as string[] }));
+
+vi.mock("../../src/capture/clipper", () => ({
+  importInboxItem: vi.fn(async (book: { id: string }) => {
+    clipper.imported.push(book.id);
+    await new Promise((done) => setTimeout(done));
+
+    return { id: "row" };
+  }),
+}));
+
+const { approveClip, receiveClip } =
+  await import("../../src/workspace/useClipInbox");
 const t = (key: string) =>
   key === "clipConfirmDetail" ? "{title} · {url}" : key;
 
 beforeEach(() => {
   native.confirm = true;
   native.calls = [];
+  clipper.imported = [];
 });
+
+function inbox(space: string, live = () => true) {
+  return {
+    book: { id: space, pages: new Map() },
+    t,
+    ask: async () => "yes",
+    retries: new Map(),
+    receiving: { current: false },
+    live,
+    toast: () => {},
+    open: () => {},
+  } as never;
+}
 
 describe("clips from the browser extension", () => {
   it("are only taken after the person says yes", async () => {
@@ -49,6 +75,22 @@ describe("clips from the browser extension", () => {
       "finish_clip_inbox_item",
       { id: "c1" },
     ]);
+  });
+
+  it("are filed once when the notebook changes during the import", async () => {
+    await Promise.all([
+      receiveClip(inbox("first"), "c1"),
+      receiveClip(inbox("second"), "c1"),
+    ]);
+    expect(clipper.imported).toEqual(["first"]);
+  });
+
+  it("wait for the next notebook when this one was closed during the question", async () => {
+    await receiveClip(
+      inbox("closed", () => false),
+      "c1",
+    );
+    expect(clipper.imported).toEqual([]);
   });
 
   it("need no question when they come from the share sheet", async () => {

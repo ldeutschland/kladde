@@ -23,6 +23,7 @@ const RETRY_MS = 30_000;
 const UNSORTED = "unsorted";
 
 let hinted = false;
+let receiving: Promise<unknown> = Promise.resolve();
 
 function routed(item: SharedDriveItem): RoutedItem {
   const share = item.share ?? {
@@ -57,6 +58,14 @@ async function receive(desk: Desk) {
     if (!(await receiveRound(desk, filed))) break;
 
   return filed;
+}
+
+function receiveNext(desk: Desk) {
+  const next = receiving.then(() => receive(desk));
+
+  receiving = next.catch(() => undefined);
+
+  return next;
 }
 
 function openFiled(model: WorkspaceModel, filed: Filed) {
@@ -114,7 +123,7 @@ export function useShareArrivals(model: WorkspaceModel) {
         later: false,
       };
 
-      void receive(desk)
+      void receiveNext(desk)
         .then((filed) => {
           if (!live) return;
           if (desk.driveWaiting) hintDriveOff(latest.current);
