@@ -798,12 +798,12 @@ test("undoes AI changes from the version kept before them", async ({
       title: "Notiz KI",
       icon: "🤖",
     });
-    await run.call("archive_page", { id: folder.id });
     const sub = await run.call("create_page", {
       title: "Unterseite",
       parent: note.id,
       markdown: "Neu",
     });
+    await run.call("archive_page", { id: folder.id });
     const stored = JSON.parse(JSON.stringify(run.appliedChanges()));
     const changes = savedChanges(stored);
     const state = () => {
@@ -813,6 +813,7 @@ test("undoes AI changes from the version kept before them", async ({
         title: listed.title,
         icon: listed.icon,
         inFolder: listed.parent === folder.id,
+        noteTrashed: !!listed.archived,
         folderTrashed: !!book.pages.get(folder.id).archived,
         subTrashed: !!book.pages.get(sub.id).archived,
         text: markdown(note).trim(),
@@ -851,13 +852,14 @@ test("undoes AI changes from the version kept before them", async ({
     };
   });
 
-  expect(result.records).toEqual([false, false, true]);
+  expect(result.records).toEqual([false, true, false]);
   expect(result.changed).toEqual({
     title: "Notiz KI",
     icon: "🤖",
     inFolder: true,
+    noteTrashed: true,
     folderTrashed: true,
-    subTrashed: false,
+    subTrashed: true,
     text: "Ursprung\n\n> 💡 KI-Zusatz",
   });
   expect(result.untouched).toEqual([]);
@@ -867,6 +869,7 @@ test("undoes AI changes from the version kept before them", async ({
     title: "Notiz",
     icon: "",
     inFolder: false,
+    noteTrashed: false,
     folderTrashed: false,
     subTrashed: true,
     text: "Ursprung",
