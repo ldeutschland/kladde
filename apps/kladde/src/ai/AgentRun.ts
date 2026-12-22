@@ -45,6 +45,12 @@ export interface Draft {
   applied: boolean;
 }
 
+interface Creation {
+  page: Page;
+  doc: Y.Doc;
+  edited: boolean;
+}
+
 type UndoScope = ConstructorParameters<typeof Y.UndoManager>[0];
 
 type TrashPlan = Map<string, string[]>;
@@ -300,19 +306,21 @@ export class AgentRun {
     const previous = this.changes;
 
     this.changes = new Map(previous);
-    let result;
 
     try {
-      result = await writeTool(this, name, args, pages);
-      if (this.mode === "auto") await this.checkedTrash(this.waiting());
+      const result = await writeTool(this, name, args, pages);
+
+      if (this.mode === "auto") await this.applyAtOnce();
+
+      return result;
     } catch (error) {
       this.changes = previous;
       throw error;
     }
-
-    if (this.mode === "auto") await this.apply();
-
-    return result;
+  }
+  private async applyAtOnce() {
+    await this.apply();
+    this.changes = new Map();
   }
   async apply(ids?: Set<string>, rejectedBlocks?: Map<string, Set<string>>) {
     if (this.stopped) throw Error("Cancelled");
@@ -505,27 +513,77 @@ export class AgentRun {
       if (field.type === "autoId" && counters(db).get(field.id) === undefined)
         await numberRows(this.book, db, field.id);
   }
-  async undo() {
-    const latestFirst = [...this.undos].reverse();
-    const tracksTree = (manager: Y.UndoManager) => this.trees.has(manager);
-    const ordered = [
-      ...latestFirst.filter(tracksTree),
-      ...latestFirst.filter((manager) => !tracksTree(manager)),
-    ];
+  private async creations() {
+    await this.book.flush();
+    const created = new Map<string, Creation>();
 
-    for (const manager of ordered) {
-      while (manager.undoStack.length) manager.undo();
+    for (const { id, created: isNew, after } of this.applied.values()) {
+      const page = isNew && this.book.pages.get(id);
+
+      if (!page) continue;
+      const { doc, rev } = await this.book.load(id);
+
+      created.set(id, { page, doc, edited: rev !== after });
+    }
+
+    return created;
+  }
+  private keptCreations(created: Map<string, Creation>) {
+    const { pages } = this.book;
+    const kept = new Set<string>();
+
+    for (const [id, { edited }] of created)
+      if (edited || pages.has(id)) kept.add(id);
+
+    for (const { parent } of pages.values())
+      if (parent && created.has(parent)) kept.add(parent);
+
+    for (const id of kept) {
+      const parent = created.get(id)?.page.parent;
+
+      if (parent && created.has(parent)) kept.add(parent);
+    }
+
+    return new Map([...created].filter(([id]) => kept.has(id)));
+  }
+  private async trashCreations(kept: Map<string, Creation>) {
+    const { pages } = this.book;
+    const missing = [...kept.values()].filter(
+      ({ page }) => !pages.has(page.id),
+    );
+
+    pages.setAll(missing.map(({ page }) => page));
+
+    for (const id of kept.keys())
+      if (!pages.get(id)?.archived) await this.book.trashBranch(id, Date.now());
+  }
+  private revert(managers: Y.UndoManager[], keptDocs = new Set<Y.Doc>()) {
+    for (const manager of managers) {
+      while (!keptDocs.has(manager.doc) && manager.undoStack.length)
+        manager.undo();
       manager.destroy();
     }
+  }
+  async undo() {
+    const created = await this.creations();
+    const latestFirst = [...this.undos].reverse();
+    const tracksTree = (manager: Y.UndoManager) => this.trees.has(manager);
 
+    this.revert(latestFirst.filter(tracksTree));
+    const kept = this.keptCreations(created);
+    const keptDocs = new Set([...kept.values()].map(({ doc }) => doc));
+
+    this.revert(
+      latestFirst.filter((manager) => !tracksTree(manager)),
+      keptDocs,
+    );
     this.undos = [];
     this.trees.clear();
+
+    for (const { id, drive } of this.applied.values())
+      if (!drive) this.book.dirty.add(id);
     this.applied.clear();
-
-    for (const draft of this.changes.values()) {
-      if (draft.applied) this.book.dirty.add(draft.page.id);
-    }
-
+    await this.trashCreations(kept);
     await this.book.flush();
   }
 }
