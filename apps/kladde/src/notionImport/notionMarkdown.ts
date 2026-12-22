@@ -143,7 +143,3 @@ export function convertCallouts(text: string) {
 
   return output.join("\n");
 }
-
-export function standaloneLines(text: string) {
-  return new Set(text.split("\n").map((line) => line.trim()));
-}

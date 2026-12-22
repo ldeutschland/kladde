@@ -4,7 +4,6 @@ import {
   markdownLinks,
   rewriteLinks,
   splitPage,
-  standaloneLines,
 } from "../../src/notionImport/notionMarkdown";
 
 const HOSTILE_LENGTH = 200_000;
@@ -140,13 +139,5 @@ describe("converting callouts", () => {
     const text = "Text <aside>inline</aside> bleibt";
 
     expect(convertCallouts(text)).toBe(text);
-  });
-});
-
-describe("standalone lines", () => {
-  it("collects trimmed lines", () => {
-    expect(standaloneLines("  ![a](b.png)  \n\ttext\n")).toEqual(
-      new Set(["![a](b.png)", "text", ""]),
-    );
   });
 });
