@@ -4,6 +4,7 @@ import type { Ask } from "../ui/dialog";
 import { saveFile } from "../files/attachments";
 import { download } from "../files/download";
 import { isFixedAiPage } from "../ai/fixedAiPages";
+import { cleanBookName } from "./bookActions";
 import { CENTERED } from "./coverPosition";
 import type { ImageKey, Toast } from "./types";
 
@@ -173,10 +174,11 @@ export async function importPages(
 }
 
 export async function createNotebook(book: Notebook, ask: Ask, t: T) {
-  const name = await ask(t("newBook"), "", {
+  const input = await ask(t("newBook"), "", {
     placeholder: t("workspaceName"),
     action: t("create"),
   });
+  const name = cleanBookName(input ?? "");
 
   if (!name) return null;
   await book.flush();
