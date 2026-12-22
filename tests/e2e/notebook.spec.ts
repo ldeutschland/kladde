@@ -1176,6 +1176,8 @@ test("records a voice note into the quick notes", async ({ page }) => {
   await expect(dialog.locator(".recordtext")).toContainText(
     "Milch und Brot kaufen.",
   );
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
   await dialog.getByRole("button", { name: "Speichern" }).click();
   const editor = page.locator(".bn-editor[contenteditable=true]");
 

@@ -87,7 +87,7 @@ export function useWorkspaceModel(props: WorkspaceProps) {
   };
 
   useBookEvents(book, t);
-  useQuickCapture(() => overlays.setModal("capture"));
+  useQuickCapture(() => overlays.startCapture("capture"));
   useClipInbox(
     book,
     t,

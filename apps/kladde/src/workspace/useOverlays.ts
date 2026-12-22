@@ -1,6 +1,8 @@
 import { useState, type MouseEvent } from "react";
 import type { Modal, Popup, PopupKind, RowPeek } from "./types";
 
+const CAPTURING: Modal[] = ["capture", "voice", "record"];
+
 interface ShownModal {
   modal: Modal;
   parent: Modal;
@@ -49,6 +51,12 @@ export function useOverlays(initialSync: boolean) {
     setShown({ modal, parent: null });
   }
 
+  function startCapture(modal: "capture" | "voice") {
+    setShown((current) =>
+      CAPTURING.includes(current.modal) ? current : { modal, parent: null },
+    );
+  }
+
   function showFrom(parent: Modal, modal: Modal) {
     setShown({ modal, parent });
   }
@@ -62,6 +70,7 @@ export function useOverlays(initialSync: boolean) {
     modal: shown.modal,
     parent: shown.parent,
     setModal,
+    startCapture,
     showFrom,
     popup,
     setPopup,

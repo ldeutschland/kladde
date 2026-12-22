@@ -166,6 +166,7 @@ export function RecordingPanel({
   const session = useRecordingSession(options);
   const { language, started, live } = session;
   const failed = session.problem || recorderProblem(state, t);
+  const recorded = live || session.busy || !!session.unsaved;
 
   return (
     <Panel
@@ -173,7 +174,10 @@ export function RecordingPanel({
       t={t}
       className="recorder"
       bare
-      close={() => void session.cancel()}
+      keep={recorded}
+      close={() => {
+        if (!recorded) void session.cancel();
+      }}
     >
       <RecordHead session={session} state={state} lang={lang} t={t} />
       <div className="recordwave" data-phase={state.phase}>

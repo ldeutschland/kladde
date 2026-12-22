@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { openRow } from "../workspace/pageActions";
-import type { Modal } from "../workspace/types";
 import type { WorkspaceModel } from "../workspace/useWorkspaceModel";
 import {
   NOT_FOUND,
@@ -13,7 +12,6 @@ import {
 } from "./shortcutPages";
 import { useAppShortcuts, type ShortcutAction } from "./useAppShortcuts";
 
-const CAPTURING: Modal[] = ["capture", "voice", "record"];
 let arriving: PageRef | null = null;
 
 async function showPage(model: WorkspaceModel, id: string) {
@@ -45,10 +43,6 @@ function showSearch(model: WorkspaceModel, query: string) {
   model.overlays.setModal("search");
 }
 
-function showCapture(model: WorkspaceModel, modal: "capture" | "voice") {
-  if (!CAPTURING.includes(model.overlays.modal)) model.overlays.setModal(modal);
-}
-
 async function saved(model: WorkspaceModel, request: ShortcutAction) {
   switch (request.action) {
     case "quickNote":
@@ -76,8 +70,8 @@ async function saved(model: WorkspaceModel, request: ShortcutAction) {
 async function shown(model: WorkspaceModel, request: ShortcutAction) {
   if (request.action === "openPage") await openPage(model, request.page);
   if (request.action === "search") showSearch(model, request.query);
-  if (request.action === "capture") showCapture(model, "capture");
-  if (request.action === "record") showCapture(model, "voice");
+  if (request.action === "capture") model.overlays.startCapture("capture");
+  if (request.action === "record") model.overlays.startCapture("voice");
 
   return {};
 }
