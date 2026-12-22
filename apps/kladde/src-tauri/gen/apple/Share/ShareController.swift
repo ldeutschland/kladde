@@ -634,10 +634,16 @@ enum SharedLoader {
            let web = webAddress(url.absoluteString) {
             return web
         }
-        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-              let text = try await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String,
-              text.utf8.count <= maxText else { return nil }
+        guard let text = try await plainText(from: provider), text.utf8.count <= maxText else { return nil }
         return webAddress(text)
+    }
+
+    private static func plainText(from provider: NSItemProvider) async throws -> String? {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) else { return nil }
+        let item = try await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier)
+        if let text = item as? String { return text }
+        guard let data = item as? Data, !SharedFileLoader.namesTextFile(provider) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func page(from provider: NSItemProvider) async throws -> WebPage? {
@@ -668,7 +674,7 @@ enum SharedLoader {
         var found: [SharedFile] = []
         do {
             for provider in providers.prefix(maxFiles) {
-                guard let type = SharedFileLoader.fileType(of: provider) else { continue }
+                guard let type = await SharedFileLoader.fileType(of: provider) else { continue }
                 found.append(try await SharedFileLoader.file(from: provider, type: type))
             }
         } catch {
@@ -679,8 +685,7 @@ enum SharedLoader {
     }
 
     private static func text(from provider: NSItemProvider) async throws -> Shared? {
-        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-              let text = try await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String else { return nil }
+        guard let text = try await plainText(from: provider) else { return nil }
         guard text.utf8.count <= maxText else { throw CocoaError(.fileReadTooLarge) }
         return .text(text)
     }
@@ -693,12 +698,26 @@ enum SharedFileLoader {
         let size: Int
     }
 
-    static func fileType(of provider: NSItemProvider) -> UTType? {
+    static func fileType(of provider: NSItemProvider) async -> UTType? {
         let types = provider.registeredContentTypes.filter { type in
             type.conforms(to: .data) && !type.conforms(to: .plainText) && !type.conforms(to: .url)
                 && !type.conforms(to: .propertyList)
         }
-        return types.first { $0.preferredFilenameExtension != nil } ?? types.first
+        if let found = types.first(where: { $0.preferredFilenameExtension != nil }) ?? types.first { return found }
+        guard await holdsTextFile(provider) else { return nil }
+        return provider.registeredContentTypes.first { $0.conforms(to: .plainText) }
+    }
+
+    static func namesTextFile(_ provider: NSItemProvider) -> Bool {
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return true }
+        let suffix = ((provider.suggestedName ?? "") as NSString).pathExtension
+        return UTType(filenameExtension: suffix)?.conforms(to: .text) == true
+    }
+
+    private static func holdsTextFile(_ provider: NSItemProvider) async -> Bool {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+              let item = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) else { return false }
+        return (item as? URL)?.isFileURL == true || (item is Data && namesTextFile(provider))
     }
 
     static func file(from provider: NSItemProvider, type: UTType) async throws -> SharedFile {
