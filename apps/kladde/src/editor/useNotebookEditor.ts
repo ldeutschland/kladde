@@ -43,7 +43,8 @@ function editorDictionary(lang: string, t: T, aiReady: boolean) {
 
 export function useNotebookEditor(options: EditorOptions) {
   const { book, entry, lang, t, aiEnabled, excluded, notify } = options;
-  const files = useMemo(() => new Map<string, string>(), [entry]);
+  const rebuildsWith = [entry, lang, aiEnabled, excluded];
+  const files = useMemo(() => new Map<string, string>(), rebuildsWith);
   const created = useCreateBlockNote(
     {
       schema,
@@ -84,7 +85,7 @@ export function useNotebookEditor(options: EditorOptions) {
         return local;
       },
     },
-    [entry, lang, aiEnabled, excluded],
+    rebuildsWith,
   );
   const editor = created as unknown as BlockNoteEditor;
 
