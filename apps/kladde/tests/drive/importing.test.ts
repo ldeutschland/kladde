@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
+const native = vi.hoisted(() => ({ storing: async () => {} }));
+
 vi.mock("../../src/platform/native", () => ({
   fileBase64: async () => "",
-  command: vi.fn(async (name: string) =>
-    name === "load_state" ? new ArrayBuffer(0) : undefined,
-  ),
-  rawCommand: vi.fn(async () => crypto.randomUUID()),
+  command: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+    if (name === "load_state") return new ArrayBuffer(0);
+
+    return name === "forget_notes" ? args.ids : undefined;
+  }),
+  rawCommand: vi.fn(async () => {
+    await native.storing();
+
+    return crypto.randomUUID();
+  }),
 }));
 
 const { Notebook } = await import("../../src/notebook/notebook");
@@ -67,6 +75,48 @@ describe("drive folder import", () => {
     } as unknown as FileSystemEntry;
 
     await expect(gathered([endless])).rejects.toThrow();
+  });
+
+  it("goes on when one of the files is deleted while it is imported", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const titles = () => [...drive.pages.values()].map((page) => page.title);
+
+    native.storing = async () => {
+      const [gone] = [...drive.pages.values()].filter(
+        (page) => page.title === "b.txt",
+      );
+
+      if (gone) await drive.eraseMany([gone.id]);
+    };
+
+    const files = ["a.txt", "b.txt", "c.txt"].map(picked);
+
+    await importInto(drive, pickedFiles(files), null, () => {});
+
+    native.storing = async () => {};
+
+    expect(titles().sort()).toEqual(["a.txt", "c.txt"]);
+  });
+
+  it("still stops when a file cannot be stored", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+
+    native.storing = async () => {
+      throw Error("disk full");
+    };
+
+    const adding = importInto(
+      drive,
+      pickedFiles([picked("a")]),
+      null,
+      () => {},
+    );
+
+    await expect(adding).rejects.toThrow("disk full");
+
+    native.storing = async () => {};
+
+    expect(drive.pages.size).toBe(0);
   });
 
   it("builds each folder once and files land in the right one", async () => {

@@ -3,6 +3,7 @@ import * as Y from "yjs";
 
 const native = vi.hoisted(() => ({
   calls: [] as [string, Record<string, unknown>][],
+  copying: () => {},
 }));
 
 vi.mock("../../src/platform/native", () => ({
@@ -10,7 +11,13 @@ vi.mock("../../src/platform/native", () => ({
   command: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
     native.calls.push([name, args]);
     if (name === "load_state") return new ArrayBuffer(0);
-    if (name === "drive_copy_part") return crypto.randomUUID();
+
+    if (name === "drive_copy_part") {
+      native.copying();
+
+      return crypto.randomUUID();
+    }
+
     if (name === "platform") return "macos";
 
     return undefined;
@@ -28,6 +35,8 @@ type Book = InstanceType<typeof Notebook>;
 
 beforeEach(() => {
   native.calls.length = 0;
+
+  native.copying = () => {};
 });
 
 const DAY = Date.UTC(2026, 11, 4, 12);
@@ -150,5 +159,27 @@ describe("keeping both versions", () => {
     expect(state.revisions.find((r) => r.id === state.heads[0])?.base).toBe(
       ours.id,
     );
+  });
+
+  it("leaves a version alone that arrives while the copy is made", async () => {
+    const { drive, entry, ours, theirs } = await conflicted();
+    const files = entry.doc.getMap<Record<string, unknown>>("files");
+    const late = crypto.randomUUID();
+
+    native.copying = () => {
+      files.set(late, { ...files.get(theirs)!, by: "ipad" });
+    };
+
+    const copies = await keepBoth(drive, entry.id, "de", "Konflikt");
+    const state = fileState(entry);
+    const dropped = (id: string) =>
+      state.revisions.find((r) => r.id === id)?.dropped;
+
+    expect(copies).toHaveLength(1);
+    expect(dropped(theirs)).toBe(true);
+    expect(dropped(late)).toBe(false);
+    expect(state.heads).toHaveLength(2);
+    expect(state.heads).toContain(late);
+    expect(state.heads).not.toContain(ours.id);
   });
 });
