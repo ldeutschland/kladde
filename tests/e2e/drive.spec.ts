@@ -861,6 +861,31 @@ test("finds files by name, recognized text and labels and narrows them with chip
   await expect(inspector).toContainText("Strand, Meer");
 });
 
+test("updates the recognized text of a chosen file while it is shown", async ({
+  page,
+}) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const inspector = page.getByRole("complementary", { name: "Informationen" });
+
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "Scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(90) },
+  ]);
+  await expect(rows).toHaveCount(1);
+  await recognize(page, { "Scan.pdf": { status: "unsupported" } });
+  await rows.click();
+  await page.keyboard.press("Meta+I");
+  await expect(inspector).toContainText("Kein Text");
+
+  await recognize(page, { "Scan.pdf": { status: "ready", text: "Rechnung" } });
+  await rows.click();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("textbox").fill("Beleg.pdf");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText(/Beleg\.pdf/);
+  await expect(inspector).toContainText("Text erkannt");
+});
+
 test("shows Drive files as their own group in the search palette", async ({
   page,
 }) => {

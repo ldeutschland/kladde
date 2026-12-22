@@ -7,6 +7,7 @@ import { formatBytes, formatDate } from "./driveFormat";
 import { extensionOf } from "./driveKinds";
 import { DriveThumb } from "./DriveThumb";
 import { ConflictBanner } from "./ConflictBanner";
+import { useDocChanges } from "./docChanges";
 import { useFileState } from "./useFileState";
 import { linkedIn, type LinkedPage } from "./driveLinkCopy";
 import { recognized, type Recognition, type TextState } from "./searching";
@@ -105,11 +106,13 @@ const TEXT_WORDS: Record<TextState, Word> = {
 
 function useRecognition(drive: Notebook, item: DriveItem) {
   const [found, setFound] = useState<Recognition | null>(null);
+  const changes = useDocChanges(item.id);
+
+  useEffect(() => setFound(null), [drive, item.id, item.revision]);
 
   useEffect(() => {
     let live = true;
 
-    setFound(null);
     if (item.kind === "file")
       recognized(drive, item).then(
         (recognition) => live && setFound(recognition),
@@ -119,7 +122,7 @@ function useRecognition(drive: Notebook, item: DriveItem) {
     return () => {
       live = false;
     };
-  }, [drive, item.id, item.kind, item.revision]);
+  }, [drive, item.id, item.kind, item.revision, changes]);
 
   return found;
 }
