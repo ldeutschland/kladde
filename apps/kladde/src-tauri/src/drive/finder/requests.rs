@@ -38,6 +38,7 @@ pub enum Change {
         moved: bool,
         parent: Option<Uuid>,
         picked: Option<Picked>,
+        base: Option<Uuid>,
     },
     Trash {
         id: Uuid,

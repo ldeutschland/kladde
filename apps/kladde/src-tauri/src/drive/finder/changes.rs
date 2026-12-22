@@ -41,6 +41,7 @@ pub struct Edit {
     pub modified: i64,
     pub used: bool,
     pub trashed: bool,
+    pub base: Option<Uuid>,
 }
 
 fn named(name: &str) -> Result<String, String> {
@@ -182,6 +183,7 @@ async fn store_content(app: &AppHandle, edit: &Edit, item: &Item) -> Result<Item
         moved: false,
         parent: None,
         picked: picked.clone(),
+        base: edit.base,
     };
 
     asked(app, change, picked.as_ref()).await
@@ -253,6 +255,7 @@ pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
         moved,
         parent: edit.parent,
         picked: picked.clone(),
+        base: edit.base,
     };
 
     asked(app, change, picked.as_ref()).await

@@ -484,12 +484,20 @@ export function replaceFile(drive: Notebook, id: string, file: File) {
   return addVersion(drive, id, file);
 }
 
+function seenOrCurrent(entry: Entry, seen: string | null) {
+  const { revisions, current } = fileState(entry);
+
+  return revisions.find((revision) => revision.id === seen) ?? current;
+}
+
 async function pickedVersion(
   drive: Notebook,
   entry: Entry,
   picked: PickedFile,
+  seen: string | null,
 ) {
-  const base = await roomFor(drive, entry, picked.size);
+  await roomFor(drive, entry, picked.size);
+  const base = seenOrCurrent(entry, seen);
   const saved = await importPickedFile(
     picked.token,
     drive.id,
@@ -582,9 +590,12 @@ export async function addPickedVersion(
   drive: Notebook,
   id: string,
   picked: PickedFile,
+  seen: string | null = null,
 ) {
   try {
-    return await pickedVersion(drive, await fileEntry(drive, id), picked);
+    const entry = await fileEntry(drive, id);
+
+    return await pickedVersion(drive, entry, picked, seen);
   } catch (error) {
     await discardPicked([picked.token]).catch(() => undefined);
     throw error;

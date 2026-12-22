@@ -39,6 +39,7 @@ export type FinderChange =
       moved: boolean;
       parent: string | null;
       picked: PickedFile | null;
+      base?: string | null;
     }
   | { action: "trash"; id: string }
   | {
@@ -88,6 +89,7 @@ function checkedUpdate(raw: Record<string, unknown>): FinderChange {
     moved: raw.moved === true,
     parent: place(raw.parent),
     picked: raw.picked == null ? null : pickedFile(raw.picked),
+    base: place(raw.base),
   };
 }
 
@@ -180,7 +182,8 @@ async function updated(
     moveItem(drive, change.id, liveFolder(drive, change.parent));
   if (change.name !== null) await renameItem(drive, change.id, change.name);
   await drive.flush();
-  if (change.picked) await addPickedVersion(drive, change.id, change.picked);
+  if (change.picked)
+    await addPickedVersion(drive, change.id, change.picked, change.base);
 
   return change.id;
 }

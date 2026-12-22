@@ -123,9 +123,10 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         }
     }
 
-    private func edited(_ item: NSFileProviderItem, fields: NSFileProviderItemFields, contents: URL?) throws -> DriveItem {
+    private func edited(_ item: NSFileProviderItem, base: NSFileProviderItemVersion, fields: NSFileProviderItemFields,
+                        contents: URL?) throws -> DriveItem {
         do {
-            return try changed(edit(item, fields: fields, contents: contents))
+            return try changed(edit(item, base: base, fields: fields, contents: contents))
         } catch let problem as LinkError where problem.code == LinkError.notFound {
             guard fields.contains(.contents), let contents, item.parentItemIdentifier != .trashContainer,
                   try isGone(item) else { throw problem }
@@ -133,7 +134,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         }
     }
 
-    private func edit(_ item: NSFileProviderItem, fields: NSFileProviderItemFields, contents: URL?) throws -> [String: Any] {
+    private func edit(_ item: NSFileProviderItem, base: NSFileProviderItemVersion, fields: NSFileProviderItemFields,
+                      contents: URL?) throws -> [String: Any] {
         let moved = fields.contains(.parentItemIdentifier)
         let trashed = moved && item.parentItemIdentifier == .trashContainer
         var body: [String: Any] = [
@@ -142,7 +144,10 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         ]
         if fields.contains(.filename) { body["name"] = item.filename }
         if moved && !trashed { body["parent"] = try place(item.parentItemIdentifier) }
-        if fields.contains(.contents), let contents { body["file"] = try handed(contents) }
+        if fields.contains(.contents), let contents {
+            body["file"] = try handed(contents)
+            if let seen = DriveItem.revision(of: base) { body["base"] = seen }
+        }
         return body
     }
 
@@ -151,7 +156,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                     options: NSFileProviderModifyItemOptions, request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         run({
-            let updated = try self.edited(item, fields: changedFields, contents: newContents)
+            let updated = try self.edited(item, base: version, fields: changedFields, contents: newContents)
             completionHandler(updated, [], false, nil)
         }, failed: { completionHandler(nil, [], false, $0) })
     }

@@ -38,6 +38,10 @@ final class DriveItem: NSObject, NSFileProviderItem {
         return parsed.uuidString.lowercased()
     }
 
+    static func revision(of version: NSFileProviderItemVersion) -> String? {
+        identifier(String(data: version.contentVersion, encoding: .utf8))
+    }
+
     static func items(_ json: Any?) -> [DriveItem] {
         (json as? [Any] ?? []).compactMap { DriveItem($0) }
     }

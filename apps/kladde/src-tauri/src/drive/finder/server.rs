@@ -75,6 +75,8 @@ enum Ask {
         used: bool,
         #[serde(default)]
         trashed: bool,
+        #[serde(default)]
+        base: Option<Uuid>,
     },
     Delete {
         id: Uuid,
@@ -154,6 +156,7 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
             modified,
             used,
             trashed,
+            base,
         } => {
             let edit = Edit {
                 id,
@@ -164,6 +167,7 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
                 modified,
                 used,
                 trashed,
+                base,
             };
 
             answered("item", changes::update(app, edit).await)
