@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  askedFiles,
   checkedHeads,
   conflictsOf,
   listingFix,
   type HeadView,
 } from "../../src/drive/headFixes";
+import { driveItem } from "../../src/drive/drive";
 import type { Page } from "../../src/notebook/notebook";
 
 const DOC = "4b3a7f4e-7a4c-4f1e-9d2b-0c1d2e3f4a5b";
@@ -12,7 +14,7 @@ const OLD = "7c1d9e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
 const NEW = "9e8d7c6b-5a49-4382-a716-151413121110";
 const UPDATED = 1_700_000_000_000;
 
-function page(revision: string): Page {
+function page(revision?: string): Page {
   return {
     id: DOC,
     title: "Bericht.pdf",
@@ -69,6 +71,19 @@ describe("heads from the device", () => {
 });
 
 describe("listing follows the winner", () => {
+  it("fill in a listing that lost its first revision", () => {
+    const lost = driveItem(page())!;
+
+    expect(askedFiles([lost])).toEqual([{ doc: DOC, revision: DOC }]);
+    expect(listingFix(page(), view(false, UPDATED - 1))?.revision).toBe(NEW);
+  });
+
+  it("wait for a file that has no revision yet", () => {
+    const empty = { ...view(false, 1), current: null };
+
+    expect(listingFix(page(), empty)).toBeNull();
+  });
+
   it("move a superseded listing to the current revision", () => {
     expect(listingFix(page(OLD), view(true, 1))).toEqual({
       revision: NEW,

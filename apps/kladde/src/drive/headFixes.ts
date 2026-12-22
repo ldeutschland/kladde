@@ -1,6 +1,6 @@
 import { FILE_ID } from "../files/attachments";
 import type { Notebook, Page } from "../notebook/notebook";
-import { boundedTime } from "./drive";
+import { boundedTime, type DriveItem } from "./drive";
 import { MAX_FILE_BYTES, MAX_REVISIONS, validType } from "./revisions";
 
 const MAX_SHOWN = 5_000;
@@ -18,6 +18,13 @@ export interface HeadView {
   current: CurrentView | null;
   heads: number;
   known: boolean;
+}
+
+export function askedFiles(items: DriveItem[]) {
+  return items
+    .filter((item) => item.kind === "file")
+    .map(({ id, revision }) => ({ doc: id, revision: revision ?? id }))
+    .slice(0, MAX_SHOWN);
 }
 
 function count(value: unknown, limit: number) {
@@ -82,7 +89,7 @@ export function listingFix(page: Page, view: HeadView): Partial<Page> | null {
   const { current } = view;
 
   if (!current || page.revision === current.id) return null;
-  if (!view.known && current.at <= page.updated) return null;
+  if (page.revision && !view.known && current.at <= page.updated) return null;
 
   return {
     revision: current.id,
