@@ -60,6 +60,7 @@ pub fn convert(root: &NodeRef, base: &Url) -> Markdown {
         base,
         blocks: Vec::new(),
         images: Vec::new(),
+        code: Vec::new(),
         pending: Vec::new(),
         size: 0,
     };
@@ -107,6 +108,46 @@ fn hidden(c: char) -> bool {
 
 fn is_block(node: &NodeRef) -> bool {
     node.is_element() && BLOCKS.contains(&tag(node).as_str())
+}
+
+fn break_text(text: &mut String, separator: char) {
+    if !text.is_empty() && !text.ends_with(separator) {
+        text.push(separator);
+    }
+}
+
+fn collect_text(node: &NodeRef, separator: char, text: &mut String) {
+    for child in node.children() {
+        if child.is_text() {
+            text.push_str(&child.text());
+        } else if tag(&child) == "br" {
+            text.push(separator);
+        } else if is_block(&child) {
+            break_text(text, separator);
+            collect_text(&child, separator, text);
+            break_text(text, separator);
+        } else {
+            collect_text(&child, separator, text);
+        }
+    }
+}
+
+fn separated_text(node: &NodeRef, separator: char) -> String {
+    let mut text = String::new();
+
+    collect_text(node, separator, &mut text);
+
+    text
+}
+
+fn indented(block: &str, indent: usize) -> String {
+    let margin = " ".repeat(indent);
+
+    block
+        .lines()
+        .map(|line| format!("{margin}{line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn surround(inner: String, open: &str, close: &str) -> String {
@@ -164,6 +205,7 @@ struct Writer<'a> {
     base: &'a Url,
     blocks: Vec<String>,
     images: Vec<String>,
+    code: Vec<String>,
     pending: Vec<String>,
     size: usize,
 }
@@ -181,8 +223,11 @@ impl Writer<'_> {
     fn finish(&mut self, block: String) {
         self.push(block);
 
-        for image in std::mem::take(&mut self.pending) {
-            self.push(image);
+        let code = std::mem::take(&mut self.code);
+        let images = std::mem::take(&mut self.pending);
+
+        for later in code.into_iter().chain(images) {
+            self.push(later);
         }
     }
 
@@ -234,7 +279,7 @@ impl Writer<'_> {
 
                 self.finish(list);
             }
-            "pre" => self.push(code_block(&node.text())),
+            "pre" => self.push(code_block(&separated_text(node, '\n'))),
             "hr" => self.push("---".into()),
             "table" => self.table(node, depth),
             _ => self.children(node, depth),
@@ -284,6 +329,11 @@ impl Writer<'_> {
                 self.image(node);
 
                 String::new()
+            }
+            "pre" => {
+                self.code.push(code_block(&separated_text(node, '\n')));
+
+                " ".into()
             }
             "strong" | "b" => surround(self.inline_children(node, depth), "**", "**"),
             "em" | "i" => surround(self.inline_children(node, depth), "*", "*"),
@@ -379,33 +429,54 @@ impl Writer<'_> {
 
     fn list(&mut self, node: &NodeRef, ordered: bool, indent: usize, depth: usize) -> String {
         let mut lines = Vec::new();
-        let items = node
-            .element_children()
-            .into_iter()
-            .filter(|item| tag(item) == "li");
-        for (index, item) in items.enumerate() {
-            let marker = if ordered {
-                format!("{}. ", index + 1)
-            } else {
-                "- ".to_string()
-            };
+        let mut number = 0;
+        let mut inside = indent;
 
-            let mut text = String::new();
-            let mut nested = Vec::new();
+        for child in node.element_children() {
+            let name = tag(&child);
 
-            for child in item.children() {
-                let name = tag(&child);
-
-                if (name == "ul" || name == "ol") && depth < MAX_DEPTH {
-                    nested.push(self.list(&child, name == "ol", indent + marker.len(), depth + 1));
+            if name == "li" {
+                number += 1;
+                let marker = if ordered {
+                    format!("{number}. ")
                 } else {
-                    text.push_str(&self.inline(&child, depth + 1));
-                }
-            }
+                    "- ".to_string()
+                };
 
-            lines.push(format!("{}{marker}{}", " ".repeat(indent), collapse(&text)));
-            lines.extend(nested.into_iter().filter(|list| !list.is_empty()));
+                inside = indent + marker.len();
+                lines.push(self.list_item(&child, &marker, indent, depth));
+            } else if matches!(name.as_str(), "ul" | "ol") && depth < MAX_DEPTH {
+                lines.push(self.list(&child, name == "ol", inside, depth + 1));
+            }
         }
+
+        lines.retain(|line| !line.is_empty());
+
+        lines.join("\n")
+    }
+
+    fn list_item(&mut self, item: &NodeRef, marker: &str, indent: usize, depth: usize) -> String {
+        let inside = indent + marker.len();
+        let mut text = String::new();
+        let mut below = Vec::new();
+
+        for child in item.children() {
+            let name = tag(&child);
+
+            if (name == "ul" || name == "ol") && depth < MAX_DEPTH {
+                below.push(self.list(&child, name == "ol", inside, depth + 1));
+            } else {
+                text.push_str(&self.inline(&child, depth + 1));
+                let code = std::mem::take(&mut self.code);
+
+                below.extend(code.iter().map(|block| indented(block, inside)));
+            }
+        }
+
+        let mut lines = vec![format!("{}{marker}{}", " ".repeat(indent), collapse(&text))];
+
+        lines.extend(below);
+        lines.retain(|line| !line.is_empty());
 
         lines.join("\n")
     }
@@ -428,7 +499,7 @@ impl Writer<'_> {
                     .iter()
                     .filter(|cell| matches!(tag(cell).as_str(), "td" | "th"))
                     .take(MAX_TABLE_COLUMNS)
-                    .map(|cell| collapse(&escape(&cell.text())))
+                    .map(|cell| collapse(&escape(&separated_text(cell, ' '))))
                     .collect()
             })
             .collect();
