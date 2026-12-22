@@ -27,8 +27,11 @@ export function pinOf(
   let parent = pages.get(id)?.parent ?? null;
 
   for (let depth = 0; parent && depth < MAX_DEPTH; depth += 1) {
+    const folder = pages.get(parent);
+
+    if (!folder || folder.archived) return null;
     if (pins.has(parent)) return "inherited";
-    parent = pages.get(parent)?.parent ?? null;
+    parent = folder.parent;
   }
 
   return null;
