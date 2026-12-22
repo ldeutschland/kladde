@@ -87,6 +87,17 @@ describe("titles", () => {
     expect(book.title).toBe("a" + "📚".repeat(MAX_TITLE / 2 - 1));
     expect(native.sent.join("")).not.toMatch(LONE_HALF);
   });
+
+  it("never reach the core with half an emoji after a change", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const page = book.add("Seite");
+
+    await book.change(page.id, { title: "Bücher 📚".slice(0, -1) });
+    await book.flush();
+
+    expect(book.pages.get(page.id)?.title).toBe("Bücher \uFFFD");
+    expect(native.sent.join("")).not.toMatch(LONE_HALF);
+  });
 });
 
 describe("erasing", () => {

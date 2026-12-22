@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { Entry, Notebook } from "../notebook/notebook";
+import { MAX_TITLE, type Entry, type Notebook } from "../notebook/notebook";
+import { clippedText } from "../notebook/clippedText";
 import { type Field, type Row } from "../database/types";
 import { ruleScope } from "../database/computedRows";
 import { applyAutomations, assignFreshIds } from "../database/rules";
@@ -61,7 +62,7 @@ export async function storeValue(
 }
 
 export async function renameRow(store: RowStore, id: string, raw: string) {
-  const title = raw.trim().slice(0, 200);
+  const title = clippedText(raw.trim(), MAX_TITLE);
 
   if (!isRow(store, id)) return false;
   await store.book.change(id, { title });

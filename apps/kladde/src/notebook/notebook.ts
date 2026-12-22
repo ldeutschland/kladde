@@ -464,7 +464,8 @@ export class Notebook {
     if (!page) throw Error("Document unavailable");
     if (patch.parent !== undefined && !mayMove(this.pages, id, patch.parent))
       throw Error("Invalid parent");
-    const next = { ...page, ...patch, updated: Date.now() };
+    const title = (patch.title ?? page.title).toWellFormed();
+    const next = { ...page, ...patch, title, updated: Date.now() };
 
     this.pages.set(id, next);
     this.markDatabaseEdited(page);
