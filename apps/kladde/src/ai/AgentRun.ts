@@ -12,13 +12,14 @@ import { markdown } from "../notebook/content";
 import { fields, views } from "../database/fields";
 import { automations, counters, numberRows } from "../database/rules";
 import { aiProtected, markdownForAi, sharingChecker } from "./aiPages";
-import type { Ask } from "../ui/dialog";
+import type { AgentAsk } from "./approvals";
 import { keepOriginalBlocks } from "./blockReview";
 import { keepVersion, shareVersions } from "../versions/versions";
 import { placementOf, type AiChange } from "./aiUndo";
 import {
   HOLDS_LOCKED_PAGES,
   allowed,
+  deletions,
   targets,
   validateCall,
   type ToolArgs,
@@ -92,7 +93,7 @@ export class AgentRun {
     public book: Notebook,
     public current: Entry | null,
     public mode: string,
-    public ask: Ask,
+    public ask: AgentAsk,
     public maxSteps = 25,
   ) {}
   touchesAiPages(args: ToolArgs) {
@@ -279,7 +280,11 @@ export class AgentRun {
       this.page(id)?.title ?? this.drive?.pages.get(id)?.title ?? args.id,
     );
 
-    return this.ask(name + " · " + title + "?");
+    return this.ask(name + " · " + title + "?", undefined, {
+      tool: name,
+      title,
+      count: deletions(name, args),
+    });
   }
   private request(name: string, args: ToolArgs): ToolRequest {
     const id = String(args.id ?? ""),

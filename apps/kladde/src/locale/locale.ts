@@ -670,6 +670,29 @@ const copy = {
   stepEdit: ["Bearbeitet", "Edited"],
   stepArchive: ["In den Papierkorb gelegt", "Moved to trash"],
   stepAsk: ["Rückfrage", "Asked you"],
+  aiAsks: ["Rückfrage der KI", "The AI asks"],
+  aiAsksAnswer: ["Antwort an die KI", "Answer to the AI"],
+  aiWants: ["Darf die KI das tun?", "May the AI do this?"],
+  aiWantsTrash: [
+    "„{title}“ samt Unterseiten in den Papierkorb legen",
+    "Move “{title}” and its subpages to the trash",
+  ],
+  aiWantsDelete: [
+    "In „{title}“ Blöcke löschen: {count}",
+    "Delete blocks in “{title}”: {count}",
+  ],
+  aiWantsRemoveFields: [
+    "In der Datenbank „{title}“ Eigenschaften samt Inhalt löschen: {count}",
+    "Delete properties and their content in the database “{title}”: {count}",
+  ],
+  aiWantsAutomation: [
+    "In der Datenbank „{title}“ eine Automation anlegen, ändern oder löschen",
+    "Create, change or delete an automation in the database “{title}”",
+  ],
+  aiWantsMove: [
+    "Verschieben oder umbenennen: {title}",
+    "Move or rename: {title}",
+  ],
   keySaved: [
     "Schlüssel im Schlüsselbund gespeichert.",
     "Key saved in the keychain.",

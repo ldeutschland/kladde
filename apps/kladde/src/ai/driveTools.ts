@@ -311,12 +311,17 @@ function wantedPlace(run: AgentRun, args: ToolArgs) {
   return drivePlace(run.drive!, chosenFolder(run, args.parent), DRIVE_TITLE);
 }
 
-function question(run: AgentRun, item: DriveItem, args: ToolArgs) {
+function approved(run: AgentRun, item: DriveItem, args: ToolArgs) {
   const where = wantedPlace(run, args);
   const to = where ? " → " + where : "";
   const named = args.title ? " → " + textArg(args.title, NAME_LENGTH) : "";
+  const title = DRIVE_TITLE + ": " + item.name + to + named;
 
-  return "move_page · " + DRIVE_TITLE + ": " + item.name + to + named + "?";
+  return run.ask("move_page · " + title + "?", undefined, {
+    tool: "move_page",
+    title,
+    count: 0,
+  });
 }
 
 export async function driveWrite(run: AgentRun, name: string, args: ToolArgs) {
@@ -329,7 +334,7 @@ export async function driveWrite(run: AgentRun, name: string, args: ToolArgs) {
   if (name === "archive_page") return trashed(run, item);
   if (name !== "move_page")
     throw Error("Drive items can only be moved, renamed or moved to the trash");
-  if (run.mode !== "auto" && !(await run.ask(question(run, item, args))))
+  if (run.mode !== "auto" && !(await approved(run, item, args)))
     return { declined: true };
 
   return moved(run, item, args);

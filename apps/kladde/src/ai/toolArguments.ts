@@ -112,16 +112,21 @@ export function validateCall(name: string, input: unknown) {
   return clean;
 }
 
+export function deletions(name: string, args: ToolArgs) {
+  if (name === "update_database_schema")
+    return listArg(args.remove ?? []).length;
+  if (name !== "edit_page") return 0;
+
+  return listArg(args.operations).filter(
+    (operation) => objectArg(operation).action === "delete",
+  ).length;
+}
+
 function needsConfirmation(name: string, args: ToolArgs) {
   return (
     name === "archive_page" ||
-    (name === "update_database_schema" &&
-      listArg(args.remove ?? []).length > 0) ||
     name === "set_automation" ||
-    (name === "edit_page" &&
-      listArg(args.operations).some(
-        (operation) => objectArg(operation).action === "delete",
-      ))
+    deletions(name, args) > 0
   );
 }
 

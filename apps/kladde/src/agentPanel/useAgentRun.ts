@@ -6,6 +6,7 @@ import type { T } from "../locale/locale";
 import { command } from "../platform/native";
 import type { Ask } from "../ui/dialog";
 import { AgentRun } from "../ai/AgentRun";
+import { askForAi } from "../ai/approvals";
 import { memoryAuto, pageText, roleContext, ROLE_BUDGETS } from "../ai/aiPages";
 import { localDate } from "../database/rules";
 import { aiReady, onDevice, type Policy } from "../ai/assistant";
@@ -126,7 +127,7 @@ function createTask(options: AgentRunOptions) {
     options.book,
     options.pageContext ? options.current : null,
     effectiveMode(options.mode, options.policy),
-    options.ask,
+    askForAi(options.ask, options.t),
     options.policy.steps,
   );
 }
