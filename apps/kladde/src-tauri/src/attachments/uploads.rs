@@ -18,7 +18,7 @@ use crate::{
     sync::{
         icloud::{AppBackend, backend},
         session::{current_token, renew_session},
-        stored_account::for_space,
+        stored_account::{for_space, syncs_here},
     },
 };
 
@@ -282,7 +282,18 @@ async fn upload_spaces(job: &Job<'_>) {
     }
 }
 
+fn stopped_syncing(app: &AppHandle, space: Uuid) -> bool {
+    syncs_here(&app.state::<Vault>(), app, space).is_ok_and(|syncs| !syncs)
+}
+
 async fn upload_round(job: &Job<'_>, space: Uuid) -> bool {
+    if stopped_syncing(job.app, space) {
+        job.uploads.settle(space, true);
+        announce(job.app, space, None);
+
+        return false;
+    }
+
     let outcome = renewed_upload(job, space).await;
 
     if job.lease.is_cancelled() {
