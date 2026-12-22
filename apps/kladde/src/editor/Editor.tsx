@@ -23,6 +23,7 @@ import { useEditorDrop } from "./useEditorDrop";
 import { driveChipMenu } from "./driveChipMenu";
 import { useInlineAiStart } from "./useInlineAiStart";
 import { useKeyboardReveal } from "./useKeyboardReveal";
+import { useNativeUndo } from "./useNativeUndo";
 import { useMenuArea } from "./useMenuArea";
 import { handleEditorKey } from "./editorKeys";
 import { SuggestionMenus } from "./SuggestionMenus";
@@ -116,6 +117,7 @@ export function Editor(props: EditorProps) {
 
   useRegisteredEditor(editor, files, props.register);
   useKeyboardReveal(editor, mobile);
+  useNativeUndo(editor, section);
   const menuArea = useMenuArea(section, mobile);
   const drop = useEditorDrop({ editor, book, entry, section, t, notify });
   const inline = useInlineAiStart({ editor, section, excluded, t, notify });
