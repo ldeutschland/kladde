@@ -142,6 +142,17 @@ describe("Drive files for the AI", () => {
     expect(tree.some((item) => item.id === secret.id)).toBe(false);
   });
 
+  it("lists a file at the top once only its folder was trashed", async () => {
+    const { run, drive, bills, bill } = await setUp();
+
+    await drive.change(bills.id, { archived: Date.now() });
+    const tree = (await run.call("workspace_tree", {
+      parent: drive.id,
+    })) as { id: string; parent: string }[];
+
+    expect(tree.find((item) => item.id === bill.id)?.parent).toBe(drive.id);
+  });
+
   it("finds Drive files with their folder and leaves excluded ones out", async () => {
     const { run, drive, bill, hidden } = await setUp();
 

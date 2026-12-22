@@ -77,13 +77,19 @@ function chosenFolder(run: AgentRun, id: unknown) {
   return folder.id;
 }
 
+function shownParent(drive: Notebook, id: string) {
+  const page = drive.pages.get(id);
+
+  return (page && treeParent(drive.pages, page)) ?? drive.id;
+}
+
 function shownItem(run: AgentRun, item: DriveItem) {
   run.shared.add(item.id);
 
   return {
     id: item.id,
     title: item.name,
-    parent: item.parent ?? run.drive!.id,
+    parent: shownParent(run.drive!, item.id),
     kind: item.kind,
     size: item.kind === "file" ? item.size : undefined,
     type: item.kind === "file" ? item.type || undefined : undefined,
