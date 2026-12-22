@@ -24,7 +24,7 @@ const { Notebook } = await import("../../src/notebook/notebook");
 const { addFile, childPages, createFolder } =
   await import("../../src/drive/drive");
 const { AgentRun } = await import("../../src/ai/AgentRun");
-const { undoChanges } = await import("../../src/ai/aiUndo");
+const { undoChanges, undoLiveRun } = await import("../../src/ai/aiUndo");
 const { ensureInbox } = await import("../../src/drive/sharedDrive");
 
 type Drive = Awaited<ReturnType<typeof Notebook.create>>;
@@ -207,6 +207,20 @@ describe("Drive files for the AI", () => {
       expect.objectContaining({ id: loose.id, drive: true }),
     ]);
     expect(await undoChanges(book, run.appliedChanges())).toEqual([]);
+    expect(drive.pages.get(loose.id)!.parent).toBeNull();
+  });
+
+  it("undoes Drive and notebook changes of the same answer together", async () => {
+    const { run, drive, bills, loose, book } = await setUp("auto");
+    const page = book.add("Notiz", "database");
+
+    await book.flush();
+    await run.call("move_page", { id: loose.id, parent: bills.id });
+    await run.call("move_page", { id: page.id, title: "Neu" });
+    expect(drive.pages.get(loose.id)!.parent).toBe(bills.id);
+
+    expect(await undoLiveRun(book, run, run.appliedChanges())).toEqual([]);
+    expect(book.pages.get(page.id)!.title).toBe("Notiz");
     expect(drive.pages.get(loose.id)!.parent).toBeNull();
   });
 

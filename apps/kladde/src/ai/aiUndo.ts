@@ -7,6 +7,7 @@ import {
 } from "../notebook/notebook";
 import { clippedText } from "../notebook/clippedText";
 import { keepVersion, loadVersion } from "../versions/versions";
+import type { AgentRun } from "./AgentRun";
 import { undoDriveChange } from "./driveTools";
 
 export interface Placement {
@@ -167,4 +168,17 @@ export async function undoChanges(book: Notebook, changes: AiChange[]) {
   await book.flush();
 
   return failed;
+}
+
+export async function undoLiveRun(
+  book: Notebook,
+  run: Pick<AgentRun, "undo">,
+  changes: AiChange[],
+) {
+  await run.undo();
+
+  return undoChanges(
+    book,
+    changes.filter((change) => change.drive),
+  );
 }

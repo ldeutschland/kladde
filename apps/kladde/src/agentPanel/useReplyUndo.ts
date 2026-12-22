@@ -3,7 +3,12 @@ import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
 import type { AgentRun } from "../ai/AgentRun";
-import { editedSince, undoChanges, type AiChange } from "../ai/aiUndo";
+import {
+  editedSince,
+  undoChanges,
+  undoLiveRun,
+  type AiChange,
+} from "../ai/aiUndo";
 import { hasAppliedChanges, type UndoNote } from "./types";
 import type { ChatThread } from "./useChatThread";
 
@@ -25,12 +30,7 @@ export function useReplyUndo({ book, ask, t, chat }: UndoOptions) {
     [, paint] = useState(0);
 
   async function revert(changes: AiChange[], live: AgentRun | null) {
-    if (live?.undos.length) {
-      await live.undo();
-
-      return [];
-    }
-
+    if (live?.undos.length) return undoLiveRun(book, live, changes);
     const edited = await editedSince(book, changes);
     const agreed =
       !edited.length ||
