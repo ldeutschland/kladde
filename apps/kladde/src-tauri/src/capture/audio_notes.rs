@@ -117,11 +117,13 @@ impl Desk {
     }
 }
 
-pub fn start(app: AppHandle) {
-    if let Ok(folder) = folder(&app) {
+pub fn sweep(app: &AppHandle) {
+    if let Ok(folder) = folder(app) {
         let _ = std::fs::remove_dir_all(folder);
     }
+}
 
+pub fn start(app: AppHandle) {
     let _ = APP.set(app);
 }
 

@@ -77,6 +77,12 @@ fn with_shared_state(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<taur
         .manage(Vault::default())
 }
 
+fn discard_plain_copies(app: &AppHandle) {
+    drive::quick_look::sweep(app);
+    drive::import::sweep();
+    capture::audio_notes::sweep(app);
+}
+
 fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     capture::quick_capture_shortcut::register(app.handle().clone());
@@ -88,8 +94,7 @@ fn start_background_work(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     capture::browser_extension_setup::refresh();
     platform::app_shortcuts::start(app.handle().clone());
     attachments::transfers::attach(app.handle());
-    drive::quick_look::sweep(app.handle());
-    drive::import::sweep();
+    discard_plain_copies(app.handle());
     let handle = app.handle().clone();
 
     tauri::async_runtime::spawn(async move {
@@ -344,6 +349,7 @@ fn follow_app_events(app: &AppHandle, event: RunEvent) {
     match event {
         RunEvent::Exit => {
             drive::finder::closing();
+            discard_plain_copies(app);
             let _ = app.state::<Vault>().closed();
         }
         #[cfg(target_os = "macos")]
