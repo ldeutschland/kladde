@@ -251,7 +251,7 @@ static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
 static EMITTED: Mutex<Option<Instant>> = Mutex::new(None);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static HELD_BACK: AtomicBool = AtomicBool::new(false);
-static PROBLEM: Mutex<Option<(Uuid, &'static str)>> = Mutex::new(None);
+static PROBLEMS: Mutex<BTreeMap<Uuid, &'static str>> = Mutex::new(BTreeMap::new());
 static DOWNLOAD_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -284,16 +284,36 @@ pub fn halted() -> bool {
     paused() || HELD_BACK.load(Ordering::SeqCst)
 }
 
-pub fn problem() -> Option<(Uuid, &'static str)> {
-    PROBLEM.lock().ok().and_then(|problem| *problem)
+fn upload_problem() -> Option<&'static str> {
+    PROBLEMS.lock().ok()?.values().next().copied()
 }
 
-pub fn set_problem(space: Uuid, problem: Option<&'static str>) {
-    if let Ok(mut shown) = PROBLEM.lock() {
-        *shown = problem.map(|kind| (space, kind));
+pub fn troubled_spaces() -> Vec<Uuid> {
+    PROBLEMS
+        .lock()
+        .map(|problems| problems.keys().copied().collect())
+        .unwrap_or_default()
+}
+
+pub fn set_problem(space: Uuid, problem: Option<&'static str>) -> bool {
+    let Ok(mut problems) = PROBLEMS.lock() else {
+        return false;
+    };
+
+    let before = match problem {
+        Some(kind) => problems.insert(space, kind),
+        None => problems.remove(&space),
+    };
+
+    drop(problems);
+
+    if before.is_none() && problem.is_none() {
+        return false;
     }
 
     changed(true);
+
+    true
 }
 
 pub fn set_download_problem(problem: Option<&'static str>) {
@@ -321,7 +341,7 @@ pub fn overview() -> Overview {
         .unwrap_or_default();
 
     Overview {
-        problem: problem().map(|(_, kind)| kind).or_else(download_problem),
+        problem: upload_problem().or_else(download_problem),
         ..overview
     }
 }

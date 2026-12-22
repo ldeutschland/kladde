@@ -69,7 +69,6 @@ pub struct Uploads {
     lease: Mutex<CancellationToken>,
     again: Mutex<VecDeque<Uuid>>,
     pauses: Mutex<HashMap<Uuid, Pause>>,
-    shown: Mutex<Option<&'static str>>,
     verified: Mutex<HashMap<Uuid, Instant>>,
     held: Mutex<BTreeMap<Uuid, (Uuid, Hold)>>,
 }
@@ -211,6 +210,10 @@ pub fn change_access<T>(
     uploads.forget_planned(app);
     background_uploads::cancel();
 
+    for space in transfers::troubled_spaces() {
+        announce(app, space, None);
+    }
+
     outcome
 }
 
@@ -288,8 +291,7 @@ async fn upload_round(job: &Job<'_>, space: Uuid) -> bool {
     }
 
     job.uploads.settle(space, outcome.is_ok());
-    job.uploads
-        .announce(job.app, space, problem_of(outcome.as_ref().err()));
+    announce(job.app, space, problem_of(outcome.as_ref().err()));
 
     if outcome.is_err() {
         retry_later(job.app, space, job.uploads.paused_for(space));
@@ -456,17 +458,10 @@ impl Uploads {
         transfers::abandon_all(Direction::Up);
         downloads::announce(app);
     }
+}
 
-    fn announce(&self, app: &AppHandle, space: Uuid, problem: Option<&'static str>) {
-        let Ok(mut shown) = self.shown.lock() else {
-            return;
-        };
-
-        if problem.is_none() && shown.is_none() {
-            return;
-        }
-        *shown = problem;
-        transfers::set_problem(space, problem);
+fn announce(app: &AppHandle, space: Uuid, problem: Option<&'static str>) {
+    if transfers::set_problem(space, problem) {
         let _ = app.emit("sync-files", FileStatus { space, problem });
     }
 }
@@ -1122,8 +1117,8 @@ pub fn retry_transfers(app: AppHandle) {
     resume(&app);
     downloads::wake();
 
-    if let Some((space, _)) = transfers::problem() {
-        transfers::set_problem(space, None);
+    for space in transfers::troubled_spaces() {
+        announce(&app, space, None);
         start_upload(&app, space);
     }
 }
