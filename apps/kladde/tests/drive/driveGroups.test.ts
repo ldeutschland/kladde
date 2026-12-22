@@ -59,6 +59,16 @@ describe("grouping a folder", () => {
     expect(bucket(800)).toBe("2024");
   });
 
+  it("counts whole days across the change to summer time", () => {
+    const afterChange = new Date(2026, 2, 30, 12).getTime();
+    const dayBefore = new Date(2026, 2, 28, 12).getTime();
+
+    expect(dateBucket(dayBefore, afterChange, t).key).toBe("week");
+    expect(
+      dateBucket(new Date(2026, 2, 29, 12).getTime(), afterChange, t).key,
+    ).toBe("yesterday");
+  });
+
   it("keeps the sorted order inside each group and orders the groups", () => {
     const items = [
       item("b.pdf", { modified: NOW - 400 * DAY }),

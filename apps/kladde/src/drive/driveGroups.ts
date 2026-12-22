@@ -37,7 +37,7 @@ function startOfDay(time: number) {
 
 export function dateBucket(time: number, now: number, t: T): Bucket {
   const today = startOfDay(now);
-  const days = Math.max(0, Math.floor((today - startOfDay(time)) / DAY_MS));
+  const days = Math.max(0, Math.round((today - startOfDay(time)) / DAY_MS));
   const index = DAY_BUCKETS.findIndex(([within]) => days <= within);
   const thisYear = new Date(now).getFullYear();
   const year = new Date(time).getFullYear();
