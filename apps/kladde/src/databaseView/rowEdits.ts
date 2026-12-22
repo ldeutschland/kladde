@@ -78,15 +78,18 @@ export async function trashRow(store: RowStore, id: string) {
   store.setRows((list) => list.filter((r) => r.id !== id));
 }
 
-export async function duplicateRow(store: RowStore, id: string) {
-  const { book, db } = store;
-
-  if (!isRow(store, id)) return;
+export async function copyRow(book: Notebook, db: Entry, id: string) {
   const copy = await copyPages(book, book, id, false);
 
   db.doc.getArray<string>("row_order").push([copy]);
   assignFreshIds(db, await book.load(copy));
   await book.flush();
+
+  return copy;
+}
+
+export async function duplicateRow(store: RowStore, id: string) {
+  if (isRow(store, id)) await copyRow(store.book, store.db, id);
 }
 
 export async function runRule(

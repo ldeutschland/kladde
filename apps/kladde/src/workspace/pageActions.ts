@@ -53,13 +53,23 @@ export async function moveToTrash(context: WorkspaceContext, target: Page) {
   });
 }
 
-export async function duplicatePage(context: WorkspaceContext, target: string) {
-  context.overlays.setPopup(null);
+async function duplicated(book: Notebook, target: string) {
+  const page = book.pages.get(target);
+
+  if (page?.kind === "row" && page.parent) {
+    const { copyRow } = await import("../databaseView/rowEdits");
+
+    return copyRow(book, await book.load(page.parent), target);
+  }
+
   const { copyPages } = await import("../notebook/copyPages");
 
-  await context.open(
-    await copyPages(context.book, context.book, target, false),
-  );
+  return copyPages(book, book, target, false);
+}
+
+export async function duplicatePage(context: WorkspaceContext, target: string) {
+  context.overlays.setPopup(null);
+  await context.open(await duplicated(context.book, target));
 }
 
 export function renamePage(context: WorkspaceContext, target: Page) {
