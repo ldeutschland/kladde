@@ -27,7 +27,6 @@ import {
   markdownLinks,
   rewriteLinks,
   splitPage,
-  standaloneLines,
   type MarkdownLink,
 } from "./notionMarkdown";
 import {
@@ -389,13 +388,11 @@ async function uploadRemote(run: Run, entry: Entry, address: string) {
 }
 
 async function uploadAll(run: Run, node: PlanNode, entry: Entry, text: string) {
-  const standalone = standaloneLines(text);
   const urls = new Map<string, string>();
   const attachments = new Map<string, Attachment>();
 
   for (const link of markdownLinks(text)) {
-    if (urls.has(link.href) || !(link.image || standalone.has(link.whole)))
-      continue;
+    if (urls.has(link.href)) continue;
     const path = attachmentPath(run, node, link);
     const stored = path
       ? await uploadLocal(run, entry, path)
