@@ -508,10 +508,26 @@ async function applyReport(book: Notebook, report: SyncReport) {
   return drafts;
 }
 
-export async function syncBook(
+const syncing = new WeakMap<Notebook, Promise<unknown>>();
+
+export function syncBook(
   book: Notebook,
   space = book.id,
   request: SyncRequest = FULL_SYNC,
+) {
+  const sync = () => syncOnce(book, space, request);
+  const running = syncing.get(book) ?? Promise.resolve();
+  const result = running.then(sync, sync);
+
+  syncing.set(book, result);
+
+  return result;
+}
+
+async function syncOnce(
+  book: Notebook,
+  space: string,
+  request: SyncRequest,
 ): Promise<SyncResult> {
   await book.flush().catch(() => {});
   const report = await command<SyncReport>("sync_now", {
