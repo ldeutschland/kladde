@@ -168,15 +168,31 @@ fn content_of(edit: &Edit, item: &Item) -> Result<Option<Picked>, String> {
     picked(file, &item.name, edit.modified).map(Some)
 }
 
-fn discard_content(edit: &Edit) -> Result<(), String> {
-    if let Some(file) = edit.file {
-        exchange::discard_incoming(&root()?, file);
+fn discard_content(edit: &Edit) {
+    if let (Some(file), Ok(root)) = (edit.file, root()) {
+        exchange::discard_incoming(&root, file);
     }
-
-    Ok(())
 }
 
-async fn trash(app: &AppHandle, item: Item) -> Result<Item, String> {
+async fn store_content(app: &AppHandle, edit: &Edit, item: &Item) -> Result<Item, String> {
+    let picked = content_of(edit, item)?;
+    let change = Change::Update {
+        id: edit.id,
+        name: None,
+        moved: false,
+        parent: None,
+        picked: picked.clone(),
+    };
+
+    asked(app, change, picked.as_ref()).await
+}
+
+async fn trash(app: &AppHandle, edit: &Edit, item: Item) -> Result<Item, String> {
+    let item = match edit.file {
+        Some(_) => store_content(app, edit, &item).await?,
+        None => item,
+    };
+
     if item.trashed {
         return Ok(item);
     }
@@ -203,23 +219,19 @@ async fn restore(app: &AppHandle, edit: &Edit, item: Item) -> Result<Item, Strin
 }
 
 pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
-    let item = known(edit.id)?;
-
-    if edit.trashed || item.trashed {
-        discard_content(&edit)?;
-    }
+    let item = known(edit.id).inspect_err(|_| discard_content(&edit))?;
 
     if edit.trashed {
-        return trash(app, item).await;
+        return trash(app, &edit, item).await;
     }
 
-    if item.trashed {
+    if item.trashed && edit.file.is_none() {
         return restore(app, &edit, item).await;
     }
 
     let name = edit.name.as_deref().map(named).transpose()?;
     let name = name.filter(|name| *name != item.name);
-    let moved = edit.moved && edit.parent != item.parent;
+    let moved = edit.moved && (item.trashed || edit.parent != item.parent);
 
     if moved {
         folder_exists(edit.parent)?;

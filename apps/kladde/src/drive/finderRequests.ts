@@ -162,14 +162,20 @@ function changeable(drive: Notebook, id: string) {
   return page;
 }
 
+async function editedFile(drive: Notebook, id: string) {
+  const page = drive.pages.get(id);
+
+  if (page && page.kind !== "file") throw Error(INVALID);
+  if (page?.archived) await restorePage(drive, id);
+}
+
 async function updated(
   drive: Notebook,
   change: Extract<FinderChange, { action: "update" }>,
 ) {
-  const page = liveItem(drive, change.id);
-
+  if (change.picked) await editedFile(drive, change.id);
+  liveItem(drive, change.id);
   if (change.name !== null || change.moved) changeable(drive, change.id);
-  if (change.picked && page.kind !== "file") throw Error(INVALID);
   if (change.moved)
     moveItem(drive, change.id, liveFolder(drive, change.parent));
   if (change.name !== null) await renameItem(drive, change.id, change.name);

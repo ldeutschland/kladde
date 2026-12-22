@@ -83,9 +83,10 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         }, failed: { completionHandler(nil, nil, $0) })
     }
 
-    private func created(_ template: NSFileProviderItem, contents: URL?, merge: Bool) throws -> DriveItem {
+    private func created(_ template: NSFileProviderItem, in folder: NSFileProviderItemIdentifier, contents: URL?,
+                         merge: Bool) throws -> DriveItem {
         if isLink(template) { throw LinkError(code: "excluded") }
-        let parent = try place(template.parentItemIdentifier)
+        let parent = try place(folder)
         if isFolder(template) {
             return try changed(["op": "createFolder", "parent": parent, "name": template.filename])
         }
@@ -99,9 +100,37 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                     options: NSFileProviderCreateItemOptions, request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         run({
-            let item = try self.created(itemTemplate, contents: url, merge: options.contains(.mayAlreadyExist))
+            let item = try self.created(itemTemplate, in: itemTemplate.parentItemIdentifier, contents: url,
+                                        merge: options.contains(.mayAlreadyExist))
             completionHandler(item, [], false, nil)
         }, failed: { completionHandler(nil, [], false, $0) })
+    }
+
+    private func recreated(_ item: NSFileProviderItem, contents: URL) throws -> DriveItem {
+        do {
+            return try created(item, in: item.parentItemIdentifier, contents: contents, merge: false)
+        } catch let problem as LinkError where problem.code == LinkError.notFound {
+            return try created(item, in: .rootContainer, contents: contents, merge: false)
+        }
+    }
+
+    private func isGone(_ item: NSFileProviderItem) throws -> Bool {
+        do {
+            _ = try AppLink.request(["op": "item", "id": try place(item.itemIdentifier)])
+            return false
+        } catch let problem as LinkError where problem.code == LinkError.notFound {
+            return true
+        }
+    }
+
+    private func edited(_ item: NSFileProviderItem, fields: NSFileProviderItemFields, contents: URL?) throws -> DriveItem {
+        do {
+            return try changed(edit(item, fields: fields, contents: contents))
+        } catch let problem as LinkError where problem.code == LinkError.notFound {
+            guard fields.contains(.contents), let contents, item.parentItemIdentifier != .trashContainer,
+                  try isGone(item) else { throw problem }
+            return try recreated(item, contents: contents)
+        }
     }
 
     private func edit(_ item: NSFileProviderItem, fields: NSFileProviderItemFields, contents: URL?) throws -> [String: Any] {
@@ -122,7 +151,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                     options: NSFileProviderModifyItemOptions, request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         run({
-            let updated = try self.changed(self.edit(item, fields: changedFields, contents: newContents))
+            let updated = try self.edited(item, fields: changedFields, contents: newContents)
             completionHandler(updated, [], false, nil)
         }, failed: { completionHandler(nil, [], false, $0) })
     }

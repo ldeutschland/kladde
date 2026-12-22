@@ -3,6 +3,7 @@ import Foundation
 
 struct LinkError: Error {
     static let unreachable = "unreachable"
+    static let notFound = "notFound"
     let code: String
 }
 
@@ -97,7 +98,7 @@ extension LinkError {
 
     var shown: NSError {
         switch code {
-        case "notFound": return NSFileProviderError(.noSuchItem) as NSError
+        case LinkError.notFound: return NSFileProviderError(.noSuchItem) as NSError
         case "expired": return NSFileProviderError(.syncAnchorExpired) as NSError
         case "excluded": return NSFileProviderError(.excludedFromSync) as NSError
         case "noRoom": return NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
