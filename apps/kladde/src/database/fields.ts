@@ -175,3 +175,15 @@ export function newField(
 
   return id;
 }
+
+export function groupFieldId(active: View, schema: Field[]) {
+  if (active.group) return active.group;
+
+  return (
+    schema.find((f) =>
+      active.type === "calendar"
+        ? f.type === "date"
+        : f.type === "status" || f.type === "select",
+    )?.id || ""
+  );
+}

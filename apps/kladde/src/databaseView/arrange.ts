@@ -1,5 +1,5 @@
 import type { Entry } from "../notebook/notebook";
-import { fields } from "../database/fields";
+import { fields, groupFieldId } from "../database/fields";
 import { type Field, type Row, type View } from "../database/types";
 
 const ROW_HEIGHT = 36;
@@ -18,18 +18,6 @@ function visibleFields(db: Entry, active: View, schema: Field[]) {
   return active.visible
     .map((id) => fields(db).get(id))
     .filter((f): f is Field => !!f);
-}
-
-function groupFieldId(active: View, schema: Field[]) {
-  if (active.group) return active.group;
-
-  return (
-    schema.find((f) =>
-      active.type === "calendar"
-        ? f.type === "date"
-        : f.type === "status" || f.type === "select",
-    )?.id || ""
-  );
 }
 
 function listsGroups(active: View) {

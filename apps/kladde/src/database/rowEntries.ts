@@ -5,14 +5,14 @@ import {
 } from "../notebook/notebook";
 import type * as Y from "yjs";
 import { splitList } from "./compute";
-import { views } from "./fields";
+import { fields, groupFieldId, views } from "./fields";
 import {
   automations,
   type ActionKind,
   type Automation,
   type AutomationStep,
 } from "./rules";
-import type { Rule, View } from "./types";
+import type { Field, Rule, View } from "./types";
 
 const OPTION_ACTIONS: ActionKind[] = ["set", "addOption", "removeOption"];
 
@@ -52,7 +52,12 @@ function renamedRules<Rules extends { filters: Rule[] }>(
   };
 }
 
-function renamedView(view: View, fieldId: string, rename: Rename): View {
+function renamedView(
+  view: View,
+  schema: Field[],
+  fieldId: string,
+  rename: Rename,
+): View {
   const { groups, tints, columns } = view;
   const inside = <Rules extends { filters: Rule[] }>(list: Rules[]) =>
     list.map((rules) => renamedRules(rules, fieldId, rename));
@@ -61,7 +66,10 @@ function renamedView(view: View, fieldId: string, rename: Rename): View {
     ...renamedRules(view, fieldId, rename),
     ...(groups && { groups: inside(groups) }),
     ...(tints && { tints: inside(tints) }),
-    ...(columns && view.group === fieldId && { columns: columns.map(rename) }),
+    ...(columns &&
+      groupFieldId(view, schema) === fieldId && {
+        columns: columns.map(rename),
+      }),
   };
 }
 
@@ -93,8 +101,12 @@ function replaceChanged<Value>(
 }
 
 function renameInDatabase(db: Entry, fieldId: string, rename: Rename) {
+  const schema = Array.from(fields(db).values());
+
   db.doc.transact(() => {
-    replaceChanged(views(db), (view) => renamedView(view, fieldId, rename));
+    replaceChanged(views(db), (view) =>
+      renamedView(view, schema, fieldId, rename),
+    );
     replaceChanged(automations(db), (rule) =>
       renamedAutomation(rule, fieldId, rename),
     );
