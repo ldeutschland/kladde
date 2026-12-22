@@ -5,7 +5,7 @@ import {
   yXmlFragmentToBlocks,
 } from "@blocknote/core/yjs";
 import { AUTOMATION_ORIGIN, type Entry, type Notebook } from "./notebook";
-import type { T } from "../locale/locale";
+import { notebookLanguage, type T } from "../locale/locale";
 import { isValidLink } from "./links";
 import { pageLinkSpec, setPageLinkContext } from "../editor/pageLinkSpec";
 
@@ -25,7 +25,7 @@ export function blockEditor() {
 }
 
 export function namePageLinksFrom(book: Notebook, t: T) {
-  setPageLinkContext(blockEditor(), { book, t });
+  setPageLinkContext(blockEditor(), { book, t, lang: notebookLanguage(book) });
 }
 export function blocks(e: Entry) {
   return yXmlFragmentToBlocks(blockEditor(), e.doc.getXmlFragment("blocks"));

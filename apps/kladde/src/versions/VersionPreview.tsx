@@ -9,7 +9,7 @@ import { setFileContext } from "../editor/FileBlock";
 import { setPageLinkContext } from "../editor/pageLinkSpec";
 import { isValidLink } from "../notebook/links";
 import type { Entry, Notebook } from "../notebook/notebook";
-import type { T } from "../locale/locale";
+import { notebookLanguage, type T } from "../locale/locale";
 
 export function VersionPreview({
   book,
@@ -51,7 +51,7 @@ export function VersionPreview({
   );
 
   setFileContext(editor, { book, entry: old, t });
-  setPageLinkContext(editor, { book, t });
+  setPageLinkContext(editor, { book, t, lang: notebookLanguage(book) });
   useEffect(
     () => () => {
       for (const url of files.values()) URL.revokeObjectURL(url);
