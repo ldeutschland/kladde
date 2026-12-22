@@ -23,6 +23,7 @@ use kladde_sync::{
 };
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
@@ -38,7 +39,7 @@ use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 const OUTBOX: &str = "upload-outbox";
-const MAX_STAGED_PARTS: usize = 64;
+pub(super) const MAX_STAGED_PARTS: usize = 64;
 const NAME_FIELDS: usize = 4;
 const PRIVATE_FILE: u32 = 0o600;
 const PRIVATE_FOLDER: u32 = 0o700;
@@ -407,7 +408,7 @@ fn sealed_body(staging: &Staging<'_>, part: Uuid) -> Result<Option<(Uuid, Vec<u8
     let Staging {
         app, vault, access, ..
     } = *staging;
-    let Some(local) = read_local(app, vault, access.space, part)? else {
+    let Ok(Some(local)) = read_local(app, vault, access.space, part) else {
         return Ok(None);
     };
 
@@ -449,10 +450,19 @@ fn prepare(staging: &Staging<'_>, part: Uuid) -> Result<Option<Prepared>, String
     }))
 }
 
-fn prepare_all(staging: &Staging<'_>, waiting: impl Iterator<Item = Uuid>) -> Vec<Prepared> {
+pub(super) fn next_staged(waiting: BTreeMap<Uuid, Uuid>, stopped: &BTreeSet<Uuid>) -> Vec<Uuid> {
+    waiting
+        .into_iter()
+        .filter(|(_, doc)| !stopped.contains(doc))
+        .map(|(part, _)| part)
+        .take(MAX_STAGED_PARTS)
+        .collect()
+}
+
+fn prepare_all(staging: &Staging<'_>, parts: Vec<Uuid>) -> Vec<Prepared> {
     let mut prepared = Vec::new();
 
-    for part in waiting.take(MAX_STAGED_PARTS) {
+    for part in parts {
         match prepare(staging, part) {
             Ok(Some(body)) => prepared.push(body),
             Ok(None) => {}
@@ -493,8 +503,11 @@ fn stage_waiting(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<usize, S
     }
 
     let sent = upload_marker(&access, "");
-    let (waiting, rules) = vault.access(app, |store| {
-        Ok((store.unsent_parts(space, &sent)?, transfer_rules(store)?))
+    let (parts, rules) = vault.access(app, |store| {
+        let waiting = store.unsent_parts(space, &sent)?;
+        let stopped = store.stopped_uploads(space)?;
+
+        Ok((next_staged(waiting, &stopped), transfer_rules(store)?))
     })?;
     let icloud = uses_icloud(vault, app)?;
 
@@ -512,7 +525,7 @@ fn stage_waiting(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<usize, S
         low_data: !rules.low_data,
     };
 
-    let prepared = prepare_all(&staging, waiting.into_keys());
+    let prepared = prepare_all(&staging, parts);
 
     if icloud {
         return Ok(handed_to_icloud(&staging, &prepared));

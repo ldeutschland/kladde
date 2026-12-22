@@ -1,4 +1,5 @@
 use super::{
+    background_uploads::{MAX_STAGED_PARTS, next_staged},
     encrypted_files::{Local, is_intact},
     text_and_previews::image_labels,
     uploads::{ACCESS_CHANGED, Uploads, upload_order},
@@ -6,6 +7,7 @@ use super::{
 
 use kladde_crypto as c;
 use kladde_protocol::encode;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 const CONTENT: usize = 2 * c::files::CHUNK + 10;
@@ -130,4 +132,25 @@ fn a_file_uploads_its_contents_then_its_card_and_small_files_go_first() {
 fn only_images_get_labels() {
     assert!(image_labels(b"%PDF-1.7 keine Bilddaten").is_empty());
     assert!(image_labels(&[]).is_empty());
+}
+
+#[test]
+fn paused_files_take_no_place_in_a_background_upload() {
+    let (paused, waiting) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let first = Uuid::from_u128(u128::MAX);
+    let parts: BTreeMap<Uuid, Uuid> = (0..MAX_STAGED_PARTS as u128)
+        .map(|index| (Uuid::from_u128(index), paused))
+        .chain([(first, waiting)])
+        .collect();
+
+    assert_eq!(next_staged(parts, &BTreeSet::from([paused])), [first]);
+}
+
+#[test]
+fn a_background_upload_takes_a_limited_number_of_parts() {
+    let parts = (0..=MAX_STAGED_PARTS as u128)
+        .map(|index| (Uuid::from_u128(index), Uuid::nil()))
+        .collect();
+
+    assert_eq!(next_staged(parts, &BTreeSet::new()).len(), MAX_STAGED_PARTS);
 }
