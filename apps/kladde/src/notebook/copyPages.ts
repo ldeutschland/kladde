@@ -122,6 +122,17 @@ function copyTitle({ source, destination, root }: CopyPlan, page: Page) {
     : page.title;
 }
 
+function copyOrder({ source, destination, root }: CopyPlan, page: Page) {
+  if (page.id !== root || source !== destination) return page.order;
+  let next = Infinity;
+
+  for (const other of destination.pages.values())
+    if (other.parent === page.parent && other.order > page.order)
+      next = Math.min(next, other.order);
+
+  return next === Infinity ? page.order + 1 : (page.order + next) / 2;
+}
+
 function createCopies(plan: CopyPlan, move: boolean): Copies {
   const { destination, order, ids } = plan;
   const created: Copies = new Map();
@@ -137,6 +148,7 @@ function createCopies(plan: CopyPlan, move: boolean): Copies {
       ...page,
       id,
       parent,
+      order: copyOrder(plan, page),
       ...(move ? { created: createdAt(page) } : { created: now, updated: now }),
       title: copyTitle(plan, page),
     });
