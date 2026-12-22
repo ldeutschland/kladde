@@ -144,6 +144,20 @@ describe("undoing Drive changes", () => {
     expect(drive.pages.get(outer.id)?.parent).toBeNull();
   });
 
+  it("say so when the old folder is gone and the move cannot be undone", async () => {
+    const old = createFolder(drive, "Alt", null);
+    const target = createFolder(drive, "Neu", null);
+    const moved = createFolder(drive, "Innen", old.id);
+    const step = await recordedStep(drive, [moved.id], () =>
+      drive.change(moved.id, { parent: target.id }),
+    );
+
+    await drive.trashBranch(old.id, Date.now());
+
+    expect(await undoStep(drive, step)).toBe("changed");
+    expect(drive.pages.get(moved.id)?.parent).toBe(target.id);
+  });
+
   it("take back only the toast's own step even after a later one", async () => {
     const first = createFolder(drive, "Eins", null);
     const second = createFolder(drive, "Zwei", null);

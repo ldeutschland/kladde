@@ -108,12 +108,18 @@ export async function recordedCreationStep(
   return (await trackedCreation(drive, work)).step;
 }
 
-function patchFor(drive: Notebook, page: Page, target: ItemState) {
+function reaches(drive: Notebook, page: Page, target: ItemState) {
+  return (
+    (page.parent ?? null) === target.parent ||
+    mayMove(drive.pages, page.id, target.parent)
+  );
+}
+
+function patchFor(page: Page, target: ItemState, reachable: boolean) {
   const patch: Partial<Pick<Page, "title" | "parent" | "aiExcluded">> = {};
-  const movable = mayMove(drive.pages, page.id, target.parent);
 
   if (page.title !== target.title) patch.title = target.title;
-  if ((page.parent ?? null) !== target.parent && movable)
+  if ((page.parent ?? null) !== target.parent && reachable)
     patch.parent = target.parent;
   if ((page.aiExcluded === true) !== target.aiExcluded)
     patch.aiExcluded = target.aiExcluded;
@@ -128,11 +134,12 @@ async function applied(drive: Notebook, change: Change, direction: Direction) {
   if (!page || !sameState(itemState(page), expected)) return false;
   if (target.trashed !== expected.trashed)
     await drive.trashBranch(page.id, target.trashed ? Date.now() : null);
-  const patch = patchFor(drive, page, target);
+  const reachable = reaches(drive, page, target);
+  const patch = patchFor(page, target, reachable);
 
   if (Object.keys(patch).length) await drive.change(page.id, patch);
 
-  return true;
+  return reachable;
 }
 
 async function carried(
