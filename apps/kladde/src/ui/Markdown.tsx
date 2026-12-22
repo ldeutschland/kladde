@@ -15,7 +15,7 @@ interface Block {
 type BlockReader = (source: Source, start: number, key: number) => Block | null;
 
 const INLINE =
-  /(\[[^\]]+\]\(<?[^)\s>]+>?\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
+  /(\[[^\]]+\]\(<?[^)\s>]+>?\)|\*\*[^*]+\*\*|`[^`]+`|(?<![\p{L}\p{N}*])\*[^*\s][^*]*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{N}_]))/gu;
 const LINK = /^\[([^\]]+)\]\(<?([^)\s>]+)>?\)$/;
 const FENCE = "```";
 const HEADING = /^(#{1,6})\s+(.*)$/;
@@ -165,7 +165,14 @@ const readNumbered: BlockReader = ({ lines, resolve }, start, key) => {
       <li key={index}>{inline(line.replace(NUMBER_MARK, ""), resolve)}</li>
     ));
 
-  return { node: <ol key={key}>{items}</ol>, next: end };
+  return {
+    node: (
+      <ol key={key} start={parseInt(lines[start].trim(), 10)}>
+        {items}
+      </ol>
+    ),
+    next: end,
+  };
 };
 
 const readQuote: BlockReader = ({ lines, resolve }, start, key) => {
