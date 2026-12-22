@@ -184,6 +184,25 @@ fn only_trashed_or_unlisted_pages_can_be_forgotten() {
 }
 
 #[test]
+fn a_page_that_is_already_forgotten_can_be_forgotten_again() {
+    let (mut store, _dir) = open();
+    let (space, page) = (Uuid::new_v4(), Uuid::new_v4());
+
+    store
+        .save(&[note(space, space, "workspace", &Doc::new(), 0)], false)
+        .unwrap();
+    store
+        .save(&[note(space, page, "page", &page_doc("x"), 0)], false)
+        .unwrap();
+    store.forget(page).unwrap();
+    store.deleted(page).unwrap();
+
+    store.forget(page).unwrap();
+    assert!(store.deletions(space).unwrap().is_empty());
+    assert!(store.forget(Uuid::new_v4()).is_err());
+}
+
+#[test]
 fn files_wait_for_the_confirmed_deletion_and_come_back_on_revival() {
     let (mut store, _dir) = open();
     let (space, page, file) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());

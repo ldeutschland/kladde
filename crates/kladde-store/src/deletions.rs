@@ -61,7 +61,15 @@ impl Store {
         Ok((archived || unlisted).then_some((space, kind)))
     }
 
+    fn already_forgotten(&self, id: Uuid) -> Result<bool, Error> {
+        Ok(self.revision(id)?.is_none() && self.erased(&[id])?.contains(&id))
+    }
+
     pub fn forget(&mut self, id: Uuid) -> Result<(), Error> {
+        if self.already_forgotten(id)? {
+            return Ok(());
+        }
+
         let (space, kind) = self.erasable(id)?.ok_or(Error::Invalid)?;
         let tx = self.0.transaction()?;
 
