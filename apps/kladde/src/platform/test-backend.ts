@@ -1368,6 +1368,7 @@ export async function mock<T>(
       const copy = bytes.slice();
 
       simulatedFiles.set(id, copy);
+      keepSimulatedPages(String(args.file), id, args.edit as SimulatedPdfEdit);
       simulatedPdfEdits.push(args.edit);
       result = {
         parts: [id],
@@ -1775,6 +1776,28 @@ const SIMULATED_PDF_SIZES = [
   [842, 595],
 ];
 const SIMULATED_PAGE_EDGE = 1200;
+const simulatedPdfSizes = new Map<string, number[][]>();
+
+interface SimulatedPdfEdit {
+  pages: { source: number }[];
+}
+
+function simulatedSizes(file: string) {
+  return simulatedPdfSizes.get(file) ?? SIMULATED_PDF_SIZES;
+}
+
+function keepSimulatedPages(
+  file: string,
+  edited: string,
+  { pages }: SimulatedPdfEdit,
+) {
+  const sizes = simulatedSizes(file);
+
+  simulatedPdfSizes.set(
+    edited,
+    pages.map((page) => sizes[page.source]),
+  );
+}
 
 export const simulatedPdfEdits: unknown[] = [];
 
@@ -1788,11 +1811,10 @@ function simulatedPdfPages(file: string) {
   if (bytes && !isSimulatedPdf(bytes))
     throw new Error("PDF could not be opened");
 
-  return { sizes: SIMULATED_PDF_SIZES, editable: true };
+  return { sizes: simulatedSizes(file), editable: true };
 }
 
-function simulatedPdfPage(index: number) {
-  const [width, height] = SIMULATED_PDF_SIZES[index] ?? SIMULATED_PDF_SIZES[0];
+function simulatedPdfPage(index: number, [width, height]: number[]) {
   const scale = SIMULATED_PAGE_EDGE / Math.max(width, height);
   const canvas = document.createElement("canvas");
 
@@ -1818,7 +1840,13 @@ function simulatedPdfPage(index: number) {
 function simulatedPreview(file: string, index: number) {
   const bytes = simulatedFiles.get(file);
 
-  if (!bytes || isSimulatedPdf(bytes)) return [3, simulatedPdfPage(index)];
+  if (!bytes || isSimulatedPdf(bytes)) {
+    const sizes = simulatedSizes(file);
+    const size = sizes[index];
+
+    return size ? [sizes.length, simulatedPdfPage(index, size)] : null;
+  }
+
   const text = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
 
   if (IMAGE_SIGNATURES.some((signature) => text.startsWith(signature)))
