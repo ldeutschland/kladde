@@ -12,6 +12,7 @@ import { aiReady, onDevice, type Policy } from "../ai/assistant";
 import { failureText, stopAnyRun } from "../ai/localModel";
 import { runAgentLoop, type LoopOutcome } from "./agentLoop";
 import { runLocalAgentLoop } from "./localAgentLoop";
+import { storedThread } from "./chatStore";
 import { effectiveMode } from "./modes";
 import { savingMark, withMemory } from "./memoryMarks";
 import type { AiView, Item } from "./types";
@@ -153,11 +154,22 @@ function useStopOnLeave(book: Notebook, running: RunRef, active: ActiveRef) {
   useEffect(() => () => stopTask(running, active), [book]);
 }
 
-async function waitForMemory(sending: RefObject<boolean>, saving: ReplySaving) {
+async function settledHistory(
+  { book, saving }: AgentRunOptions,
+  sending: RefObject<boolean>,
+  history: Item[],
+  chatId: string | null,
+) {
   sending.current = true;
 
   try {
     await saving.pendingMemory();
+    if (!chatId || !book.pages.has(chatId)) return history;
+    const stored = await storedThread(book, chatId);
+
+    return stored.length < history.length
+      ? history
+      : stored.slice(0, history.length);
   } finally {
     sending.current = false;
   }
@@ -200,14 +212,14 @@ export function useAgentRun(options: AgentRunOptions) {
 
   async function send(
     text: string,
-    history: Item[],
+    shown: Item[],
     chatId: string | null,
     pages: string[] = attachments.attached,
   ) {
     const question = clippedText(text.trim(), QUESTION_LENGTH);
 
     if (!question || blocked()) return;
-    await waitForMemory(sending, options.saving);
+    const history = await settledHistory(options, sending, shown, chatId);
 
     if (!ready) {
       composer.setDraft(question);
