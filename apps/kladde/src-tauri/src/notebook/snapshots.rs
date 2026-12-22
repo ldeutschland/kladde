@@ -33,6 +33,7 @@ const KEEP_ALL_FOR: i64 = DAY_MS;
 const KEEP_DAILY_FOR: i64 = 7 * DAY_MS;
 const KEEP_WEEKLY_FOR: i64 = 5 * WEEK_MS;
 const DUE_AFTER: i64 = DAY_MS;
+const KEPT_AFTER_JUMP: usize = 12;
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
 const SPACE_RESERVE: u64 = 512 * 1024 * 1024;
@@ -264,6 +265,18 @@ fn looks_like_clock_jump(newest_first: &[Name], now: i64) -> bool {
         .is_some_and(|previous| now - previous.time > KEEP_DAILY_FOR)
 }
 
+fn outdated(newest_first: &[Name], now: i64) -> Vec<Name> {
+    let spared = match looks_like_clock_jump(newest_first, now) {
+        true => KEPT_AFTER_JUMP.min(newest_first.len()),
+        false => 0,
+    };
+
+    expired(newest_first, now)
+        .into_iter()
+        .filter(|name| !newest_first[..spared].contains(name))
+        .collect()
+}
+
 fn prune(dir: &Path, now: i64) {
     remove_partials(dir);
 
@@ -271,11 +284,7 @@ fn prune(dir: &Path, now: i64) {
         return;
     };
 
-    if looks_like_clock_jump(&names, now) {
-        return;
-    }
-
-    for name in expired(&names, now) {
+    for name in outdated(&names, now) {
         let _ = fs::remove_file(dir.join(name.file()));
     }
 }
