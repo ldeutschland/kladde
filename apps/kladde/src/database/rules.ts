@@ -140,6 +140,7 @@ function day(value: string) {
 const DATE_FIELDS = ["date", "created", "edited"];
 const PERIODS = ["thisWeek", "thisMonth", "thisYear"];
 const RELATION_OPS = ["equals", "notEquals"];
+const EXCLUDING_OPS = ["notEquals", "notContains", "lacksOption"];
 const MAX_RELATIVE_DAYS = 3650;
 
 function invalidRule(rule: Rule, field?: Field) {
@@ -325,7 +326,7 @@ export function matchesRule(
   const presence = presenceMatch(rule.op, raw);
 
   if (presence !== undefined) return presence;
-  if (!raw) return false;
+  if (!raw) return !!rule.value && EXCLUDING_OPS.includes(rule.op);
 
   return typedMatch(rule.op, rule, field, raw, today);
 }

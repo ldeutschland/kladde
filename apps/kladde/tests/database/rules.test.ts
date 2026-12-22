@@ -168,6 +168,24 @@ describe("matching rules", () => {
     );
   });
 
+  it.each([
+    ["notEquals", "Done", "status"],
+    ["notEquals", "Done", "text"],
+    ["notEquals", "5", "number"],
+    ["notEquals", "r2", "relation"],
+    ["notContains", "x", "text"],
+    ["lacksOption", "b", "multi"],
+  ] as const)("counts an empty value as %s %s for %s", (op, value, type) => {
+    expect(matches("", { op, value }, type)).toBe(true);
+    expect(matches("", { op, value: "" }, type)).toBe(false);
+  });
+
+  it("does not match an empty value otherwise", () => {
+    expect(matches("", { op: "equals", value: "x" })).toBe(false);
+    expect(matches("", { op: "less", value: "5" }, "number")).toBe(false);
+    expect(matches("", { op: "contains", value: "x" })).toBe(false);
+  });
+
   it("matches options exactly and relations by id", () => {
     expect(matches("a, bc", { op: "hasOption", value: "bc" }, "multi")).toBe(
       true,
