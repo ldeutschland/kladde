@@ -171,3 +171,46 @@ test("chooses what stays offline and clears the cache in the settings", async ({
     storage.getByRole("button", { name: "Zwischenspeicher leeren" }),
   ).toBeHidden();
 });
+
+test("shows files as away once the cache was cleared", async ({ page }) => {
+  await keepOnlyMarked(page);
+  await page.keyboard.press("Meta+Shift+D");
+  await filePicker(page).setInputFiles([
+    { name: "Notiz.txt", mimeType: "text/plain", buffer: Buffer.from("Hallo") },
+  ]);
+  const cloud = rows(page).getByRole("img", { name: "Nur auf dem Server" });
+  const file = await rows(page).first().getAttribute("data-id");
+
+  await expect(cloud).toHaveCount(0);
+  await page.evaluate((doc) => {
+    localStorage.setItem(
+      "kladde-test-offline-usage",
+      JSON.stringify({ offline: 0, cached: 1_200_000_000 }),
+    );
+    localStorage.setItem(
+      "kladde-test-file-states",
+      JSON.stringify({ [doc!]: "cloud" }),
+    );
+  }, file);
+  await page
+    .locator("aside")
+    .getByRole("button", { name: "Einstellungen", exact: true })
+    .click();
+  await page
+    .locator(".settingspanel")
+    .getByRole("button", { name: "Drive", exact: true })
+    .click();
+  const storage = page.locator(".drivestorage");
+
+  await storage
+    .getByRole("button", { name: "Zwischenspeicher leeren" })
+    .click();
+  await page
+    .locator(".panel.ask")
+    .getByRole("button", { name: "Zwischenspeicher leeren" })
+    .click();
+  await expect(storage).toContainText("Zwischenspeicher0 Byte");
+  await page.keyboard.press("Escape");
+  await expect(storage).toHaveCount(0);
+  await expect(cloud).toHaveCount(1);
+});

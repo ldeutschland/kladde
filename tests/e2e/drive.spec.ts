@@ -899,3 +899,64 @@ test("shows Drive files as their own group in the search palette", async ({
     "Kaution drei Monatsmieten",
   );
 });
+
+async function searchReports(page: Page) {
+  const found = page
+    .getByRole("list", { name: "Suchergebnisse" })
+    .getByRole("listitem");
+
+  await page.keyboard.press("Meta+Shift+D");
+  await newFolder(page, "Ablage");
+  await page
+    .getByRole("listbox", { name: "Drive" })
+    .getByRole("option")
+    .filter({ hasText: "Ablage" })
+    .dblclick();
+  await filePicker(page).setInputFiles(
+    ["Bericht Mai.txt", "Bericht Juni.txt"].map((name) => ({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(name),
+    })),
+  );
+  await page.keyboard.press("Meta+ArrowUp");
+  await page.getByRole("searchbox", { name: "In Drive suchen" }).fill("beric");
+  await expect(found).toHaveCount(2);
+
+  return found;
+}
+
+test("keeps search results in step with renamed and deleted files", async ({
+  page,
+}) => {
+  const found = await searchReports(page);
+
+  await found.filter({ hasText: "Mai" }).click({ button: "right" });
+  await page.getByText("Umbenennen", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Bericht April.txt");
+  await page.keyboard.press("Enter");
+  await expect(found.filter({ hasText: "Mai" })).toHaveCount(0);
+  await expect(found.filter({ hasText: "April" })).toHaveCount(1);
+  await found.filter({ hasText: "Juni" }).click({ button: "right" });
+  await page.getByText("In den Papierkorb", { exact: true }).click();
+  await expect(found).toHaveCount(1);
+  await expect(found).toContainText("April");
+});
+
+test("duplicates a search result in the folder it is in", async ({ page }) => {
+  const rows = page.getByRole("listbox", { name: "Drive" }).getByRole("option");
+  const found = await searchReports(page);
+
+  await found.filter({ hasText: "Mai" }).click({ button: "right" });
+  await page.getByText("Duplizieren", { exact: true }).click();
+  await page
+    .getByRole("searchbox", { name: "In Drive suchen" })
+    .press("Escape");
+  await expect(rows).toHaveText([/Ablage/]);
+  await rows.first().dblclick();
+  await expect(rows).toHaveText([
+    /Bericht Juni\.txt/,
+    /Bericht Mai Kopie\.txt/,
+    /Bericht Mai\.txt/,
+  ]);
+});
