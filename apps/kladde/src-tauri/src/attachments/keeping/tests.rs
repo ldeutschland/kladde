@@ -1,4 +1,4 @@
-use super::{clean_title, moving};
+use super::{clean_title, moving, unfinished};
 use crate::attachments::{downloads::waits_for_power, transfers::Overview};
 use crate::platform::app_lifecycle::derive_allowed;
 
@@ -50,6 +50,21 @@ fn only_unfinished_running_work_keeps_the_app_busy() {
     assert!(!moving(&Overview {
         problem: Some("network"),
         ..overview(10, 100)
+    }));
+}
+
+#[test]
+fn stalled_uploads_count_as_unfinished_until_they_are_paused_or_done() {
+    let stalled = Overview {
+        problem: Some("network"),
+        ..overview(10, 100)
+    };
+
+    assert!(unfinished(&stalled));
+    assert!(!unfinished(&overview(100, 100)));
+    assert!(!unfinished(&Overview {
+        paused: true,
+        ..stalled
     }));
 }
 

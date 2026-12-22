@@ -1,4 +1,7 @@
-use super::{Direction, FileTransfer, Ledger, MAX_LISTED, Planned};
+use super::{
+    Direction, FileTransfer, Ledger, MAX_LISTED, Planned, overview, set_problem, troubled_spaces,
+};
+
 use uuid::Uuid;
 
 const PART: u64 = 8 * 1024 * 1024;
@@ -302,4 +305,19 @@ fn uploads_and_downloads_finish_into_batches_of_their_own() {
     ledger.abandon_all(Direction::Down);
 
     assert_eq!(amounts(&ledger), (PART, PART + TAIL));
+}
+
+#[test]
+fn the_upload_problems_of_two_notebooks_are_kept_apart() {
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+
+    assert!(!set_problem(first, None));
+    assert!(set_problem(first, Some("network")));
+    assert!(set_problem(second, Some("quota")));
+    assert!(set_problem(first, None));
+    assert_eq!(troubled_spaces(), [second]);
+    assert_eq!(overview().problem, Some("quota"));
+    assert!(set_problem(second, None));
+    assert!(troubled_spaces().is_empty());
+    assert_eq!(overview().problem, None);
 }

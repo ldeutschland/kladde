@@ -1,6 +1,6 @@
 use super::{
-    Capped, Source, TOO_LARGE, clean_name, discard, gather, is_junk, opened, remember, take,
-    valid_media, walking::MAX_IMPORT_DEPTH,
+    Capped, Source, TOO_LARGE, clean_name, discard, gather, is_junk, opened, remember,
+    renew_waiting, take, valid_media, walking::MAX_IMPORT_DEPTH,
 };
 
 use std::{
@@ -130,6 +130,19 @@ fn a_token_is_used_once() {
     assert_eq!(take(picked[0].token).unwrap().path, path);
     assert!(take(picked[0].token).is_err());
     assert!(take(Uuid::new_v4()).is_err());
+}
+
+#[test]
+fn files_still_waiting_start_their_hour_anew_after_each_import() {
+    let scratch = Scratch::new();
+    let path = scratch.file("a.txt", b"a");
+    let found = gather(std::slice::from_ref(&path)).unwrap();
+    let picked = remember(found, |_| "text/plain".to_string()).unwrap();
+    let imported = Instant::now();
+
+    renew_waiting();
+
+    assert!(take(picked[0].token).unwrap().picked >= imported);
 }
 
 #[test]

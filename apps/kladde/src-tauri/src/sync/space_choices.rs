@@ -13,9 +13,14 @@ use super::{
 };
 
 use crate::{attachments::part_files, notebook::vault::Vault};
+use kladde_store::Store;
 use kladde_sync::{Channel, Remote, account::Access, engine};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
@@ -310,15 +315,22 @@ fn remote_account(vault: &Vault, app: &AppHandle, space: Uuid) -> Result<Option<
     Ok(on_server.then_some(access.account))
 }
 
+fn holds_unsent(
+    store: &Store,
+    dir: &Path,
+    account: Uuid,
+    space: Uuid,
+) -> Result<bool, kladde_store::Error> {
+    Ok(store.has_unsynced_changes(space)? || waiting_files(store, dir, account, space)? > 0)
+}
+
 fn check_synced(vault: &Vault, app: &AppHandle, account: Uuid, space: Uuid) -> Result<(), String> {
     if is_excluded(vault, app, account, space)? {
         return Ok(());
     }
 
     let dir = part_files::folder(app)?;
-    let unsynced = vault.access(app, |store| {
-        Ok(store.has_unsynced_changes(space)? || waiting_files(store, &dir, account, space)? > 0)
-    })?;
+    let unsynced = vault.access(app, |store| holds_unsent(store, &dir, account, space))?;
 
     if unsynced {
         return Err(UNSYNCED_CHANGES.into());
@@ -365,3 +377,6 @@ pub async fn delete_space(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
