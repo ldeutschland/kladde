@@ -112,6 +112,10 @@ async fn lock_account(tx: &mut PgConnection, account: Uuid) -> Result<()> {
     Ok(())
 }
 
+fn unstored(_: std::io::Error) -> Fault {
+    Fault(StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn record_blob(
     relay: &Shared,
     owner: Uuid,
@@ -126,7 +130,7 @@ async fn record_blob(
     require_active_device(&mut tx, account, device).await?;
     refuse_other_space(&mut tx, owner, space, id).await?;
 
-    if !relay.blobs.exists(owner, id).await.map_err(|_| bad())? {
+    if !relay.blobs.exists(owner, id).await.map_err(unstored)? {
         remove_blob_row(&mut tx, owner, space, id).await?;
     }
 
@@ -142,7 +146,7 @@ async fn record_blob(
         .blobs
         .keep(staged, owner, id)
         .await
-        .map_err(|_| bad())?;
+        .map_err(unstored)?;
     tx.commit().await?;
 
     Ok(())
@@ -262,7 +266,7 @@ pub async fn erase_blob(
     require_active_device(&mut tx, account, device).await?;
 
     if remove_blob_row(&mut tx, owner, space, id).await? {
-        relay.blobs.erase_file(owner, id).await.map_err(|_| bad())?;
+        relay.blobs.erase_file(owner, id).await.map_err(unstored)?;
     }
 
     tx.commit().await?;
@@ -307,7 +311,7 @@ pub(crate) async fn erase_listed(
             .blobs
             .erase_file(owner, row.get(0))
             .await
-            .map_err(|_| bad())?;
+            .map_err(unstored)?;
     }
 
     Ok(())
@@ -422,7 +426,7 @@ async fn stored_blobs(relay: &Shared, owner: Uuid, space: Uuid, span: &Span) -> 
     let full = rows.len() as i64 == span.limit;
     let next = rows.last().filter(|_| full).map(|(id, _)| *id);
     let ids = rows.iter().map(|(id, _)| *id).collect();
-    let present = relay.blobs.present(owner, ids).await.map_err(|_| bad())?;
+    let present = relay.blobs.present(owner, ids).await.map_err(unstored)?;
 
     Ok(Listed {
         blobs: rows
@@ -457,7 +461,7 @@ async fn stored_size(relay: &Shared, owner: Uuid, space: Uuid, id: Uuid) -> Resu
         return Ok(None);
     }
 
-    relay.blobs.size(owner, id).await.map_err(|_| bad())
+    relay.blobs.size(owner, id).await.map_err(unstored)
 }
 
 pub async fn get_blob(
