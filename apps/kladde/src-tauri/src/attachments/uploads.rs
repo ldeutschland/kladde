@@ -1105,7 +1105,7 @@ async fn check_upload_status(
         }
         StatusCode::INSUFFICIENT_STORAGE => Err(STORAGE_FULL.into()),
         StatusCode::UNAUTHORIZED => Err(UPLOAD_DENIED.into()),
-        StatusCode::TOO_MANY_REQUESTS => Err(UPLOAD_FAILED.into()),
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT => Err(UPLOAD_FAILED.into()),
         status if status.is_client_error() => Err(UPLOAD_REFUSED.into()),
         _ => Err(UPLOAD_FAILED.into()),
     }

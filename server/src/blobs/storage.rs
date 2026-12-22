@@ -78,6 +78,20 @@ pub trait BlobStorage {
 
 pub struct Volume(pub PathBuf);
 
+fn timed_out(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |cause| cause.source())
+        .filter_map(|cause| cause.downcast_ref::<io::Error>())
+        .any(|cause| cause.kind() == io::ErrorKind::TimedOut)
+}
+
+fn broken_arrival(error: axum::Error) -> io::Error {
+    if timed_out(&error) {
+        return io::ErrorKind::TimedOut.into();
+    }
+
+    io::ErrorKind::ConnectionAborted.into()
+}
+
 fn shelf(id: Uuid) -> String {
     format!("{:02x}", id.as_bytes()[0])
 }
@@ -147,7 +161,7 @@ impl BlobStorage for Volume {
         let mut chunks = body.into_data_stream();
 
         while let Some(chunk) = chunks.next().await {
-            let chunk = chunk.map_err(io::Error::other)?;
+            let chunk = chunk.map_err(broken_arrival)?;
 
             staged.size += chunk.len();
 

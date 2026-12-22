@@ -68,6 +68,17 @@ pub async fn put_blob(
     Ok(StatusCode::CREATED)
 }
 
+fn failed_stage(kind: std::io::ErrorKind) -> Fault {
+    use std::io::ErrorKind;
+
+    match kind {
+        ErrorKind::FileTooLarge => Fault(StatusCode::PAYLOAD_TOO_LARGE),
+        ErrorKind::TimedOut => Fault(StatusCode::REQUEST_TIMEOUT),
+        ErrorKind::ConnectionAborted => bad(),
+        _ => Fault(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
 async fn stage_upload(
     relay: &Shared,
     owner: Uuid,
@@ -83,10 +94,8 @@ async fn stage_upload(
         .blobs
         .stage(owner, body, declared)
         .await
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::FileTooLarge => Fault(StatusCode::PAYLOAD_TOO_LARGE),
-            _ => bad(),
-        })?;
+        .map_err(|error| failed_stage(error.kind()))?;
+
     if staged.size != declared {
         return Err(bad());
     }
