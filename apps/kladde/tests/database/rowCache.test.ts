@@ -122,6 +122,7 @@ describe("database rows", () => {
     db.doc.getMap("schema").set("due", { ...due, formula: "1" });
     linked.doc.getMap("schema").set("due", { ...due, formula: "today()" });
     native.pages = [[[row("x")], null, 1]];
+
     const shown = async () => {
       const { related } = await rowScope(book, db);
 
