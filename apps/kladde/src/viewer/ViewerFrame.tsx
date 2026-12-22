@@ -6,6 +6,7 @@ import { IconButton } from "./ViewerControls";
 
 export function ViewerFrame({
   title,
+  busy,
   close,
   escape,
   t,
@@ -20,6 +21,7 @@ export function ViewerFrame({
   keys,
 }: {
   title: string;
+  busy: boolean;
   close: () => void;
   escape: () => void;
   t: T;
@@ -37,7 +39,7 @@ export function ViewerFrame({
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !busy) close();
       }}
     >
       <Dialog.Portal>
@@ -51,12 +53,17 @@ export function ViewerFrame({
           }}
           onEscapeKeyDown={(event) => {
             event.preventDefault();
-            escape();
+            if (!busy) escape();
           }}
         >
           <header className="viewerbar">
             <span className="viewertitle">
-              <IconButton label={t("close")} icon={<X />} onClick={close} />
+              <IconButton
+                label={t("close")}
+                icon={<X />}
+                disabled={busy}
+                onClick={close}
+              />
               <Dialog.Title>{title}</Dialog.Title>
             </span>
             <span className="viewercenter">{center}</span>

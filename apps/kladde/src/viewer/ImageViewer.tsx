@@ -247,6 +247,7 @@ export function ImageViewer(props: ViewerProps) {
   return (
     <ViewerFrame
       title={title}
+      busy={viewer.saver.saving}
       close={() => void session.requestClose()}
       escape={escape}
       t={t}

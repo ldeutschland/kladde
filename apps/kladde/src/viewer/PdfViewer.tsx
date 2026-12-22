@@ -220,6 +220,7 @@ export function PdfViewer(props: ViewerProps) {
   return (
     <ViewerFrame
       title={target.name || t("file")}
+      busy={viewer.saver.saving}
       close={() => void session.requestClose()}
       escape={escape}
       t={t}
