@@ -1112,10 +1112,10 @@ pub fn load_pause(app: &AppHandle) {
     transfers::set_paused(paused.unwrap_or(false));
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn retry_transfers(app: AppHandle) {
     resume(&app);
-    downloads::wake();
+    downloads::retry_deferred(&app);
 
     for space in transfers::troubled_spaces() {
         announce(&app, space, None);

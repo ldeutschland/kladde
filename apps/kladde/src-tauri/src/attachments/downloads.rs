@@ -171,9 +171,16 @@ pub fn wake() {
     WORK.notify_one();
 }
 
-pub fn space_freed() {
-    DEVICE_FULL.store(false, Ordering::SeqCst);
+pub fn retry_deferred(app: &AppHandle) {
+    let vault = app.state::<Vault>();
+    let _ = vault.access(app, |store| store.retry_deferred_downloads());
+
     wake();
+}
+
+pub fn space_freed(app: &AppHandle) {
+    DEVICE_FULL.store(false, Ordering::SeqCst);
+    retry_deferred(app);
 }
 
 pub fn interrupt() {

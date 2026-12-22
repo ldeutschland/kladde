@@ -238,6 +238,24 @@ fn deferred_downloads_wait_until_their_time() {
 }
 
 #[test]
+fn deferred_downloads_start_at_once_when_asked() {
+    let mut drive = Drive::open();
+    let (waiting, paused) = (drive.add(FILE), drive.add(FILE));
+
+    drive.plan(&[
+        (waiting, Uuid::new_v4(), PINNED),
+        (paused, Uuid::new_v4(), PINNED),
+    ]);
+    drive.store.defer_download(waiting, NOW + 100).unwrap();
+    drive.store.pause_transfer(paused, Direction::Down).unwrap();
+
+    drive.store.retry_deferred_downloads().unwrap();
+
+    assert_eq!(drive.next(NOW), vec![waiting]);
+    assert_eq!(drive.job(waiting, Direction::Down).unwrap().attempts, 0);
+}
+
+#[test]
 fn finishing_clears_only_the_same_revision() {
     let mut drive = Drive::open();
     let file = drive.add(FILE);

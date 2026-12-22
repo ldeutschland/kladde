@@ -31,6 +31,7 @@ const ALL_JOBS: &str = "SELECT j.doc,n.space,j.direction,j.revision,j.priority,j
 const PAUSE_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='paused' WHERE doc=?1 AND direction='down' AND state IN ('queued','failed')";
 const RESUME_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='queued',retry_at=0 WHERE doc=?1 AND direction='down' AND state='paused'";
 const RETRY_DOWNLOAD: &str = "UPDATE transfer_jobs SET state='queued',error=NULL,attempts=0,retry_at=0 WHERE doc=?1 AND direction='down' AND state='failed'";
+const RETRY_DEFERRED: &str = "UPDATE transfer_jobs SET attempts=0,retry_at=0 WHERE direction='down' AND state='queued' AND retry_at>0";
 const CANCEL_DOWNLOAD: &str =
     "UPDATE transfer_jobs SET state='cancelled' WHERE doc=?1 AND direction='down'";
 const CANCEL_DOWNLOADS: &str = "UPDATE transfer_jobs SET state='cancelled' WHERE direction='down' AND state!='cancelled' RETURNING doc";
@@ -269,6 +270,12 @@ impl Store {
         };
 
         Ok(changed == 1)
+    }
+
+    pub fn retry_deferred_downloads(&self) -> Result<(), Error> {
+        self.0.execute(RETRY_DEFERRED, [])?;
+
+        Ok(())
     }
 
     pub fn download_queued(&self, doc: Uuid) -> Result<bool, Error> {

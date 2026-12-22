@@ -513,7 +513,7 @@ fn trimmed(app: &AppHandle, vault: &Vault, everything: bool) -> Result<u64, Stri
         trim(store, &disk(store, &dir, &access, free)?, everything)
     })?;
 
-    downloads::space_freed();
+    downloads::space_freed(app);
 
     Ok(freed)
 }
@@ -583,7 +583,7 @@ pub fn drive_evict(
         free_up(store, &disk(store, &dir, &access, free)?, &docs)
     })?;
 
-    downloads::space_freed();
+    downloads::space_freed(&app);
 
     Ok(freed)
 }
