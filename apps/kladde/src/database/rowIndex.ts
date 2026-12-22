@@ -183,14 +183,13 @@ async function catchUpRows(
   }
 }
 
-function restamp(book: Notebook, cache: RowCache, schema: Field[]) {
+function forgetOldTimes(cache: RowCache, schema: Field[]) {
   const timed = timeFields(schema);
 
   if (cache.timed === timed) return;
   cache.timed = timed;
-  for (const row of cache.rows.values())
-    timedRow(row.id, row.title, row.values, book.dated(row.id), schema);
-  relist(cache);
+  cache.filled = false;
+  cache.rows.clear();
 }
 
 export function rowIndex(
@@ -207,9 +206,9 @@ export function rowIndex(
     await book.pages.rowsOf(db.id);
     const schema = Array.from(fields(db).values());
 
+    forgetOldTimes(cache, schema);
     if (cache.filled) await catchUpRows(book, db, cache, schema);
     else await fillRows(book, db, cache, schema, progress);
-    restamp(book, cache, schema);
 
     return cache.list;
   };
