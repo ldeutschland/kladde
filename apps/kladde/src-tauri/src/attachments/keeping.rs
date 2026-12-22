@@ -35,8 +35,12 @@ pub(super) fn clean_title(title: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
+fn unfinished(overview: &Overview) -> bool {
+    !overview.paused && overview.done < overview.total
+}
+
 pub(super) fn moving(overview: &Overview) -> bool {
-    !overview.paused && overview.problem.is_none() && overview.done < overview.total
+    unfinished(overview) && overview.problem.is_none()
 }
 
 fn hold_back(app: &AppHandle) {
@@ -82,7 +86,13 @@ async fn keep(app: &AppHandle, title: &str) {
         idle = if moving(&shown) { 0 } else { idle + 1 };
     }
 
-    work.finish(true);
+    let stalled = unfinished(&transfers::overview());
+
+    if stalled && away() {
+        hold_back(app);
+    }
+
+    work.finish(!stalled);
 }
 
 #[tauri::command]
