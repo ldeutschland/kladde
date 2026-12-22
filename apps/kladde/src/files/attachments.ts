@@ -287,6 +287,7 @@ export function streamedFile(book: Notebook, entry: Entry, url: string) {
 }
 
 export function isPdf(entry: Entry, url: string, name: string) {
+  if (!LOCAL_FILE.test(url)) return false;
   if (/\.pdf$/i.test(name)) return true;
 
   return fileMeta(entry, url.slice(12))?.type === "application/pdf";
