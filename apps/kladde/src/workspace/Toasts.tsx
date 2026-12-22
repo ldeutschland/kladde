@@ -5,8 +5,8 @@ import type { Toast } from "./types";
 
 const TOAST_MS = 6000;
 
-export function useToast() {
-  const [toast, setToast] = useState<Toast>(null);
+export function useToast(initial = "") {
+  const [toast, setToast] = useState<Toast>(initial ? { text: initial } : null);
   const [held, hold] = useState<Toast>(null);
   const notify = useCallback((text: string) => setToast({ text }), []);
 

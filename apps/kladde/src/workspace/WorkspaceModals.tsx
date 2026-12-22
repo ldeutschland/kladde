@@ -51,8 +51,8 @@ function modalActionsFor(workspace: WorkspaceScope): ModalActions {
     closeCapture: overlays.closeCapture,
     captured: (space, key, notice) => {
       overlays.closeCapture();
-      if (space === book.id) void navigation.open(key);
-      else void changeBook(space);
+      if (space !== book.id) return void changeBook(space, notice);
+      void navigation.open(key);
       if (notice) toasts.notify(notice);
     },
     insertNote: workspace.editor.insertNote,

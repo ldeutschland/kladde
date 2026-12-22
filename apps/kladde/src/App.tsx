@@ -117,8 +117,10 @@ function useAppSession() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [account, setAccount] = useState(false);
-  const refresh = useCallback(async (id?: string) => {
+  const [notice, setNotice] = useState("");
+  const refresh = useCallback(async (id?: string, message = "") => {
     setReady(false);
+    setNotice(message);
     const list = await command<BookList>("spaces");
 
     setBooks(list);
@@ -150,6 +152,7 @@ function useAppSession() {
     error,
     setError,
     account,
+    notice,
     refresh,
     reloadBooks,
     start,
@@ -197,6 +200,7 @@ function OpenWorkspace({
           changeBook={session.refresh}
           reloadBooks={session.reloadBooks}
           initialSync={session.account}
+          initialNotice={session.notice}
         />
       </Suspense>
     </ErrorBoundary>

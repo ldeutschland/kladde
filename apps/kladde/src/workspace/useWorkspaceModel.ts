@@ -23,9 +23,10 @@ export interface WorkspaceProps {
   book: Notebook;
   mobile: boolean;
   books: [string, string][];
-  changeBook: (id?: string) => Promise<void>;
+  changeBook: (id?: string, notice?: string) => Promise<void>;
   reloadBooks: () => Promise<void>;
   initialSync: boolean;
+  initialNotice: string;
 }
 
 export function useWorkspaceModel(props: WorkspaceProps) {
@@ -44,7 +45,7 @@ export function useWorkspaceModel(props: WorkspaceProps) {
     requested: 0,
   });
   const photoPicker = useRef<HTMLInputElement>(null);
-  const toasts = useToast();
+  const toasts = useToast(props.initialNotice);
   const search = useSearch(book, overlays.modal === "search");
   const ai = useAiPanel(book);
   const navigation = useWorkspaceNavigation(props, overlays, {
