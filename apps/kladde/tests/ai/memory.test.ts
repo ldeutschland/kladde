@@ -6,6 +6,7 @@ import type { T } from "../../src/locale/locale";
 const state = vi.hoisted(() => ({
   answer: "" as string | Error,
   events: [] as string[],
+  meanwhile: () => {},
   requests: [] as { messages: { content: string }[]; tools: unknown[] }[],
   written: [] as string[],
 }));
@@ -18,6 +19,7 @@ vi.mock("../../src/ai/assistant", () => ({
   streamTurn: vi.fn(
     async (_run: string, messages: { content: string }[], tools: unknown[]) => {
       state.requests.push({ messages, tools });
+      state.meanwhile();
       if (state.answer instanceof Error) throw state.answer;
 
       return { content: state.answer, calls: [], cost: 0.02 };
@@ -65,6 +67,7 @@ describe("Remembering an exchange", () => {
   beforeEach(() => {
     state.answer = "";
     state.events = [];
+    state.meanwhile = () => {};
     state.requests = [];
     state.written = [];
     writeParagraphs(memoryEntry, [["m", "- Lehrer"]]);
@@ -101,6 +104,18 @@ describe("Remembering an exchange", () => {
     expect(state.events).toEqual(["version", "write", "change", "stop run-1"]);
     expect(state.written).toEqual(["- Lehrer\n- mag Tee"]);
     expect(result).toMatchObject({ changed: true, added: ["mag Tee"] });
+  });
+
+  it("leaves the page alone when the user wrote in it meanwhile", async () => {
+    state.answer = "- Lehrer\n- mag Tee";
+    state.meanwhile = () =>
+      writeParagraphs(memoryEntry, [["m", "- Lehrer in Kiel"]]);
+
+    expect(await rememberExchange(book, t, "q", "a")).toMatchObject({
+      changed: false,
+      added: [],
+    });
+    expect(state.written).toEqual([]);
   });
 
   it("stops the run when the model fails", async () => {

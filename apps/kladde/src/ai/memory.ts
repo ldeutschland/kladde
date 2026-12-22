@@ -30,13 +30,18 @@ function memoryMessages(current: string, question: string, answer: string) {
   ];
 }
 
+function memoryText(book: Notebook, entry: Entry) {
+  return markdownForAi(entry, sharingChecker(book.pages));
+}
+
 async function saveMemory(
   book: Notebook,
   entry: Entry,
   current: string,
   answer: { content: string; cost: number },
 ): Promise<MemoryResult> {
-  const next = cleanMemory(answer.content, current);
+  const unchanged = memoryText(book, entry) === current;
+  const next = unchanged ? cleanMemory(answer.content, current) : null;
 
   if (next) {
     await keepBefore(book, entry, "ai");
@@ -79,7 +84,7 @@ export async function rememberExchange(
   onDevice = false,
 ): Promise<MemoryResult> {
   const entry = await memoryPage(book, t);
-  const current = markdownForAi(entry, sharingChecker(book.pages));
+  const current = memoryText(book, entry);
 
   if (onDevice) {
     const content = await localMemory(book, t, current, { question, answer });
