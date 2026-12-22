@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { T } from "../locale/locale";
 import type { Entry, Notebook } from "../notebook/notebook";
@@ -195,7 +195,10 @@ interface ViewedProps extends PreviewProps {
 
 function ViewedFile(props: ViewedProps) {
   const { drive, shown, kind } = props;
-  const editable = kind === "pdf" && isCurrent(shown);
+  const editable = useMemo(
+    () => kind === "pdf" && isCurrent(shown),
+    [kind, shown.entry, shown.revision.id],
+  );
 
   return (
     <FileViewer

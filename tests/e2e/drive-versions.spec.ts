@@ -237,3 +237,41 @@ test("keeps both sides of a conflict as two files", async ({ page }) => {
     0,
   );
 });
+
+test("keeps an open PDF editable when another device adds a version", async ({
+  page,
+}) => {
+  await page
+    .locator(".drivebar input[type=file]:not([webkitdirectory])")
+    .setInputFiles([
+      {
+        name: "Vertrag.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\n"),
+      },
+    ]);
+  const row = rows(page).filter({ hasText: "Vertrag.pdf" });
+
+  await row.dblclick();
+  const viewer = page.getByRole("dialog", { name: "Vertrag.pdf" });
+  const edit = viewer.getByRole("button", { name: "Bearbeiten" });
+
+  await expect(edit).toBeVisible();
+  await page.evaluate(async () => {
+    const loaded = performance
+      .getEntriesByType("resource")
+      .map((entry) => entry.name)
+      .find((url) => new URL(url).pathname === "/src/drive/useDrive.ts");
+    const { existingDrive } = await import(loaded ?? "/src/drive/useDrive.ts");
+    const { replaceFile } = await import("/src/drive/drive.ts");
+    const drive = (await existingDrive())!;
+    const [file] = [...drive.pages.values()].filter((p) => p.kind === "file");
+    const larger = "%PDF-1.7\n" + " ".repeat(5000);
+
+    await replaceFile(drive, file.id, new File([larger], "Neu.pdf"));
+  });
+  await expect(
+    page.getByRole("option", { name: "Vertrag.pdf", includeHidden: true }),
+  ).toContainText("5 kB");
+  await expect(edit).toBeVisible();
+});
