@@ -14,13 +14,18 @@ export function usePageLinks(
     if (!id) return;
     let current = true;
 
-    void command<string[]>("backlinks", { id }).then((v) => {
-      if (current) setLinks(v);
-    });
-    if (parent)
-      void book.load(parent).then((e) => {
-        if (current) setDatabase(e.kind === "database" ? e : null);
+    void command<string[]>("backlinks", { id })
+      .catch(() => [])
+      .then((v) => {
+        if (current) setLinks(v);
       });
+    if (parent)
+      void book
+        .load(parent)
+        .catch(() => null)
+        .then((e) => {
+          if (current) setDatabase(e?.kind === "database" ? e : null);
+        });
     else setDatabase(null);
 
     return () => {
