@@ -26,6 +26,7 @@ export function useInlineRun(
   const [result, setResult] = useState(""),
     [asked, setAsked] = useState<Message[]>([]),
     [busy, setBusy] = useState(false),
+    [cutOff, setCutOff] = useState(false),
     [error, setError] = useState("");
   const alive = useRef(true),
     stopped = useRef(false),
@@ -60,6 +61,7 @@ export function useInlineRun(
     );
 
     if (turn.calls.length) throw Error("Unexpected tool call");
+    if (alive.current) setCutOff(turn.finishReason === "length");
 
     return turn.content;
   }
@@ -78,6 +80,7 @@ export function useInlineRun(
     setAsked(messages);
     setBusy(true);
     setError("");
+    setCutOff(false);
     clearPrompt();
     setResult("");
 
@@ -113,6 +116,7 @@ export function useInlineRun(
     result,
     asked,
     busy,
+    cutOff,
     error,
     setError,
     ask,

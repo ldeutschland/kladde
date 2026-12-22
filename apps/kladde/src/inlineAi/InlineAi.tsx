@@ -188,13 +188,14 @@ export function InlineAi(props: InlineAiProps) {
         field={field}
       />
       {run.error && <p role="alert">{run.error}</p>}
+      {run.cutOff && <p role="alert">{t("inlineCutOff")}</p>}
       <p className="ainote">
         {t("aiNote")} · {policy.model}
       </p>
       {!run.busy && run.result && (
         <ResultMenu
           t={t}
-          canReplace={!!start.selection}
+          canReplace={!!start.selection && !run.cutOff}
           replace={() => void results.replace()}
           insertBelow={() => void results.insertBelow()}
           retry={run.retry}
