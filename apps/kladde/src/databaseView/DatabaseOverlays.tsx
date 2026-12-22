@@ -36,6 +36,7 @@ export function DatabaseOverlays({ database }: { database: DatabaseScope }) {
           t={t}
           sample={sample}
           scope={database.scope}
+          added={database.showField}
           close={() => database.setAdding(false)}
         />
       )}

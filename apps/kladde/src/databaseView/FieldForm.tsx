@@ -53,7 +53,7 @@ function addField(book: Notebook, db: Entry, data: FormData, draft: Draft) {
   const { kind, target } = draft;
 
   if (kind === "relation" && book.pages.get(target)?.kind !== "database")
-    return false;
+    return null;
 
   try {
     const id = newField(
@@ -67,9 +67,9 @@ function addField(book: Notebook, db: Entry, data: FormData, draft: Draft) {
 
     if (kind === "autoId") void numberRows(book, db, id);
 
-    return true;
+    return id;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -140,6 +140,7 @@ export function FieldForm({
   t,
   sample,
   scope,
+  added,
   close,
 }: {
   book: Notebook;
@@ -147,6 +148,7 @@ export function FieldForm({
   t: T;
   sample?: Row;
   scope: ComputeScope;
+  added: (id: string) => void;
   close: () => void;
 }) {
   const [kind, setKind] = useState<FieldType>("text");
@@ -170,9 +172,16 @@ export function FieldForm({
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
+          const id = addField(book, db, data, { kind, target, config });
 
-          if (addField(book, db, data, { kind, target, config })) close();
-          else setFailed(true);
+          if (!id) {
+            setFailed(true);
+
+            return;
+          }
+
+          added(id);
+          close();
         }}
       >
         <input

@@ -136,6 +136,10 @@ function viewEditActionsFor(shown: ShownView) {
     else shown.change({ visible: [...visible, id] });
   }
 
+  function showField(id: string) {
+    if (active.visible) shown.change({ visible: [...active.visible, id] });
+  }
+
   async function deleteField(id: string) {
     setMenu(null);
     const name = fields(db).get(id)?.name ?? "";
@@ -162,7 +166,7 @@ function viewEditActionsFor(shown: ShownView) {
     shown.selectView("");
   }
 
-  return { toggleField, deleteField, deleteView };
+  return { toggleField, showField, deleteField, deleteView };
 }
 
 function menuActionsFor(
