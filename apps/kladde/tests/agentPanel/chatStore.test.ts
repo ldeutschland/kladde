@@ -87,6 +87,21 @@ describe("Saved chat threads", () => {
     expect(item.shared).toHaveLength(500);
   });
 
+  it("counts older answers that cost nothing as made on this device", () => {
+    const answers = savedThread([
+      { role: "assistant", text: "a", cost: 0 },
+      { role: "assistant", text: "b", cost: 0.01 },
+      { role: "assistant", text: "c", cost: 0, local: false, carried: [] },
+    ]);
+
+    expect(answers.map((item) => item.local)).toEqual([true, false, false]);
+    expect(answers.map((item) => item.carried)).toEqual([
+      undefined,
+      undefined,
+      [],
+    ]);
+  });
+
   it("drops unsafe web sources and caps their number", () => {
     const [item] = savedThread([
       {

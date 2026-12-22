@@ -68,6 +68,10 @@ function savedCitations(value: unknown) {
     .filter((citation): citation is SearchHit => !!citation);
 }
 
+function savedLocal({ local, cost }: Record<string, unknown>) {
+  return typeof local === "boolean" ? local : !cost;
+}
+
 function savedItem(value: unknown): Item | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -84,8 +88,10 @@ function savedItem(value: unknown): Item | null {
     sources: savedSources(raw.sources),
     citations: savedCitations(raw.citations),
     shared: stringList(raw.shared).slice(0, SHARED_PAGES),
-    carried: stringList(raw.carried).slice(0, SHARED_PAGES),
-    local: raw.local === true,
+    carried: Array.isArray(raw.carried)
+      ? stringList(raw.carried).slice(0, SHARED_PAGES)
+      : undefined,
+    local: role === "assistant" && savedLocal(raw),
     error: typeof raw.error === "string" ? raw.error : undefined,
     memory: savedMemory(raw.memory),
     changes: savedChanges(raw.changes),
@@ -107,7 +113,7 @@ function storedItem(item: Item) {
     cost: item.cost ?? 0,
     sources: item.sources ?? [],
     shared: item.shared ?? [],
-    carried: item.carried ?? [],
+    carried: item.carried,
     local: item.local === true,
     citations: item.citations ?? [],
     error: item.error ?? "",

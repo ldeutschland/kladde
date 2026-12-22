@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRunOptions } from "../../src/agentPanel/useAgentRun";
+import type { AiChange } from "../../src/ai/aiUndo";
 import type { Item } from "../../src/agentPanel/types";
 import { testSpace } from "../support/agentFixture";
 
@@ -159,7 +160,7 @@ describe("The chat before a question", () => {
   ];
   const harmless: Item[] = [
     { role: "user", text: "Wie spät ist es?" },
-    { role: "assistant", text: "Zehn Uhr", shared: ["plan"] },
+    { role: "assistant", text: "Zehn Uhr", shared: ["plan"], carried: [] },
   ];
 
   async function sentHistory(shown: Item[], aiExcluded: boolean) {
@@ -191,6 +192,38 @@ describe("The chat before a question", () => {
 
     expect(sent).toEqual(shown);
     expect(kept.at(-1)?.carried).toEqual(["diary", "plan"]);
+  });
+
+  it("treats older answers as based on everything before them", async () => {
+    const older: Item[] = [
+      { role: "user", text: "Und kürzer?" },
+      { role: "assistant", text: "Geheim", shared: [] },
+    ];
+    const { sent } = await sentHistory([...secret, ...older], true);
+
+    expect(sent).toEqual([]);
+  });
+
+  it("withholds an answer about a page the AI wrote and the user excluded", async () => {
+    const change = { id: "diary", created: true } as AiChange;
+    const written: Item[] = [
+      { role: "user", text: "Schreib mir ein Tagebuch" },
+      { role: "assistant", text: "Erledigt", carried: [], changes: [change] },
+    ];
+
+    expect((await sentHistory(written, true)).sent).toEqual([]);
+    expect((await sentHistory(written, false)).sent).toEqual(written);
+  });
+
+  it("withholds answers whose page list is cut off once a page is excluded", async () => {
+    const shared = Array.from({ length: 500 }, () => "plan");
+    const wide: Item[] = [
+      { role: "user", text: "Was gibt es alles?" },
+      { role: "assistant", text: "Viel", shared, carried: [] },
+    ];
+
+    expect((await sentHistory(wide, true)).sent).toEqual([]);
+    expect((await sentHistory(wide, false)).sent).toEqual(wide);
   });
 
   it("keeps answers of the on-device model away from a provider", async () => {
