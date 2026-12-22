@@ -51,6 +51,7 @@ export function useVersionHistory({ entry, book, t }: HistoryOptions) {
   const [picked, setPicked] = useState<string | null>(null);
   const { error, setError, attempt } = useAttempt();
   const guarded = useRef(false);
+  const latest = useRef("");
   const old = useMemo(
     () => shown && { ...entry, doc: unpack(shown.data) },
     [entry, shown],
@@ -82,12 +83,19 @@ export function useVersionHistory({ entry, book, t }: HistoryOptions) {
   }, [snapshot]);
 
   async function select(version: Version) {
+    const key = versionKey(version);
+
+    latest.current = key;
     setError("");
 
     try {
-      setShown(await loadStored(book, entry, version));
-      setPicked(versionKey(version));
+      const stored = await loadStored(book, entry, version);
+
+      if (latest.current !== key) return;
+      setShown(stored);
+      setPicked(key);
     } catch (problem) {
+      if (latest.current !== key) return;
       const waiting = version.foreign && arrivesLater(problem, 0);
 
       setError(waiting ? t("versionArriving") : String(problem));
