@@ -107,7 +107,9 @@ pub fn read(html: &str, url: &Url, extract: Extract) -> Result<Clip, Error> {
     let doc = parsed(html)?;
     let title = first_filled(&[
         meta(&doc, r#"meta[property="og:title"]"#),
-        doc.select("title").text().to_string(),
+        doc.select_single("head > title, body > title")
+            .text()
+            .to_string(),
         doc.select_single("h1").text().to_string(),
     ]);
     let site = first_filled(&[meta(&doc, r#"meta[property="og:site_name"]"#), host(url)]);
