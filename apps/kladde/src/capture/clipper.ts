@@ -63,7 +63,7 @@ const FILE_ID = /^[0-9a-f-]{36}$/;
 const FILE_NAME = /^[\w.-]{1,100}$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const PAGE_ADDRESS = /^https?:\/\//;
-const PLACEHOLDER = /!\[((?:\\.|[^\\\]\n])*)\]\(clip-image:(\d{1,2})\)/g;
+const PLACEHOLDER = /!\[((?:\\.|[^\\\]\n]){0,400})\]\(clip-image:(\d{1,2})\)/g;
 const LEFTOVER_ESCAPE = /\\(["$%&',/:;=?@^])/g;
 const TEXT_PROPS = ["caption", "name"];
 
