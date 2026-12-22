@@ -15,6 +15,7 @@ use kladde_sync::{
     engine::{self, Report},
 };
 
+use serde::Serialize;
 use std::collections::BTreeSet;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
@@ -24,6 +25,7 @@ const MAX_HINTS: usize = 4096;
 const SYNC_PREFIX: &str = "sync:";
 const STOPS_ROUND: [&str; 3] = ["offline", "busy", "auth"];
 const UNSYNCED: &str = "unsynced";
+const UNKNOWN: &str = "unknown";
 const PAUSED: &str = "busy";
 const AUTH: &str = "auth";
 const ICLOUD_REKEYED: &str = "icloud_rekeyed";
@@ -98,21 +100,32 @@ pub async fn sync_now(
     report
 }
 
+#[derive(Serialize)]
+pub struct OtherSpaces {
+    arrived: Vec<Uuid>,
+    problem: Option<String>,
+}
+
 #[tauri::command]
-pub async fn sync_others(app: AppHandle, open: Option<Uuid>) -> Result<Vec<Uuid>, String> {
+pub async fn sync_others(app: AppHandle, open: Option<Uuid>) -> Result<OtherSpaces, String> {
     let vault = app.state::<Vault>();
     let backend = backend(&vault, &app)?;
     let (access, spaces) =
         refreshed_spaces(&vault, &app, &app.state::<SyncState>(), &backend).await?;
     let excluded = excluded_spaces(&vault, &app, access.account)?;
     let before = local_spaces(&vault, &app)?;
+    let mut problem = None;
 
     drop(access);
 
     for (space, _) in spaces.iter().filter(|(space, _)| {
         Some(*space) != open && !excluded.contains(space) && !drive_sync::follows(*space)
     }) {
-        if stops_round(&run_sync(&app, *space, true, &[]).await) {
+        let outcome = run_sync(&app, *space, true, &[]).await;
+
+        problem = problem.or_else(|| failure(&outcome));
+
+        if stops_round(&outcome) {
             break;
         }
     }
@@ -121,7 +134,23 @@ pub async fn sync_others(app: AppHandle, open: Option<Uuid>) -> Result<Vec<Uuid>
 
     drive_sync::notice_drive();
 
-    Ok(after.difference(&before).copied().collect())
+    Ok(OtherSpaces {
+        arrived: after.difference(&before).copied().collect(),
+        problem,
+    })
+}
+
+fn failure(outcome: &Result<Report, String>) -> Option<String> {
+    let report = match outcome {
+        Ok(report) => report,
+        Err(problem) => return Some(problem.clone()),
+    };
+
+    match report.stopped {
+        Some(UNSYNCED) => None,
+        Some(code) => Some(format!("{SYNC_PREFIX}{code}")),
+        None => (!report.failed.is_empty()).then(|| format!("{SYNC_PREFIX}{UNKNOWN}")),
+    }
 }
 
 fn local_spaces(vault: &Vault, app: &AppHandle) -> Result<BTreeSet<Uuid>, String> {

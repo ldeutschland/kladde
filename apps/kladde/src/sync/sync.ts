@@ -50,6 +50,10 @@ export interface SyncReport {
   waiting: number;
   stopped: string | null;
 }
+export interface OtherBooks {
+  arrived: string[];
+  problem: string | null;
+}
 export interface SyncResult extends SyncReport {
   recovered: string[];
 }
@@ -211,6 +215,14 @@ export function statusFromReport(
     newer: newerOf(report, previous),
     behind: behindOf(report, previous),
   };
+}
+
+export function reportFailure(report: SyncReport) {
+  const { problem, failed } = statusFromReport(report, SYNC_OFF);
+
+  if (problem) return "sync:" + problem;
+
+  return failed.length ? "sync:unknown" : "";
 }
 
 export function statusFromDrive(

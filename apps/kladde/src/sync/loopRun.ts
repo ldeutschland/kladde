@@ -5,6 +5,7 @@ import {
   settle,
   statusFromError,
   statusFromReport,
+  type OtherBooks,
   syncBook,
   type SyncProblem,
   type SyncResult,
@@ -102,10 +103,9 @@ function syncOthers(state: LoopState, current: Need) {
 
   if (!current.full || now < state.othersDue) return;
   state.othersDue = now + OTHERS_MS;
-  void command<unknown>("sync_others", { open: state.book.id })
-    .then((arrived) => {
-      if (state.live && Array.isArray(arrived) && arrived.length)
-        state.hooks.arrived?.();
+  void command<OtherBooks>("sync_others", { open: state.book.id })
+    .then(({ arrived }) => {
+      if (state.live && arrived.length) state.hooks.arrived?.();
     })
     .catch(() => {});
 }

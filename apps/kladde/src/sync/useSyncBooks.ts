@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { command } from "../platform/native";
-import { SYNC_OFF } from "./sync";
+import {
+  SYNC_OFF,
+  reportFailure,
+  type OtherBooks,
+  type SyncReport,
+} from "./sync";
 import { readableError, type SyncPanelProps } from "./accountTypes";
 import type { SyncAccount } from "./useSyncAccount";
 import type { Word } from "../locale/locale";
@@ -91,10 +96,13 @@ export function useSyncBooks(props: SyncPanelProps, account: SyncAccount) {
   }
 
   async function syncOthers() {
-    const arrived = await command<string[]>("sync_others", { open: book.id });
+    const { arrived, problem } = await command<OtherBooks>("sync_others", {
+      open: book.id,
+    });
 
     await showKnown();
     if (arrived.length) await props.reloadBooks();
+    if (problem) throw Error(problem);
   }
 
   async function showLatest() {
@@ -158,8 +166,11 @@ export function useSyncBooks(props: SyncPanelProps, account: SyncAccount) {
 
   async function syncOne(choice: SyncChoice) {
     if (choice.id === book.id) return account.syncInto(book.id);
-    await command("sync_now", { space: choice.id });
+    const report = await command<SyncReport>("sync_now", { space: choice.id });
+    const failure = reportFailure(report);
+
     if (!choice.local) await props.reloadBooks();
+    if (failure) throw Error(failure);
   }
 
   async function include(choice: SyncChoice) {

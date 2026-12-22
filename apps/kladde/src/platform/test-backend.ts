@@ -1066,7 +1066,7 @@ export async function mock<T>(
       break;
     case "sync_others":
       if (!simulatedSync()) throw Error("Not connected");
-      result = [];
+      result = { arrived: [], problem: null };
       break;
     case "sync_now": {
       const sync = simulatedSync();
