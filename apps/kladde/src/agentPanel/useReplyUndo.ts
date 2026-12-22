@@ -5,8 +5,10 @@ import type { Ask } from "../ui/dialog";
 import type { AgentRun } from "../ai/AgentRun";
 import {
   editedSince,
+  openCreations,
   undoChanges,
   undoLiveRun,
+  withDiscarded,
   type AiChange,
 } from "../ai/aiUndo";
 import { hasAppliedChanges, type UndoNote } from "./types";
@@ -52,10 +54,15 @@ export function useReplyUndo({ book, ask, t, chat }: UndoOptions) {
 
     try {
       const live = index === chat.thread.length - 1 ? agent.run : null;
-      const failed = await revert(item.changes ?? [], live);
+      const changes = item.changes ?? [];
+      const open = openCreations(book, changes);
+      const failed = await revert(changes, live);
 
       if (!failed) return;
-      await chat.patchReply(chat.chat, index, { undone: true });
+      await chat.patchReply(chat.chat, index, {
+        undone: true,
+        changes: withDiscarded(book, changes, open),
+      });
       if (failed.length)
         setNote({ index, text: t("undoFailed") + " " + failed.join(", ") });
     } catch (error) {

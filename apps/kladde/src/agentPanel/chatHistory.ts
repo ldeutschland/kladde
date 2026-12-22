@@ -27,13 +27,13 @@ function excludesAnything({ book, drive }: AgentRun) {
   );
 }
 
-function undonePages(history: Item[], { book }: AgentRun) {
-  const created = history
+function discardedPages(history: Item[], { book }: AgentRun) {
+  const discarded = history
     .filter((item) => item.undone)
     .flatMap((item) => item.changes ?? [])
-    .filter((change) => change.created && !book.pages.has(change.id));
+    .filter((change) => change.discarded && !book.pages.has(change.id));
 
-  return new Set(created.map((change) => change.id));
+  return new Set(discarded.map((change) => change.id));
 }
 
 export function sendableHistory(
@@ -43,10 +43,10 @@ export function sendableHistory(
 ) {
   const excluded = task.exclusions();
   const excludes = excludesAnything(task);
-  const undone = undonePages(history, task);
+  const discarded = discardedPages(history, task);
   const usesExcluded = (item: Item) =>
     (excludes && listIsFull(item)) ||
-    pagesBehind(item).some((id) => !undone.has(id) && excluded(id));
+    pagesBehind(item).some((id) => !discarded.has(id) && excluded(id));
   const withheld = history.map(
     (item, index) =>
       item.role === "assistant" &&

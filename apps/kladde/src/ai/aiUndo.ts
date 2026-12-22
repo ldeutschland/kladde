@@ -8,6 +8,7 @@ import {
 import { clippedText } from "../notebook/clippedText";
 import { keepVersion, loadVersion } from "../versions/versions";
 import type { AgentRun } from "./AgentRun";
+import { aiExcluded } from "./aiPages";
 import { undoDriveChange } from "./driveTools";
 
 export interface Placement {
@@ -24,6 +25,7 @@ export interface AiChange {
   after: number;
   before: Placement | null;
   drive?: boolean;
+  discarded?: boolean;
 }
 
 const PAGE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -78,6 +80,7 @@ function savedChange(value: unknown): AiChange[] {
       after: positiveInteger(raw.after) ?? 0,
       before: savedPlacement(raw.before),
       ...(raw.drive === true ? { drive: true } : {}),
+      ...(raw.discarded === true ? { discarded: true } : {}),
     },
   ];
 }
@@ -92,6 +95,26 @@ function undoablePage(book: Notebook, change: AiChange) {
   const page = book.pages.get(change.id);
 
   return page && UNDOABLE_KINDS.includes(page.kind) ? page : undefined;
+}
+
+export function openCreations(book: Notebook, changes: AiChange[]) {
+  const open = changes.filter(
+    ({ id, created }) => created && book.pages.has(id) && !aiExcluded(book, id),
+  );
+
+  return new Set(open.map((change) => change.id));
+}
+
+export function withDiscarded(
+  book: Notebook,
+  changes: AiChange[],
+  open: Set<string>,
+) {
+  return changes.map((change) =>
+    open.has(change.id) && !book.pages.has(change.id)
+      ? { ...change, discarded: true }
+      : change,
+  );
 }
 
 export async function editedSince(book: Notebook, changes: AiChange[]) {
