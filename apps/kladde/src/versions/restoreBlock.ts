@@ -42,6 +42,12 @@ function savedCopy(
   return saved;
 }
 
+function earlierDescendants(block: Block, previous: BlockIndex): Block[] {
+  return block.children.flatMap((child) =>
+    previous.has(child.id) ? [child] : earlierDescendants(child, previous),
+  );
+}
+
 function insertPosition(before: IndexedBlock, siblings: Block[]) {
   const at = before.siblings.indexOf(before.block);
 
@@ -95,7 +101,11 @@ export function restoreBlock(context: RestoreContext, id: string) {
     throw Error(t("restoreParentFirst"));
   const currentPosition = after ? after.siblings.indexOf(after.block) : -1;
 
-  if (after) after.siblings.splice(currentPosition, 1);
+  if (after) {
+    const kept = before ? [] : earlierDescendants(after.block, previous);
+
+    after.siblings.splice(currentPosition, 1, ...kept);
+  }
 
   if (before) {
     const saved = savedCopy(before, after, index);
