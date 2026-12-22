@@ -63,7 +63,7 @@ fn unsent_changes(store: &Store, space: Uuid) -> Result<usize, kladde_store::Err
     Ok(store.outbox(space)?.len() + store.deletions(space)?.len())
 }
 
-fn waiting_files(
+pub(super) fn waiting_files(
     store: &Store,
     dir: &Path,
     account: Uuid,

@@ -4,6 +4,7 @@ use super::{
     icloud::{AppBackend, backend},
     live_watch,
     session::backend_access,
+    sign_out::waiting_files,
     stored_account::{
         confirmed_access, excluded_spaces, excluded_state, forget_space, is_excluded,
         known_remote_spaces, space_access, stored_access,
@@ -11,7 +12,7 @@ use super::{
     workspaces::refreshed_spaces,
 };
 
-use crate::notebook::vault::Vault;
+use crate::{attachments::part_files, notebook::vault::Vault};
 use kladde_sync::{Channel, Remote, account::Access, engine};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -314,7 +315,12 @@ fn check_synced(vault: &Vault, app: &AppHandle, account: Uuid, space: Uuid) -> R
         return Ok(());
     }
 
-    if vault.access(app, |store| store.has_unsynced_changes(space))? {
+    let dir = part_files::folder(app)?;
+    let unsynced = vault.access(app, |store| {
+        Ok(store.has_unsynced_changes(space)? || waiting_files(store, &dir, account, space)? > 0)
+    })?;
+
+    if unsynced {
         return Err(UNSYNCED_CHANGES.into());
     }
 
