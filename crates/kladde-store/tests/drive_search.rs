@@ -599,6 +599,50 @@ fn filters_browse_by_kind_date_and_size() {
 }
 
 #[test]
+fn browsing_by_folder_lists_the_folders() {
+    let mut drive = Drive::open();
+    let outer = drive.folder("Fotos", None);
+    let inner = drive.folder("Urlaub", Some(outer));
+    let trashed = drive.folder("Weg", None);
+    let (beach, _) = drive.file(photo("Strand.jpg"), Some(outer));
+    let of = |families: &[&str]| DriveFilter {
+        families: families.iter().map(|family| family.to_string()).collect(),
+        ..everywhere()
+    };
+
+    let sorted = |mut ids: Vec<Uuid>| {
+        ids.sort();
+
+        ids
+    };
+
+    drive.change(trashed, |note| note.archived = true);
+
+    assert_eq!(
+        sorted(drive.found("", &of(&["folder"]))),
+        sorted(vec![outer, inner])
+    );
+    assert_eq!(
+        sorted(drive.found("", &of(&["folder", "image"]))),
+        sorted(vec![outer, inner, beach])
+    );
+    assert_eq!(drive.found("", &of(&["image"])), vec![beach]);
+
+    let within = DriveFilter {
+        folder: Some(outer),
+        ..of(&["folder"])
+    };
+
+    let large = DriveFilter {
+        min: Some(100 * MIB),
+        ..of(&["folder"])
+    };
+
+    assert_eq!(drive.found("", &within), vec![inner]);
+    assert!(drive.found("", &large).is_empty());
+}
+
+#[test]
 fn browsing_lists_the_newest_first() {
     let mut drive = Drive::open();
     let (older, _) = drive.file(pdf("Alt.pdf"), None);

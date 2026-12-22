@@ -134,10 +134,14 @@ fn search_sql() -> String {
 fn browse_sql() -> String {
     format!(
         "{SCOPE}
-         SELECT f.doc,f.file,f.name,'','',0,0,'',0,0
+         SELECT f.doc AS doc,f.file,f.name,'','',0,0,'',0,0,m.modified AS modified
          FROM drive_meta m CROSS JOIN page_files f ON f.doc=m.doc CROSS JOIN notes v ON v.id=m.doc
          WHERE m.space=:space AND {SHOWN} AND {FITS}
-         ORDER BY m.modified DESC,m.doc DESC LIMIT :limit OFFSET :offset"
+         UNION ALL
+         SELECT v.id,NULL,v.title,'','',0,0,'',0,0,
+                coalesce((SELECT max(l.stamp) FROM listing l WHERE l.id=v.id AND l.space=v.space),0)
+         FROM notes v WHERE v.kind='folder' AND {SHOWN} AND :folders
+         ORDER BY modified DESC,doc DESC LIMIT :limit OFFSET :offset"
     )
 }
 
@@ -225,6 +229,7 @@ impl Store {
             ":since": checked.since,
             ":min": checked.min,
             ":max": checked.max,
+            ":folders": checked.folders,
             ":limit": PAGE_SIZE,
             ":offset": offset,
         };
@@ -241,7 +246,6 @@ impl Store {
         let mut all = shared.to_vec();
         let extra = named_params! {
             ":query": query,
-            ":folders": checked.folders,
             ":lead": EXCERPT_LEAD,
             ":window": EXCERPT_WINDOW,
         };
