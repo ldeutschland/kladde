@@ -23,6 +23,9 @@ const ATTACHED_PAGE_TEXT = 8000;
 const ATTACHED_TEXT = 24000;
 const TITLE_LENGTH = 200;
 
+const HOLDS_LOCKED_PAGES =
+  "Only the user can move this to the trash, because it holds pages the AI has no access to.";
+
 export interface AttachedPage {
   id: string;
   title: string;
@@ -298,6 +301,7 @@ export class AgentRun {
 
     try {
       result = await writeTool(this, name, args, pages);
+      if (this.mode === "auto") await this.checkTrash(this.waiting());
     } catch (error) {
       this.changes = previous;
       throw error;
@@ -309,13 +313,13 @@ export class AgentRun {
   }
   async apply(ids?: Set<string>, rejectedBlocks?: Map<string, Set<string>>) {
     if (this.stopped) throw Error("Cancelled");
-    const changes = [...this.changes.values()].filter(
-      (draft) => !draft.applied && (!ids || ids.has(draft.page.id)),
+    const changes = this.waiting().filter(
+      (draft) => !ids || ids.has(draft.page.id),
     );
 
     if (!changes.length) return;
     for (const draft of changes) this.checkReviewable(draft, changes);
-    if (changes.some(movesToTrash)) await this.book.pages.whole();
+    await this.checkTrash(changes);
     await this.recordOriginals(changes);
     this.trackListings(changes);
     changes.sort((a, b) => Number(movesToTrash(a)) - Number(movesToTrash(b)));
@@ -355,6 +359,19 @@ export class AgentRun {
       trackedOrigins: new Set([this.origin]),
       captureTimeout: 0,
     });
+  }
+  private waiting() {
+    return [...this.changes.values()].filter((draft) => !draft.applied);
+  }
+  private async checkTrash(changes: Draft[]) {
+    if (!changes.some(movesToTrash)) return;
+    await this.book.pages.whole();
+    const excluded = this.exclusions();
+    const locked = changes
+      .flatMap((draft) => this.pagesInside(draft))
+      .some(({ id }) => excluded(id) || aiProtected(this.book, id));
+
+    if (locked) throw Error(HOLDS_LOCKED_PAGES);
   }
   private pagesInside(draft: Draft) {
     if (!movesToTrash(draft)) return [];
