@@ -9,7 +9,10 @@ import {
   type View,
 } from "./types";
 
+type PageTitle = (id: string) => string;
+
 const TINT_LIMIT = 12;
+const untitled: PageTitle = () => "";
 
 function timestampOf(row: Row, field: Field | undefined) {
   if (field?.type === "created") return row.created;
@@ -24,6 +27,7 @@ function compareRows(
   key: SortKey,
   field: Field | undefined,
   collator: Intl.Collator,
+  pageTitle: PageTitle,
 ) {
   const left = timestampOf(a, field),
     right = timestampOf(b, field);
@@ -31,22 +35,39 @@ function compareRows(
   if (left !== undefined && right !== undefined) return left - right;
 
   return compareValues(
-    cellText(a, key.field),
-    cellText(b, key.field),
+    cellText(a, key.field, field, pageTitle),
+    cellText(b, key.field, field, pageTitle),
     field,
     collator,
   );
 }
 
-function cellText(row: Row, field: string) {
-  return field ? (row.values[field] ?? "") : row.title;
+function linkedTitles(raw: string, pageTitle: PageTitle) {
+  return splitList(raw).map(pageTitle).join("\n");
 }
 
-function sortsLast(row: Row, key: SortKey, field: Field | undefined) {
+function cellText(
+  row: Row,
+  id: string,
+  field: Field | undefined,
+  pageTitle: PageTitle,
+) {
+  if (!id) return row.title;
+  const raw = row.values[id] ?? "";
+
+  return field?.type === "relation" ? linkedTitles(raw, pageTitle) : raw;
+}
+
+function sortsLast(
+  row: Row,
+  key: SortKey,
+  field: Field | undefined,
+  pageTitle: PageTitle,
+) {
   if (field?.type === "checkbox" || timestampOf(row, field) !== undefined)
     return false;
 
-  return cellText(row, key.field) === "";
+  return cellText(row, key.field, field, pageTitle) === "";
 }
 
 function byCreation(a: Row, b: Row) {
@@ -65,7 +86,12 @@ function inManualOrder(rows: Row[], order: readonly unknown[]) {
   return rows.sort((a, b) => place(a) - place(b) || byCreation(a, b));
 }
 
-function bySortKeys(rows: Row[], view: View, byId: Map<string, Field>) {
+function bySortKeys(
+  rows: Row[],
+  view: View,
+  byId: Map<string, Field>,
+  pageTitle: PageTitle,
+) {
   const sortKeys = [
     { field: view.sort, descending: view.descending },
     ...(view.thenSort ?? []),
@@ -76,10 +102,11 @@ function bySortKeys(rows: Row[], view: View, byId: Map<string, Field>) {
     for (const key of sortKeys) {
       const field = byId.get(key.field);
       const blank =
-        Number(sortsLast(a, key, field)) - Number(sortsLast(b, key, field));
+        Number(sortsLast(a, key, field, pageTitle)) -
+        Number(sortsLast(b, key, field, pageTitle));
 
       if (blank) return blank;
-      const diff = compareRows(a, b, key, field, collator);
+      const diff = compareRows(a, b, key, field, collator, pageTitle);
 
       if (diff) return key.descending ? -diff : diff;
     }
@@ -88,18 +115,10 @@ function bySortKeys(rows: Row[], view: View, byId: Map<string, Field>) {
   });
 }
 
-type PageTitle = (id: string) => string;
-
-const untitled: PageTitle = () => "";
-
 function searchableText(row: Row, field: Field, pageTitle: PageTitle) {
-  const raw = row.values[field.id] ?? "";
-
   if (field.type === "checkbox") return "";
-  if (field.type === "relation")
-    return splitList(raw).map(pageTitle).join("\n");
 
-  return raw;
+  return cellText(row, field.id, field, pageTitle);
 }
 
 function foundBy(
@@ -147,7 +166,7 @@ export function selectRows(
 
   if (view.sort === MANUAL_ORDER) return inManualOrder(visible, order);
 
-  return bySortKeys(visible, view, byId);
+  return bySortKeys(visible, view, byId, pageTitle);
 }
 export function rowTint(
   row: Row,

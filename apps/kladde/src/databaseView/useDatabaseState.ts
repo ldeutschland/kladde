@@ -47,6 +47,8 @@ export function useDatabaseState(props: DatabaseProps) {
     if (!views(db).size)
       addView(db, t(mobile ? "list" : "table"), mobile ? "list" : "table");
   }, [db, t, mobile]);
+  const linked = schema.some((field) => field.type === "relation");
+  const titles = linked ? book.pages.version : 0;
   const result = useMemo(
     () =>
       active
@@ -59,7 +61,7 @@ export function useDatabaseState(props: DatabaseProps) {
             scope.pageTitle,
           )
         : [],
-    [rows, active, panels.query, db, today, order, scope],
+    [rows, active, panels.query, db, today, order, scope, titles],
   );
   const statistic = useMemo(
     () => (active?.summary ? summarize(result, active.summary) : null),

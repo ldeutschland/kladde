@@ -247,6 +247,30 @@ describe("row sorting", () => {
   });
 });
 
+describe("sorting by linked rows", () => {
+  it("goes by their titles, with rows that link nothing last", () => {
+    const titles = new Map([
+      ["1", "Zimmermann"],
+      ["2", "Abel"],
+    ]);
+    const rows = [row("a"), row("b", { of: "1" }), row("c", { of: "2" })];
+    const sorted = (descending: boolean) =>
+      ids(
+        selectRows(
+          rows,
+          { ...baseView, sort: "of", descending },
+          "",
+          [field("of", "relation")],
+          [],
+          (id) => titles.get(id) ?? "",
+        ),
+      );
+
+    expect(sorted(false)).toEqual(["c", "b", "a"]);
+    expect(sorted(true)).toEqual(["b", "c", "a"]);
+  });
+});
+
 describe("manual row order", () => {
   const schema = [field("state", "text")];
   const rows = [
