@@ -266,7 +266,10 @@ test("keeps files that are still being stored when the page is left", async ({
   );
   await page.getByRole("button", { name: "Unterlagen", exact: true }).click();
   await expect(title).toHaveValue("Unterlagen");
-  await expect(
-    page.locator("[data-content-type=file][data-url^='kladde-file:']"),
-  ).toHaveCount(3);
+  const stored = page.locator(
+    "[data-content-type=file][data-url^='kladde-file:']",
+  );
+
+  for (const name of ["Eins.txt", "Zwei.txt", "Drei.txt"])
+    await expect(stored.filter({ hasText: name })).toHaveCount(1);
 });
