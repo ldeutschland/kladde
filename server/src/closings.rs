@@ -1,6 +1,6 @@
 use crate::{
     App, Fault, Result, Shared,
-    auth::checks::{device_signed, verify_signature},
+    auth::checks::{device_signed, require_active_device, verify_signature},
     bad, request_owner, require_member,
 };
 
@@ -193,6 +193,7 @@ async fn store_shared(
         .bind(account)
         .fetch_one(&mut *tx)
         .await?;
+    require_active_device(&mut tx, account, device).await?;
     let stored = shared_elsewhere(&mut tx, device, space).await?;
 
     if !fits_budget(stored, closing.heads.len()) {

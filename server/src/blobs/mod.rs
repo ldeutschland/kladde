@@ -6,7 +6,7 @@ mod transfers;
 
 use crate::{
     App, BLOB_CHARGE_FLOOR, Fault, Result, Shared,
-    auth::checks::request_signed,
+    auth::checks::{request_signed, require_active_device},
     bad,
     blobs::storage::{BlobStorage, Staged},
     compat::unproven,
@@ -54,7 +54,7 @@ pub async fn put_blob(
         return Err(bad());
     }
 
-    let (account, _) = request_owner(&relay, request.headers()).await?;
+    let (account, device) = request_owner(&relay, request.headers()).await?;
     let owner = owner_for_member(&relay, account, space).await?;
     let declared = declared_size(request.headers())?;
 
@@ -62,7 +62,7 @@ pub async fn put_blob(
     let _slot = take_slot(&relay, account, &UPLOADS)?;
     let staged = stage_upload(&relay, owner, request, declared).await?;
 
-    record_blob(&relay, owner, space, id, &staged).await?;
+    record_blob(&relay, owner, (account, device), space, id, &staged).await?;
     relay.counts.note_upload(staged.size);
 
     Ok(StatusCode::CREATED)
@@ -115,6 +115,7 @@ async fn lock_account(tx: &mut PgConnection, account: Uuid) -> Result<()> {
 async fn record_blob(
     relay: &Shared,
     owner: Uuid,
+    (account, device): (Uuid, Uuid),
     space: Uuid,
     id: Uuid,
     staged: &Staged,
@@ -122,6 +123,7 @@ async fn record_blob(
     let mut tx = relay.pool.begin().await?;
 
     lock_account(&mut tx, owner).await?;
+    require_active_device(&mut tx, account, device).await?;
     refuse_other_space(&mut tx, owner, space, id).await?;
 
     if !relay.blobs.exists(owner, id).await.map_err(|_| bad())? {
@@ -257,6 +259,7 @@ pub async fn erase_blob(
     let mut tx = relay.pool.begin().await?;
 
     lock_account(&mut tx, owner).await?;
+    require_active_device(&mut tx, account, device).await?;
 
     if remove_blob_row(&mut tx, owner, space, id).await? {
         relay.blobs.erase_file(owner, id).await.map_err(|_| bad())?;
@@ -270,6 +273,7 @@ pub async fn erase_blob(
 pub(crate) async fn erase_listed(
     relay: &Shared,
     owner: Uuid,
+    (account, device): (Uuid, Uuid),
     space: Uuid,
     ids: Vec<Uuid>,
 ) -> Result<()> {
@@ -280,6 +284,7 @@ pub(crate) async fn erase_listed(
     let mut tx = relay.pool.begin().await?;
 
     lock_account(&mut tx, owner).await?;
+    require_active_device(&mut tx, account, device).await?;
     let removed =
         query("DELETE FROM blobs WHERE space=$1 AND id=ANY($2) RETURNING id,GREATEST(size,$3)")
             .bind(space)

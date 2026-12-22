@@ -75,7 +75,9 @@ pub async fn erase_many(
     })?;
 
     space_documents::purge_signed(&relay, (account, device), space, docs).await?;
-    blobs::erase_listed(&relay, owner, space, erased.into_keys().collect()).await?;
+    let blobs = erased.into_keys().collect();
+
+    blobs::erase_listed(&relay, owner, (account, device), space, blobs).await?;
 
     Ok(StatusCode::NO_CONTENT.into_response())
 }

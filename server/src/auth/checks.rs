@@ -4,6 +4,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use kladde_crypto::device_key;
 use kladde_protocol::{account::*, decode};
 use sqlx_core::{query::query, row::Row};
+use sqlx_postgres::PgConnection;
 use uuid::Uuid;
 
 const PROOF_BYTES: usize = 64;
@@ -77,6 +78,21 @@ pub(crate) async fn device_public(
     let cert: kladde_protocol::Certificate = decode(&row.get::<Vec<u8>, _>(0))?;
 
     device_key(&identity, account, &cert).map_err(|_| denied())
+}
+
+pub(crate) async fn require_active_device(
+    tx: &mut PgConnection,
+    account: Uuid,
+    device: Uuid,
+) -> Result<()> {
+    query("SELECT 1 FROM devices WHERE id=$1 AND account=$2 AND NOT revoked")
+        .bind(device)
+        .bind(account)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(denied)?;
+
+    Ok(())
 }
 
 pub(crate) async fn device_signed(

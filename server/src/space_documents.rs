@@ -1,6 +1,10 @@
 use crate::{
-    App, Fault, ROW_CHARGE, Result, Shared, auth::checks::request_signed, bad, compat::unproven,
-    request_owner, require_member, sync_socket::change_feed::announce,
+    App, Fault, ROW_CHARGE, Result, Shared,
+    auth::checks::{request_signed, require_active_device},
+    bad,
+    compat::unproven,
+    request_owner, require_member,
+    sync_socket::change_feed::announce,
 };
 
 use axum::{
@@ -199,6 +203,8 @@ pub async fn purge(
     let mut tx = relay.pool.begin().await?;
     let mark = next_mark(&mut tx, space).await?;
 
+    require_active_device(&mut tx, account, device).await?;
+
     let marked = query("INSERT INTO deletions(space,id,mark,device,proof) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
         .bind(space)
         .bind(id)
@@ -235,6 +241,8 @@ pub(crate) async fn purge_signed(
     let (ids, proofs): (Vec<Uuid>, Vec<Vec<u8>>) = docs.into_iter().unzip();
     let mut tx = relay.pool.begin().await?;
     let mark = next_mark(&mut tx, space).await?;
+
+    require_active_device(&mut tx, account, device).await?;
     let marked = query("INSERT INTO deletions(space,id,mark,device,proof) SELECT $1,d.id,$2,$3,d.proof FROM UNNEST($4::uuid[],$5::bytea[]) AS d(id,proof) ON CONFLICT DO NOTHING")
         .bind(space)
         .bind(mark)
@@ -299,6 +307,7 @@ pub async fn discard(
     let mut tx = relay.pool.begin().await?;
 
     next_mark(&mut tx, space).await?;
+    require_active_device(&mut tx, account, device).await?;
     query("SELECT 1 FROM deletions WHERE space=$1 AND id=$2")
         .bind(space)
         .bind(owner)

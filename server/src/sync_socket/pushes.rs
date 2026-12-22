@@ -1,6 +1,8 @@
 use super::{change_feed::announce, reply};
 use crate::{
-    ROW_CHARGE, Result, Shared, auth::checks::device_public, bad, denied, require_member,
+    ROW_CHARGE, Result, Shared,
+    auth::checks::{device_public, require_active_device},
+    bad, denied, require_member,
     space_documents::next_mark,
 };
 
@@ -82,6 +84,7 @@ async fn record_push(
     let mut tx = relay.pool.begin().await?;
     let mark = next_mark(&mut tx, header.space).await?;
 
+    require_active_device(&mut tx, account, header.device).await?;
     refuse_deleted(&mut tx, header).await?;
     let (old, current) = lock_document(&mut tx, header).await?;
     let wire = encode(envelope)?;

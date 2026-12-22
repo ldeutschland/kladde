@@ -13,6 +13,8 @@ use kladde_protocol::{account::*, decode, encode};
 use rand::rngs::OsRng;
 use sha2::{Digest, Sha256};
 use sqlx_core::{query::query, row::Row};
+use sqlx_postgres::PgConnection;
+use uuid::Uuid;
 
 fn login_parameters() -> ServerLoginParameters<'static, 'static> {
     ServerLoginParameters {
@@ -84,19 +86,20 @@ pub async fn login_finish(
     }))
 }
 
+async fn locked_identity(tx: &mut PgConnection, account: Uuid) -> Result<VerifyingKey> {
+    let row = query("SELECT identity FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(account)
+        .fetch_one(&mut *tx)
+        .await?;
+    let identity: [u8; 32] = row.get::<Vec<u8>, _>(0).try_into().map_err(|_| bad())?;
+
+    VerifyingKey::from_bytes(&identity).map_err(|_| bad())
+}
+
 pub async fn enroll(State(relay): State<App>, Json(input): Json<Enroll>) -> Result<Json<Session>> {
     let account = take_ticket(&relay, &input.ticket)?;
-    let row = query("SELECT identity FROM accounts WHERE id=$1")
-        .bind(account)
-        .fetch_one(&relay.pool)
-        .await?;
-    let public = VerifyingKey::from_bytes(
-        row.get::<Vec<u8>, _>(0)
-            .as_slice()
-            .try_into()
-            .map_err(|_| bad())?,
-    )
-    .map_err(|_| bad())?;
+    let mut tx = relay.pool.begin().await?;
+    let public = locked_identity(&mut tx, account).await?;
     let device = device_key(&public, account, &input.cert).map_err(|_| denied())?;
 
     device
@@ -106,7 +109,6 @@ pub async fn enroll(State(relay): State<App>, Json(input): Json<Enroll>) -> Resu
         )
         .map_err(|_| denied())?;
     let cert = encode(&input.cert)?;
-    let mut tx = relay.pool.begin().await?;
 
     query("INSERT INTO devices VALUES($1,$2,$3,false) ON CONFLICT DO NOTHING")
         .bind(input.cert.device)
