@@ -7,7 +7,7 @@ import {
   type useRecorder,
 } from "./audio";
 import type { Notebook } from "../notebook/notebook";
-import type { T } from "../locale/locale";
+import type { T, Word } from "../locale/locale";
 
 export const BARS = 44;
 
@@ -94,6 +94,7 @@ export function useRecordingSession(options: SessionOptions) {
   const [saving, setSaving] = useState(false);
   const [storing, setStoring] = useState(false);
   const [problem, setProblem] = useState("");
+  const [unsaved, setUnsaved] = useState<Recording | null>(null);
   const live = state.phase === "recording" || state.phase === "paused";
   const busy = saving || state.phase === "finishing";
 
@@ -109,21 +110,33 @@ export function useRecordingSession(options: SessionOptions) {
     discarded();
   }
 
+  function fail(word: Word, failure: unknown) {
+    setProblem(t(word).replace("{error}", String(failure)));
+    setSaving(false);
+    setStoring(false);
+  }
+
+  async function store(result: Recording) {
+    setStoring(true);
+
+    try {
+      await submit(result, keep);
+      close();
+    } catch (failure) {
+      setUnsaved(result);
+      fail("recordUnsaved", failure);
+    }
+  }
+
   async function finish() {
-    if (!live || busy) return;
+    if ((!live && !unsaved) || busy) return;
     setSaving(true);
     setProblem("");
 
     try {
-      const result = await recorder.stop(language);
-
-      setStoring(true);
-      await submit(result, keep);
-      close();
+      await store(unsaved ?? (await recorder.stop(language)));
     } catch (failure) {
-      setProblem(t("recordFailed").replace("{error}", String(failure)));
-      setSaving(false);
-      setStoring(false);
+      fail("recordFailed", failure);
     }
   }
 
@@ -136,6 +149,7 @@ export function useRecordingSession(options: SessionOptions) {
     saving,
     storing,
     problem,
+    unsaved,
     live,
     busy,
     restart,

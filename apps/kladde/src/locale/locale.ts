@@ -324,6 +324,10 @@ const copy = {
     "Die Aufnahme ist fehlgeschlagen: {error}",
     "The recording failed: {error}",
   ],
+  recordUnsaved: [
+    "Die Aufnahme konnte nicht gespeichert werden, ist aber noch da. Versuche es noch einmal oder verwirf sie. ({error})",
+    "The recording could not be saved, but it is still here. Try again or discard it. ({error})",
+  ],
   recordNoTranscript: [
     "Für diese Sprache gibt es auf diesem Gerät keine Transkription. Die Aufnahme wurde ohne Text gespeichert.",
     "This device has no transcription for this language. The recording was saved without text.",

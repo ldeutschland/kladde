@@ -100,6 +100,16 @@ impl Desk {
         self.generation
     }
 
+    fn keep_unsaved(&mut self, file: &Path, generation: u64) -> bool {
+        let current = self.generation == generation && self.file.is_none();
+
+        if current {
+            self.file = Some(file.to_owned());
+        }
+
+        current
+    }
+
     fn abandon_finishing(&mut self) {
         if let Some(waiting) = self.finishing.take() {
             let _ = waiting.send(Err(DISCARDED.into()));
@@ -382,24 +392,34 @@ pub async fn audio_save(
     space: Uuid,
     doc: Uuid,
 ) -> Result<Saved, String> {
-    let file = {
+    let (file, generation) = {
         let mut desk = recorder.desk()?;
 
         if desk.active || desk.finishing.is_some() {
             return Err(BUSY.into());
         }
 
-        desk.file.take().ok_or("No recording")?
+        (desk.file.take().ok_or("No recording")?, desk.generation)
     };
 
     let stored = tauri::async_runtime::spawn_blocking(move || {
         let saved = stored_recording(&app, space, doc, &file);
-        let _ = std::fs::remove_file(&file);
+        let kept = saved.is_err() && kept_for_retry(&app, &file, generation);
+
+        if !kept {
+            let _ = std::fs::remove_file(&file);
+        }
 
         saved
     });
 
     stored.await.map_err(|_| "Recording could not be saved")?
+}
+
+fn kept_for_retry(app: &AppHandle, file: &Path, generation: u64) -> bool {
+    app.state::<Recorder>()
+        .desk()
+        .is_ok_and(|mut desk| desk.keep_unsaved(file, generation))
 }
 
 fn stored_recording(app: &AppHandle, space: Uuid, doc: Uuid, file: &Path) -> Result<Saved, String> {

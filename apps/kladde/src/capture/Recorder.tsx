@@ -198,6 +198,7 @@ export function RecordingPanel({
         busy={session.busy}
         storing={session.storing}
         live={live}
+        unsaved={!!session.unsaved}
         finishLabel={finishLabel}
         t={t}
         restart={() => void session.restart()}
@@ -215,6 +216,7 @@ function RecorderActions({
   busy,
   storing,
   live,
+  unsaved,
   finishLabel,
   t,
   restart,
@@ -227,6 +229,7 @@ function RecorderActions({
   busy: boolean;
   storing: boolean;
   live: boolean;
+  unsaved: boolean;
   finishLabel: string;
   t: T;
   restart: () => void;
@@ -248,7 +251,7 @@ function RecorderActions({
     <footer className="recordactions">
       <button
         type="button"
-        disabled={busy || state.phase === "starting"}
+        disabled={busy || unsaved || state.phase === "starting"}
         onClick={toggle}
       >
         {toggleLabel}
@@ -259,7 +262,7 @@ function RecorderActions({
       <button
         type="button"
         className="primary"
-        disabled={!live || busy}
+        disabled={(!live && !unsaved) || busy}
         onClick={finish}
       >
         {finishLabel}
