@@ -9,6 +9,7 @@ import { ConflictBanner } from "./ConflictBanner";
 import { readRetention, type Retention } from "./retention";
 import type { Revision } from "./revisions";
 import { useFileState } from "./useFileState";
+import { readableVersionError } from "./useVersionUpload";
 import { deleteVersions, restoreVersion } from "./versionActions";
 import { deviceName, versionRows, type VersionRow } from "./versionList";
 
@@ -127,7 +128,11 @@ function VersionLine(props: RowProps) {
             icon={RotateCcw}
             run={() =>
               guard(() =>
-                restoreVersion(props.drive, props.item.id, row.revision),
+                restoreVersion(props.drive, props.item.id, row.revision).catch(
+                  (error) => {
+                    throw readableVersionError(error, t);
+                  },
+                ),
               )
             }
           />

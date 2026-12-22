@@ -5,7 +5,9 @@ import type { Notebook } from "../notebook/notebook";
 import { headsOf, keepBoth } from "./conflicts";
 import { keepVersion } from "./drive";
 import { formatDate } from "./driveFormat";
+import { problemText } from "./guard";
 import type { FileState, Revision } from "./revisions";
+import { readableVersionError } from "./useVersionUpload";
 import { deviceName } from "./versionList";
 
 interface BannerProps {
@@ -22,14 +24,14 @@ function headLabel(revision: Revision, lang: string) {
     .join(" · ");
 }
 
-function useResolving() {
+function useResolving(t: T) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const run = (work: () => Promise<unknown>) => {
     setBusy(true);
     setProblem("");
     work()
-      .catch((error) => setProblem(String(error)))
+      .catch((error) => setProblem(problemText(readableVersionError(error, t))))
       .finally(() => setBusy(false));
   };
 
@@ -37,7 +39,7 @@ function useResolving() {
 }
 
 export function ConflictBanner({ drive, id, state, t, lang }: BannerProps) {
-  const { busy, problem, run } = useResolving();
+  const { busy, problem, run } = useResolving(t);
 
   if (state.heads.length < 2) return null;
 

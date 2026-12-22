@@ -224,6 +224,46 @@ test("resolves a conflict by keeping one version", async ({ page }) => {
   ).toHaveCount(0);
 });
 
+async function fillVersions(page: Page, name: string) {
+  await page.evaluate(async (name) => {
+    const loaded = performance
+      .getEntriesByType("resource")
+      .map((entry) => entry.name)
+      .find((url) => new URL(url).pathname === "/src/drive/useDrive.ts");
+    const { existingDrive } = await import(loaded ?? "/src/drive/useDrive.ts");
+    const { MAX_REVISIONS, fileState } =
+      await import("/src/drive/revisions.ts");
+    const drive = (await existingDrive())!;
+    const listed = [...drive.pages.values()].find((p) => p.title === name)!;
+    const entry = await drive.load(listed.id);
+    const files = entry.doc.getMap<Record<string, unknown>>("files");
+    const { current } = fileState(entry);
+
+    while (files.size < MAX_REVISIONS)
+      files.set(crypto.randomUUID(), {
+        ...files.get(current!.id)!,
+        at: current!.at - 1 - files.size,
+        dropped: true,
+      });
+    await drive.flush();
+  }, name);
+}
+
+test("tells in words why a conflict cannot be resolved", async ({ page }) => {
+  const inspector = page.getByRole("complementary", { name: "Informationen" });
+  const banner = inspector.getByRole("region", { name: "Konflikt" });
+
+  await upload(page, "Liste.txt", "eins");
+  await newVersion(page, "Liste.txt", "zwei");
+  await conflict(page, "Liste.txt");
+  await fillVersions(page, "Liste.txt");
+  await banner.getByRole("button", { name: /iPhone$/ }).click();
+
+  await expect(banner.getByRole("alert")).toHaveText(
+    /^Diese Datei hat zu viele Versionen/,
+  );
+});
+
 test("keeps both sides of a conflict as two files", async ({ page }) => {
   const inspector = page.getByRole("complementary", { name: "Informationen" });
 
