@@ -88,7 +88,7 @@ fn lineage(by_id: &Lineages, start: Uuid) -> Vec<Uuid> {
 fn replaced_at(revisions: &[Revision], replaced: &Revision) -> i64 {
     revisions
         .iter()
-        .filter(|later| later.base == Some(replaced.id))
+        .filter(|later| replaced.dropped || later.base == Some(replaced.id))
         .map(|later| later.at)
         .fold(replaced.at, i64::max)
 }

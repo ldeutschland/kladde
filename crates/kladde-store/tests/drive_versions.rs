@@ -381,6 +381,31 @@ fn a_replaced_version_is_kept_for_the_period_after_its_replacement() {
 }
 
 #[test]
+fn a_version_set_aside_in_a_conflict_is_kept_for_the_period_after_the_choice() {
+    let [shared, offline, online, chosen] = ids();
+    let now = NOW * 1000;
+    let month = Retention { days: 30, max: 20 };
+    let removed_after = |days: i64| {
+        let at = now - days * DAY_MS;
+        let revisions = [
+            plain(shared, None, at - 40 * DAY_MS),
+            Revision {
+                dropped: true,
+                ..plain(offline, Some(shared), at - 35 * DAY_MS)
+            },
+            plain(online, Some(shared), at - DAY_MS),
+            plain(chosen, Some(online), at),
+        ];
+
+        prunable(&revisions, month, &BTreeSet::new(), now, KEPT)
+    };
+
+    assert!(removed_after(0).is_empty());
+    assert!(removed_after(29).is_empty());
+    assert_eq!(removed_after(31), BTreeSet::from([shared, offline, online]));
+}
+
+#[test]
 fn limits_cap_revisions_and_parts() {
     let ids: Vec<Uuid> = (0..12).map(|_| Uuid::new_v4()).collect();
     let revisions: Vec<Revision> = ids
