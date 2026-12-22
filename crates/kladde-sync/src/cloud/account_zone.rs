@@ -432,6 +432,10 @@ async fn replace_once<D: CloudDb>(
         })
 }
 
+async fn holds_bundle<D: CloudDb>(shared: &Shared<D>, account: &AccountRecord) -> bool {
+    matches!(account_record(shared).await, Ok(Some(stored)) if stored.bundle == account.bundle)
+}
+
 pub async fn replace_account<D: CloudDb>(
     shared: &Shared<D>,
     account: &AccountRecord,
@@ -452,7 +456,9 @@ pub async fn replace_account<D: CloudDb>(
         }
     }
 
-    outcome?;
+    if outcome.is_err() && !holds_bundle(shared, account).await {
+        return outcome;
+    }
 
     for entry in later {
         swap_space_keys(shared, entry.space, &entry.opened, &entry.next).await?;
