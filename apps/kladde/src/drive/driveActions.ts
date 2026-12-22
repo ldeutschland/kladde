@@ -34,7 +34,7 @@ import {
   pickedFiles,
   type Incoming,
 } from "./importing";
-import { pickNative, type PickSource } from "./nativePicking";
+import { missedPicks, pickNative, type PickSource } from "./nativePicking";
 import { bytesBelow, keepTransferring } from "./keepTransferring";
 import { beginImport, type ImportHandle } from "./importProgress";
 import { isFixedDriveFolder } from "./fixedDriveFolders";
@@ -412,15 +412,21 @@ function bytesOf(sizes: number[]) {
   return sizes.reduce((total, size) => total + size, 0);
 }
 
+interface Taken {
+  sizes: number[];
+  missed: number;
+}
+
 export function useImport(drive: Notebook, t: T, guard: Guard) {
-  const tracked = (work: (handle: ImportHandle) => Promise<number[]>) =>
+  const tracked = (work: (handle: ImportHandle) => Promise<Taken>) =>
     guard(async () => {
       const handle = beginImport();
 
       try {
-        const sizes = await work(handle);
+        const { sizes, missed } = await work(handle);
 
         keepTransferring(bytesOf(sizes), t("driveKeepTitle"));
+        if (missed) throw missedPicks(missed, t);
       } catch (error) {
         throw readable(error, t);
       } finally {
@@ -434,16 +440,16 @@ export function useImport(drive: Notebook, t: T, guard: Guard) {
       handle.counted(incoming.length);
       await importInto(drive, incoming, target, handle.left, handle.signal);
 
-      return incoming.map(({ file }) => file.size);
+      return { sizes: incoming.map(({ file }) => file.size), missed: 0 };
     });
   const native = (source: PickSource, target: string | null) =>
     tracked(async (handle) => {
-      const picked = await pickNative(source);
+      const { files, missed } = await pickNative(source);
 
-      handle.counted(picked.length);
-      await importPicked(drive, picked, target, handle.left, handle.signal);
+      handle.counted(files.length);
+      await importPicked(drive, files, target, handle.left, handle.signal);
 
-      return picked.map((item) => item.size);
+      return { sizes: files.map((item) => item.size), missed };
     });
 
   return {

@@ -10,7 +10,7 @@ import {
 } from "./drive";
 import type { Guard } from "./guard";
 import { keepTransferring } from "./keepTransferring";
-import { discardPicked, pickNative } from "./nativePicking";
+import { discardPicked, missedPicks, pickNative } from "./nativePicking";
 
 export interface VersionUpload {
   busy: string;
@@ -27,10 +27,12 @@ export function readableVersionError(error: unknown, t: T) {
     : error;
 }
 
-async function nativeVersion(drive: Notebook, item: DriveItem) {
-  const [first, ...rest] = await pickNative("files");
+async function nativeVersion(drive: Notebook, item: DriveItem, t: T) {
+  const { files, missed } = await pickNative("files");
+  const [first, ...rest] = files;
 
   await discardPicked(rest.map((picked) => picked.token));
+  if (!first && missed) throw missedPicks(missed, t);
   if (!first) return 0;
   await addPickedVersion(drive, item.id, first);
 
@@ -69,7 +71,7 @@ export function useVersionUpload(
     busy,
     drop,
     open: (item) => {
-      if (native) return upload(() => nativeVersion(drive, item));
+      if (native) return upload(() => nativeVersion(drive, item, t));
       target.current = item;
       input.current?.click();
     },

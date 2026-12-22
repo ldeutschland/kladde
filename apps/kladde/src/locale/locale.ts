@@ -1795,6 +1795,10 @@ const copy = {
     "{count} Objekte aus der Drive dieses Geräts übernommen",
     "Moved {count} items from this device's Drive",
   ],
+  drivePickMissed: [
+    "{count} der ausgewählten Dateien konnten nicht geladen werden und fehlen hier.",
+    "{count} of the chosen files could not be loaded and are missing here.",
+  ],
   driveFailed: [
     "Die Drive konnte nicht geöffnet werden",
     "The Drive could not be opened",

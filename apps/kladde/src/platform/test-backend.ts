@@ -1584,7 +1584,7 @@ export async function mock<T>(
     case "drive_pick_files":
     case "drive_pick_photos":
     case "drive_scan_document":
-      result = [];
+      result = { files: [], missed: 0 };
       break;
     case "drive_can_scan":
       result = false;

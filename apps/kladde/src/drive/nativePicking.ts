@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { FILE_ID, type StoredParts } from "../files/attachments";
+import type { T } from "../locale/locale";
 import { command } from "../platform/native";
 
 export interface PickedFile {
@@ -135,10 +136,20 @@ export function useNativeSources() {
   return found;
 }
 
+export function checkedPicks(value: unknown) {
+  const raw = (value ?? {}) as Record<string, unknown>;
+
+  return { files: checkedPicked(raw.files), missed: count(raw.missed) ?? 0 };
+}
+
+export function missedPicks(missed: number, t: T) {
+  return Error(t("drivePickMissed").replace("{count}", String(missed)));
+}
+
 export async function pickNative(source: PickSource) {
   const [name, args] = PICK_COMMANDS[source];
 
-  return checkedPicked(await command<unknown>(name, args));
+  return checkedPicks(await command<unknown>(name, args));
 }
 
 export async function importPickedFile(

@@ -1,5 +1,5 @@
 use super::{
-    Picked, UNAVAILABLE, extension_media,
+    Picks, UNAVAILABLE, extension_media,
     private::{abandon, prepared_root, privately_picked},
     private_root, remember,
 };
@@ -86,7 +86,7 @@ fn wait_for_pick() -> Result<oneshot::Receiver<Vec<String>>, String> {
     Ok(receive)
 }
 
-pub async fn pick(sheet: Sheet) -> Result<Vec<Picked>, String> {
+pub async fn pick(sheet: Sheet) -> Result<Picks, String> {
     let root = prepared_root(&private_root())?;
     let folder = CString::new(root.to_str().ok_or(UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
     let receive = wait_for_pick()?;
@@ -94,11 +94,15 @@ pub async fn pick(sheet: Sheet) -> Result<Vec<Picked>, String> {
     unsafe { opener(sheet)(folder.as_ptr(), picked) };
 
     let paths = receive.await.map_err(|_| UNAVAILABLE)?;
+    let chosen = paths.len();
     let found = tauri::async_runtime::spawn_blocking(move || privately_picked(&root, &paths))
         .await
         .map_err(|_| UNAVAILABLE)?;
 
-    remember(found, extension_media)
+    Ok(Picks {
+        missed: chosen.saturating_sub(found.len()),
+        files: remember(found, extension_media)?,
+    })
 }
 
 pub fn can_scan() -> bool {

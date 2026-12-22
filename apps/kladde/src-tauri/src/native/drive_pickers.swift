@@ -5,6 +5,8 @@ import VisionKit
 
 public typealias PickedFiles = @convention(c) (UnsafePointer<CChar>) -> Void
 
+private let missedFile = ""
+
 private enum PickLimits {
     static let photos = 100
     static let privateFolder: Int16 = 0o700
@@ -167,17 +169,21 @@ extension DrivePickers: PHPickerViewControllerDelegate {
         for result in results {
             let provider = result.itemProvider
             let wanted = provider.registeredContentTypes.first { $0.conforms(to: .movie) || $0.conforms(to: .image) }
-            guard let wanted else { continue }
+            guard let wanted else {
+                collected.add(missedFile)
+                continue
+            }
             let suggested = provider.suggestedName
             group.enter()
             _ = provider.loadFileRepresentation(for: wanted, openInPlace: false) { url, _, _ in
                 defer { group.leave() }
-                guard let url else { return }
+                guard let url else {
+                    collected.add(missedFile)
+                    return
+                }
                 let base = suggested ?? url.deletingPathExtension().lastPathComponent
                 let name = url.pathExtension.isEmpty ? base : base + "." + url.pathExtension
-                if let path = keptCopy(of: url, named: name, in: folder) {
-                    collected.add(path)
-                }
+                collected.add(keptCopy(of: url, named: name, in: folder) ?? missedFile)
             }
         }
         group.notify(queue: .global(qos: .userInitiated)) {
@@ -190,7 +196,7 @@ extension DrivePickers: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let (done, folder) = close() else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let paths = urls.compactMap { keptCopy(of: $0, named: $0.lastPathComponent, in: folder) }
+            let paths = urls.map { keptCopy(of: $0, named: $0.lastPathComponent, in: folder) ?? missedFile }
             urls.forEach { try? FileManager.default.removeItem(at: $0) }
             report(paths, to: done)
         }
@@ -208,14 +214,14 @@ extension DrivePickers: @preconcurrency VNDocumentCameraViewControllerDelegate {
         let name = scanName()
         DispatchQueue.global(qos: .userInitiated).async {
             guard let target = privatePlace(for: name, in: folder) else {
-                report([], to: done)
+                report([missedFile], to: done)
                 return
             }
             let written = writeScannedPDF(pages, to: target) ? sealed(target) : nil
             if written == nil {
                 try? FileManager.default.removeItem(at: target.deletingLastPathComponent())
             }
-            report(written.map { [$0] } ?? [], to: done)
+            report([written ?? missedFile], to: done)
         }
     }
 
@@ -224,7 +230,7 @@ extension DrivePickers: @preconcurrency VNDocumentCameraViewControllerDelegate {
     }
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
-        finish([])
+        finish([missedFile])
     }
 }
 

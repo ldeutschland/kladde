@@ -110,6 +110,12 @@ pub(super) fn modified_ms(meta: &Metadata) -> i64 {
         .map_or(0, |since| since.as_millis() as i64)
 }
 
+#[derive(Serialize)]
+pub struct Picks {
+    files: Vec<Picked>,
+    missed: usize,
+}
+
 pub(super) fn source_of(path: &Path, meta: &Metadata, private: bool) -> Source {
     Source {
         path: path.to_path_buf(),
@@ -395,7 +401,7 @@ use walking::gather;
 mod phone;
 
 #[cfg(target_os = "macos")]
-async fn picked_files(app: &AppHandle, folders: bool) -> Result<Vec<Picked>, String> {
+async fn picked_files(app: &AppHandle, folders: bool) -> Result<Picks, String> {
     let paths: Vec<PathBuf> = panel::pick(app, folders)
         .await?
         .into_iter()
@@ -406,11 +412,14 @@ async fn picked_files(app: &AppHandle, folders: bool) -> Result<Vec<Picked>, Str
         .await
         .map_err(|_| UNAVAILABLE)??;
 
-    remember(found, extension_media)
+    Ok(Picks {
+        files: remember(found, extension_media)?,
+        missed: 0,
+    })
 }
 
 #[cfg(target_os = "ios")]
-async fn picked_files(_: &AppHandle, folders: bool) -> Result<Vec<Picked>, String> {
+async fn picked_files(_: &AppHandle, folders: bool) -> Result<Picks, String> {
     if folders {
         return Err(UNAVAILABLE.into());
     }
@@ -419,36 +428,36 @@ async fn picked_files(_: &AppHandle, folders: bool) -> Result<Vec<Picked>, Strin
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-async fn picked_files(_: &AppHandle, _: bool) -> Result<Vec<Picked>, String> {
+async fn picked_files(_: &AppHandle, _: bool) -> Result<Picks, String> {
     Err(UNAVAILABLE.into())
 }
 
 #[tauri::command]
-pub async fn drive_pick_files(app: AppHandle, folders: bool) -> Result<Vec<Picked>, String> {
+pub async fn drive_pick_files(app: AppHandle, folders: bool) -> Result<Picks, String> {
     picked_files(&app, folders).await
 }
 
 #[cfg(target_os = "ios")]
 #[tauri::command]
-pub async fn drive_pick_photos() -> Result<Vec<Picked>, String> {
+pub async fn drive_pick_photos() -> Result<Picks, String> {
     phone::pick(phone::Sheet::Photos).await
 }
 
 #[cfg(not(target_os = "ios"))]
 #[tauri::command]
-pub async fn drive_pick_photos() -> Result<Vec<Picked>, String> {
+pub async fn drive_pick_photos() -> Result<Picks, String> {
     Err(UNAVAILABLE.into())
 }
 
 #[cfg(target_os = "ios")]
 #[tauri::command]
-pub async fn drive_scan_document() -> Result<Vec<Picked>, String> {
+pub async fn drive_scan_document() -> Result<Picks, String> {
     phone::pick(phone::Sheet::Scan).await
 }
 
 #[cfg(not(target_os = "ios"))]
 #[tauri::command]
-pub async fn drive_scan_document() -> Result<Vec<Picked>, String> {
+pub async fn drive_scan_document() -> Result<Picks, String> {
     Err(UNAVAILABLE.into())
 }
 
