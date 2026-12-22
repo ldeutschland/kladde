@@ -135,7 +135,7 @@ export function mayMove(pages: PageLookup, id: string, parent: string | null) {
 
     if (!p || p.archived) return !target;
     target = false;
-    parent = p.parent;
+    parent = startsCycle(pages, p) ? null : p.parent;
   }
 
   return true;
@@ -239,6 +239,7 @@ export function branchOf(
 
   for (const p of pages.values()) {
     if (!p.parent || p.archived !== root.archived) continue;
+    if (startsCycle(pages, p)) continue;
     const list = children.get(p.parent) ?? [];
 
     list.push(p.id);

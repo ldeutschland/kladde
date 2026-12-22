@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { mayMove, freshPage, treeParent } from "../../src/notebook/notebook";
+import {
+  branchOf,
+  mayMove,
+  freshPage,
+  treeParent,
+} from "../../src/notebook/notebook";
 import { selectRows } from "../../src/database/selectRows";
 import { validValue } from "../../src/database/validValue";
 import { csv } from "../../src/database/csv";
@@ -56,6 +61,20 @@ describe("Notebook integrity", () => {
     expect(mayMove(pages, "f", "a")).toBe(true);
     expect(mayMove(pages, "f", "gone")).toBe(false);
     expect(mayMove(pages, "f", "b")).toBe(false);
+  });
+  it("treats folders moved into each other as they are shown", () => {
+    const pages = new Map(
+      ["d", "e", "f"].map((id) => [id, freshPage(id, id, "folder", null)]),
+    );
+
+    pages.get("d")!.parent = "e";
+    pages.get("e")!.parent = "d";
+    expect(branchOf(pages, "d")).toEqual(["d", "e"]);
+    expect(branchOf(pages, "e")).toEqual(["e"]);
+    expect(mayMove(pages, "f", "e")).toBe(true);
+    expect(mayMove(pages, "f", "d")).toBe(true);
+    expect(mayMove(pages, "d", "e")).toBe(false);
+    expect(mayMove(pages, "e", "d")).toBe(true);
   });
   it("sorts 5000 records numerically and filters AND/OR", () => {
     const rows = Array.from({ length: 5000 }, (_, i) => ({
