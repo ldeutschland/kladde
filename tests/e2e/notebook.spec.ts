@@ -1156,6 +1156,52 @@ async function askAi(panel: import("@playwright/test").Locator, text: string) {
   await panel.locator(".composer .send").click();
 }
 
+async function openBackupPrompt(page: import("@playwright/test").Page) {
+  await page.keyboard.press("Meta+k");
+  await page
+    .locator(".palette")
+    .getByRole("button", { name: "Einstellungen", exact: true })
+    .click();
+  await page
+    .locator(".settingspanel")
+    .getByRole("button", { name: "Import & Export" })
+    .click();
+  await page.getByRole("button", { name: "Verschlüsseltes Backup" }).click();
+}
+
+test("keeps an open password prompt when the AI asks something meanwhile", async ({
+  page,
+}) => {
+  const panel = await enableSimulatedAi(page);
+  const prompt = page.locator(".panel.ask");
+  const answer = prompt.locator("input");
+
+  await scriptAiCalls(page, [
+    { name: "ask_user", arguments: { question: "Wie heißt du?" } },
+  ]);
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  await askAi(panel, "Frag mich etwas");
+  await openBackupPrompt(page);
+  await answer.fill("streng-geheimes-passwort");
+  await page.clock.runFor(1000);
+
+  await expect(prompt).toContainText("Verschlüsseltes Backup");
+  await expect(prompt).not.toContainText("Wie heißt du?");
+  await expect(answer).toHaveAttribute("type", "password");
+  await prompt.getByRole("button", { name: "Abbrechen" }).click();
+
+  await expect(prompt).toContainText("Wie heißt du?");
+  await expect(answer).toHaveValue("");
+  await page.clock.resume();
+  await answer.fill("Mia");
+  await page.keyboard.press("Enter");
+  const sent = async () => JSON.stringify((await lastAiRequest(page)).messages);
+
+  await expect.poll(sent).toContain("Mia");
+  expect(await sent()).not.toContain("streng-geheimes-passwort");
+});
+
 test("applies a suggested AI page and takes it back", async ({ page }) => {
   const panel = await enableSimulatedAi(page);
 

@@ -216,25 +216,37 @@ export type Ask = (
   initial?: string,
   options?: AskOptions,
 ) => Promise<string | null>;
-type Question = AskOptions & {
+interface Question extends AskOptions {
+  id: string;
   label: string;
   initial?: string;
   resolve: (v: string | null) => void;
-};
+}
 
 export function useAsk(t: T): [Ask, ReactNode] {
-  const [question, setQuestion] = useState<Question | null>(null);
+  const [waiting, setWaiting] = useState<Question[]>([]);
+  const [question] = waiting;
   const end = (value: string | null) => {
-    question?.resolve(value);
-    setQuestion(null);
+    question.resolve(value);
+    setWaiting((all) => all.filter((other) => other !== question));
   };
 
   return [
     (label, initial, options) =>
-      new Promise((resolve) =>
-        setQuestion({ ...options, label, initial, resolve }),
-      ),
-    question && <AskPanel question={question} end={end} t={t} />,
+      new Promise((resolve) => {
+        const asked = {
+          ...options,
+          id: crypto.randomUUID(),
+          label,
+          initial,
+          resolve,
+        };
+
+        setWaiting((all) => [...all, asked]);
+      }),
+    question && (
+      <AskPanel key={question.id} question={question} end={end} t={t} />
+    ),
   ];
 }
 
