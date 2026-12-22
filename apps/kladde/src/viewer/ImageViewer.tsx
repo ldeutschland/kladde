@@ -62,13 +62,35 @@ function ImageTools({
   );
 }
 
+function endingCrop<H extends { undo: () => void; redo: () => void }>(
+  history: H,
+  cancelCrop: () => void,
+): H {
+  return {
+    ...history,
+    undo: () => {
+      cancelCrop();
+      history.undo();
+    },
+    redo: () => {
+      cancelCrop();
+      history.redo();
+    },
+  };
+}
+
 function useImageViewer(props: ViewerProps) {
   const { book, entry, target, mobile } = props;
   const stage = useStage();
   const size = useStageSize(stage.element);
   const zoom = useZoom(stage);
   const pens = usePens(mobile ? "hand" : "pen");
-  const session = useEditSession<ImageDraft>(BLANK, props);
+  const crop = useImageCrop();
+  const edits = useEditSession<ImageDraft>(BLANK, props);
+  const session = {
+    ...edits,
+    history: endingCrop(edits.history, crop.cancel),
+  };
   const { image, waiting } = useLoadedImage(props);
   const source = useMemo(
     () => ({ space: book.id, doc: entry.id, file: fileId(target.url) }),
@@ -76,7 +98,6 @@ function useImageViewer(props: ViewerProps) {
   );
   const found = useFoundMarks(source, target.page ?? 0, target.found);
   const find = useFileFind(source, target.found ?? "", 0);
-  const crop = useImageCrop();
   const saver = useEditSave(props, (copy) =>
     saveImage(props, image!.element, session.history.state, copy),
   );
