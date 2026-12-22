@@ -16,7 +16,13 @@ import type { Ask } from "../ui/dialog";
 import { keepOriginalBlocks } from "./blockReview";
 import { keepVersion } from "../versions/versions";
 import { placementOf, type AiChange } from "./aiUndo";
-import { allowed, targets, validateCall, type ToolArgs } from "./toolArguments";
+import {
+  HOLDS_LOCKED_PAGES,
+  allowed,
+  targets,
+  validateCall,
+  type ToolArgs,
+} from "./toolArguments";
 import { readTool, type ToolRequest } from "./readTools";
 import { writeTool } from "./writeTools";
 
@@ -24,9 +30,6 @@ export const ATTACHED_PAGES = 10;
 const ATTACHED_PAGE_TEXT = 8000;
 const ATTACHED_TEXT = 24000;
 const TITLE_LENGTH = 200;
-
-const HOLDS_LOCKED_PAGES =
-  "Only the user can move this to the trash, because it holds pages the AI has no access to.";
 
 export interface AttachedPage {
   id: string;

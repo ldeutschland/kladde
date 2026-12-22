@@ -8,6 +8,8 @@ import {
 export type ToolArgs = Record<string, unknown>;
 export type Permission = "read" | "write" | "confirm";
 
+export const HOLDS_LOCKED_PAGES =
+  "Only the user can move this to the trash, because it holds pages the AI has no access to.";
 const MAX_LIST = 100;
 const MAX_ARGUMENTS = 64000;
 const TOOL_NAME_PREVIEW = 64;

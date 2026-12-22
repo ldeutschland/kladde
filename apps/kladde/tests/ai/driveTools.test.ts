@@ -246,6 +246,18 @@ describe("Drive files for the AI", () => {
     );
   });
 
+  it("refuses to trash a folder that holds something excluded from the AI", async () => {
+    const { run, drive, bills, bill, secret } = await setUp("auto");
+
+    await drive.change(secret.id, { parent: bills.id });
+    await expect(run.call("archive_page", { id: bills.id })).rejects.toThrow(
+      "Only the user can move this",
+    );
+    expect(drive.pages.get(bills.id)!.archived).toBeNull();
+    expect(drive.pages.get(bill.id)!.archived).toBeNull();
+    expect(run.appliedChanges()).toEqual([]);
+  });
+
   it("refuses page edits on Drive files", async () => {
     const { run, bill } = await setUp("auto");
 

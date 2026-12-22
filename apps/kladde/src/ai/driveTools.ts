@@ -23,7 +23,7 @@ import {
 } from "../drive/searching";
 import { existingDrive } from "../drive/useDrive";
 import { isFixedDriveFolder } from "../drive/fixedDriveFolders";
-import { textArg, type ToolArgs } from "./toolArguments";
+import { HOLDS_LOCKED_PAGES, textArg, type ToolArgs } from "./toolArguments";
 import type { AgentRun } from "./AgentRun";
 
 const TREE_PAGE_SIZE = 50;
@@ -267,6 +267,9 @@ async function moved(run: AgentRun, item: DriveItem, args: ToolArgs) {
 async function trashed(run: AgentRun, item: DriveItem) {
   const drive = run.drive!;
 
+  await drive.pages.whole();
+  if (drive.branch(item.id).some((id) => run.excluded(id)))
+    throw Error(HOLDS_LOCKED_PAGES);
   run.recordDriveChange(item.id);
   await drive.trashBranch(item.id, Date.now());
   await drive.flush();
