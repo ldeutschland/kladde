@@ -32,7 +32,7 @@ function DatabaseHeader({ database }: { database: DatabaseScope }) {
         query={database.query}
         search={(next) => {
           database.setQuery(next);
-          database.scroll(0);
+          database.scrollToTop();
         }}
         openMenu={database.openMenu}
         select={database.selectView}

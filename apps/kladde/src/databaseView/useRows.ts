@@ -97,7 +97,13 @@ export function useScrollOffset(
     return () => scroller.removeEventListener("scroll", follow);
   }, [mobile, view, type]);
 
-  return { offset, scroll, viewport };
+  function scrollToTop() {
+    if (mobile) return;
+    if (viewport.current) viewport.current.scrollTop = 0;
+    scroll(0);
+  }
+
+  return { offset, scroll, scrollToTop, viewport };
 }
 
 function measureRows(list: HTMLDivElement | null, sizes: Map<string, number>) {

@@ -199,9 +199,54 @@ test("keeps 5000 indexed rows usable while scrolling", async ({
   });
   await expect(viewport).toContainText("Betrieb 4999");
   expect(await viewport.getByRole("button").count()).toBeLessThan(100);
+
+  if (!phone) {
+    await page.locator(".dbsearch input").fill("Betrieb");
+    await expect(viewport.getByText("Betrieb 0000")).toBeInViewport();
+  }
+
   await page.screenshot({
     path: "artifacts/" + info.project.name + "-5000-rows.png",
   });
+});
+
+test("keeps what was typed into a property when Escape closes the row", async ({
+  page,
+}) => {
+  await page.evaluate(async () => {
+    const { Notebook } = await import("/src/notebook/notebook.ts");
+    const { addView, fields } = await import("/src/database/fields.ts");
+    const { command } = await import("/src/platform/native.ts");
+    const [[space]] = await command("spaces");
+    const book = await Notebook.open(space);
+    const db = book.add("Kunden", "database");
+
+    fields(db).set("note", {
+      id: "note",
+      name: "Notiz",
+      type: "text",
+      options: [],
+    });
+    addView(db, "Tabelle", "table");
+    book.add("Firma Nord", "row", db.id);
+    await book.flush();
+  });
+  await page.reload();
+  await page
+    .locator(".recents")
+    .getByRole("button", { name: "Kunden" })
+    .click();
+  const row = page.getByRole("button", { name: "Öffnen: Firma Nord" });
+  const note = page
+    .getByRole("dialog")
+    .getByRole("textbox", { name: "Notiz", exact: true });
+
+  await row.click();
+  await note.fill("Ruft morgen an");
+  await page.keyboard.press("Escape");
+  await expect(note).toBeHidden();
+  await row.click();
+  await expect(note).toHaveValue("Ruft morgen an");
 });
 
 test("accepts one edited block and preserves another across undo", async ({

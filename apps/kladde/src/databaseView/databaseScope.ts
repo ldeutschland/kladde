@@ -82,7 +82,7 @@ function shownViewFor(state: DatabaseState, active: View) {
       state.open(await createRow(store, arranged.groupField, value)),
     selectView: (id: string) => {
       state.choose(id);
-      state.scroll(0);
+      state.scrollToTop();
     },
   };
 }
