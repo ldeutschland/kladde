@@ -230,7 +230,7 @@ function ErrorPanel({
           className="primary"
           onClick={() => {
             session.setError("");
-            void session.refresh();
+            void (session.book?.flush() ?? session.refresh());
           }}
         >
           {t("retry")}
