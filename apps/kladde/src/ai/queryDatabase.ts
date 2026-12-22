@@ -72,16 +72,15 @@ export async function queryDatabase(run: AgentRun, request: ToolRequest) {
   const stored = await rowIndex(run.book, db);
   const hidden = run.exclusions();
   const rows = draftedRows(run, id, stored, schema);
+  const scope = await sharedScope(run.book, schema, hidden);
   const offset = Number(args.offset ?? 0);
   const result = selectRows(
-    computeRows(
-      sharedRows(rows, schema, hidden),
-      schema,
-      await sharedScope(run.book, schema, hidden),
-    ),
+    computeRows(sharedRows(rows, schema, hidden), schema, scope),
     view,
     textArg(args.query ?? ""),
     schema,
+    [],
+    scope.pageTitle,
   ).slice(
     offset,
     offset + Math.min(MAX_ROWS, Number(args.limit ?? DEFAULT_ROWS)),

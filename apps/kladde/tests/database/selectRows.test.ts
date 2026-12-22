@@ -52,14 +52,49 @@ function select(
 
 describe("row search", () => {
   it("matches title and values case-insensitively, including unicode", () => {
+    const schema = [field("note", "text")];
     const rows = [
       row("Straße"),
       row("b", { note: "ÜBER uns" }),
       row("c", { note: "nothing" }),
     ];
 
-    expect(ids(select(rows, {}, [], "STRAßE"))).toEqual(["Straße"]);
-    expect(ids(select(rows, {}, [], "über"))).toEqual(["b"]);
+    expect(ids(select(rows, {}, schema, "STRAßE"))).toEqual(["Straße"]);
+    expect(ids(select(rows, {}, schema, "über"))).toEqual(["b"]);
+  });
+
+  it("finds linked rows by their title and never by their ID", () => {
+    const schema = [field("customer", "relation")];
+    const rows = [row("a", { customer: "c1f0,d2e4" }), row("b")];
+    const titles = new Map([["d2e4", "Meier GmbH"]]);
+    const found = (query: string) =>
+      ids(
+        selectRows(
+          rows,
+          baseView,
+          query,
+          schema,
+          [],
+          (id) => titles.get(id) ?? "",
+        ),
+      );
+
+    expect(found("meier")).toEqual(["a"]);
+    expect(found("d2e4")).toEqual([]);
+  });
+
+  it("does not find rows by the state of a checkbox", () => {
+    const rows = [row("a", { done: "false" })];
+
+    expect(ids(select(rows, {}, [field("done", "checkbox")], "als"))).toEqual(
+      [],
+    );
+  });
+
+  it("ignores what is left of a deleted property", () => {
+    const rows = [row("a", { gone: "Altwert" })];
+
+    expect(ids(select(rows, {}, [], "altwert"))).toEqual([]);
   });
 
   it("treats regex and wildcard characters in the query literally", () => {
@@ -213,6 +248,7 @@ describe("row sorting", () => {
 });
 
 describe("manual row order", () => {
+  const schema = [field("state", "text")];
   const rows = [
     row("a", { state: "open" }, { created: 1 }),
     row("b", { state: "open" }, { created: 2 }),
@@ -222,7 +258,13 @@ describe("manual row order", () => {
 
   function manual(order: readonly unknown[], query = "") {
     return ids(
-      selectRows(rows, { ...baseView, sort: MANUAL_ORDER }, query, [], order),
+      selectRows(
+        rows,
+        { ...baseView, sort: MANUAL_ORDER },
+        query,
+        schema,
+        order,
+      ),
     );
   }
 

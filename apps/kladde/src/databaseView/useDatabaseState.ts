@@ -56,9 +56,10 @@ export function useDatabaseState(props: DatabaseProps) {
             panels.query,
             Array.from(fields(db).values()),
             order,
+            scope.pageTitle,
           )
         : [],
-    [rows, active, panels.query, db, today, order],
+    [rows, active, panels.query, db, today, order, scope],
   );
   const statistic = useMemo(
     () => (active?.summary ? summarize(result, active.summary) : null),

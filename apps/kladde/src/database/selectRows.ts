@@ -1,5 +1,5 @@
 import { matchesRule, localDate } from "./rules";
-import { compareValues } from "./compute";
+import { compareValues, splitList } from "./compute";
 import {
   MANUAL_ORDER,
   type Field,
@@ -88,25 +88,47 @@ function bySortKeys(rows: Row[], view: View, byId: Map<string, Field>) {
   });
 }
 
+type PageTitle = (id: string) => string;
+
+const untitled: PageTitle = () => "";
+
+function searchableText(row: Row, field: Field, pageTitle: PageTitle) {
+  const raw = row.values[field.id] ?? "";
+
+  if (field.type === "checkbox") return "";
+  if (field.type === "relation")
+    return splitList(raw).map(pageTitle).join("\n");
+
+  return raw;
+}
+
+function foundBy(
+  row: Row,
+  term: string,
+  schema: Field[],
+  pageTitle: PageTitle,
+) {
+  const texts = schema.map((field) => searchableText(row, field, pageTitle));
+
+  return [row.title, ...texts].some((text) =>
+    text.toLocaleLowerCase().includes(term),
+  );
+}
+
 export function selectRows(
   rows: Row[],
   view: View,
   query: string,
   schema: Field[],
   order: readonly unknown[] = [],
+  pageTitle = untitled,
 ) {
   const today = localDate();
   const byId = new Map(schema.map((f) => [f.id, f]));
   const groups = [view, ...(view.groups ?? [])].filter((g) => g.filters.length);
   const term = query.toLocaleLowerCase();
   const visible = rows.filter((r) => {
-    if (
-      term &&
-      ![r.title, ...Object.values(r.values)].some((v) =>
-        v.toLocaleLowerCase().includes(term),
-      )
-    )
-      return false;
+    if (term && !foundBy(r, term, schema, pageTitle)) return false;
 
     const groupMatches = (g: { filters: Rule[]; match: string }) => {
       const check = (rule: Rule) =>
