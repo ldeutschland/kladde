@@ -42,6 +42,10 @@ export interface FieldSettingsProps {
   live?: boolean;
 }
 
+function offeredTypes(current: FieldType) {
+  return types.filter((type) => type !== "autoId" || current === "autoId");
+}
+
 function OptionsEditor({
   field,
   update,
@@ -302,7 +306,10 @@ export function FieldSettings(props: FieldSettingsProps) {
           <Select
             label={t("type")}
             value={field.type}
-            choices={types.map((value) => ({ value, label: t(value) }))}
+            choices={offeredTypes(field.type).map((value) => ({
+              value,
+              label: t(value),
+            }))}
             change={(type) => update({ type: type as FieldType })}
           />
         </label>
