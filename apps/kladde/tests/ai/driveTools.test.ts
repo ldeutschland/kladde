@@ -232,6 +232,17 @@ describe("Drive files for the AI", () => {
     expect(drive.pages.get(loose.id)!.parent).toBeNull();
   });
 
+  it("creates no folders for a move it refuses", async () => {
+    const { run, drive, bills } = await setUp("auto");
+    const before = [...drive.pages.keys()];
+
+    await expect(
+      run.call("move_page", { id: bills.id, folder: "Rechnungen/Neu/Alt" }),
+    ).rejects.toThrow("Invalid parent");
+    expect([...drive.pages.keys()]).toEqual(before);
+    expect(run.appliedChanges()).toEqual([]);
+  });
+
   it("undoes Drive and notebook changes of the same answer together", async () => {
     const { run, drive, bills, loose, book } = await setUp("auto");
     const page = book.add("Notiz", "database");

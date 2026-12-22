@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRunOptions } from "../../src/agentPanel/useAgentRun";
+import type { Item } from "../../src/agentPanel/types";
 import { testSpace } from "../support/agentFixture";
 
 const native = vi.hoisted(() => ({ books: [] as [string, string][] }));
@@ -29,9 +30,10 @@ vi.mock("../../src/agentPanel/agentLoop", () => ({
 }));
 
 const { useAgentRun } = await import("../../src/agentPanel/useAgentRun");
+const { writeThread } = await import("../../src/agentPanel/chatStore");
 
-function setUp() {
-  const { book } = testSpace();
+function setUp(pendingMemory: () => Promise<void> | null = () => null) {
+  const { book, add } = testSpace();
   const alive = { current: true };
   const save = vi.fn<AgentRunOptions["saving"]["save"]>(async () => {});
   const options = {
@@ -49,7 +51,7 @@ function setUp() {
     web: { saving: false },
     chat: { alive, showIfAlive: () => {} },
     undo: { undoing: -1, clearNote: () => {} },
-    saving: { save, pendingMemory: () => null },
+    saving: { save, pendingMemory },
   } as unknown as AgentRunOptions;
   let send: ReturnType<typeof useAgentRun>["send"] | undefined;
 
@@ -65,7 +67,13 @@ function setUp() {
     alive.current = false;
   };
 
-  return { save, ask: () => send!("Frage", [], null) };
+  return {
+    save,
+    book: Object.assign(book, { change: async () => {} }),
+    add,
+    ask: (shown: Item[] = [], chat: string | null = null) =>
+      send!("Frage", shown, chat),
+  };
 }
 
 beforeEach(() => {
@@ -94,5 +102,47 @@ describe("Closing the AI panel during an answer", () => {
     await ask();
 
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("A follow-up question", () => {
+  const asked: Item = { role: "user", text: "Merk dir Tee" };
+  const answer: Item = { role: "assistant", text: "Gemerkt" };
+
+  it("keeps the memory note the answer before got in the meantime", async () => {
+    const memory = {
+      state: "saved" as const,
+      page: "memory",
+      added: ["Mag Tee"],
+      removed: [],
+      cost: 0,
+      error: "",
+    };
+    const setup = setUp(() =>
+      writeThread(setup.book, "chat", [asked, { ...answer, memory }]),
+    );
+
+    setup.add("chat", "chat", null);
+    native.books = [["space", "Notizbuch"]];
+    await setup.ask([asked, answer], "chat");
+    const [saved] = setup.save.mock.calls[0]!;
+
+    expect(saved.items.map((item) => item.text)).toEqual([
+      "Merk dir Tee",
+      "Gemerkt",
+      "Frage",
+      "Halbe Antwort",
+    ]);
+    expect(saved.items[1]?.memory).toEqual(memory);
+  });
+
+  it("never loses questions the stored chat does not have yet", async () => {
+    const setup = setUp();
+
+    setup.add("chat", "chat", null);
+    native.books = [["space", "Notizbuch"]];
+    await setup.ask([asked, answer], "chat");
+
+    expect(setup.save.mock.calls[0]?.[0].items).toHaveLength(4);
   });
 });

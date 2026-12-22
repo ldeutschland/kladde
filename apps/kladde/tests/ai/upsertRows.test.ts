@@ -120,6 +120,22 @@ describe("Upserting rows", () => {
     expect(run.changes.size).toBe(0);
   });
 
+  it("keeps links to excluded rows it never saw", async () => {
+    const { run } = startAgent(space);
+    const props = space.entries.get("row1")!.doc.getMap("properties");
+    const write = (link: string) =>
+      run.call("upsert_rows", {
+        id: "db",
+        rows: [{ id: "row1", values: { Link: link } }],
+      });
+
+    props.set("f-link", "o2,erased");
+    await write("o1");
+    expect(values(run, "row1")).toEqual({ "f-link": "o1,o2" });
+    await write("");
+    expect(values(run, "row1")).toEqual({ "f-link": "o2" });
+  });
+
   it("rejects unknown and prototype property keys", async () => {
     const { run } = startAgent(space);
 

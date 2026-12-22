@@ -6,7 +6,10 @@ import type { LocalRequest } from "../../src/ai/localModel";
 import type { T } from "../../src/locale/locale";
 import type { Notebook } from "../../src/notebook/notebook";
 
-const local = vi.hoisted(() => ({ requests: [] as LocalRequest[] }));
+const local = vi.hoisted(() => ({
+  requests: [] as LocalRequest[],
+  failure: "",
+}));
 
 vi.mock("../../src/ai/localModel", () => ({
   localStatus: vi.fn(async () => ({
@@ -17,11 +20,19 @@ vi.mock("../../src/ai/localModel", () => ({
   failureText: vi.fn((problem: unknown) => String(problem)),
   startLocal: vi.fn(async () => "run-1"),
   stopLocal: vi.fn(async () => {}),
-  generateLocal: vi.fn(async (_run: string, request: LocalRequest) => {
-    local.requests.push(request);
+  generateLocal: vi.fn(
+    async (
+      _run: string,
+      request: LocalRequest,
+      handlers: { show: (text: string) => void },
+    ) => {
+      local.requests.push(request);
+      handlers.show("Halbe [Notiz](kladde:unbekannt)");
+      if (local.failure) throw Error(local.failure);
 
-    return "Antwort";
-  }),
+      return "Antwort";
+    },
+  ),
 }));
 
 const { runLocalAgentLoop } =
@@ -85,6 +96,20 @@ function loop(task: ReturnType<typeof fakeTask>, lang: string) {
 function instructionLines() {
   return local.requests.at(-1)?.instructions.split("\n") ?? [];
 }
+
+describe("Local agent loop", () => {
+  it("keeps the answer so far when it is stopped", async () => {
+    local.failure = "cancelled";
+    const outcome = await loop(fakeTask(), "de");
+
+    local.failure = "";
+    expect(outcome).toMatchObject({
+      answer: "Halbe Notiz",
+      failure: "Error: cancelled",
+      complete: false,
+    });
+  });
+});
 
 describe("Local agent loop language", () => {
   beforeEach(() => {

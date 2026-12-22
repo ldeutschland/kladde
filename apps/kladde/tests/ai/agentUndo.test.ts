@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
+const SHARED = vi.hoisted(() => ({
+  file: "0b0f6a52-6f0e-4a4b-9c11-7d2f3e4a5b6c",
+  time: 100,
+  label: null,
+  cause: "ai",
+}));
+
 vi.mock("../../src/notebook/content", async (importOriginal) =>
   (await import("../support/plainContent")).plainContent(
     await importOriginal(),
@@ -15,6 +22,7 @@ vi.mock("../../src/platform/native", () => ({
   command: vi.fn(async (name: string) => {
     if (name === "load_state") return new ArrayBuffer(0);
     if (name === "keep_version") return 1;
+    if (name === "share_versions") return { own: [SHARED], gone: [] };
 
     return undefined;
   }),
@@ -22,6 +30,8 @@ vi.mock("../../src/platform/native", () => ({
 
 const { Notebook } = await import("../../src/notebook/notebook");
 const { AgentRun } = await import("../../src/ai/AgentRun");
+const { editedSince } = await import("../../src/ai/aiUndo");
+const { shareVersions } = await import("../../src/versions/versions");
 const { paragraphTexts, writeParagraphs } =
   await import("../support/agentFixture");
 
@@ -82,6 +92,19 @@ describe("Undoing what the AI wrote right away", () => {
     ]);
     expect(kept.every((page) => page?.archived)).toBe(true);
     expect(paragraphTexts(await book.load(inner.id))).toEqual(["Von der KI"]);
+  });
+});
+
+describe("Warning about later edits", () => {
+  it("names pages the user changed, not ones whose version was shared", async () => {
+    const { book, page, run } = await notebook();
+
+    await run.call("append_to_page", { id: page.id, markdown: "Zwei" });
+    await shareVersions(book, page);
+    expect(page.doc.getMap("versions").has(SHARED.file)).toBe(true);
+    expect(await editedSince(book, run.appliedChanges())).toEqual([]);
+    writeParagraphs(page, [["a", "Vom Nutzer"]]);
+    expect(await editedSince(book, run.appliedChanges())).toEqual(["Notiz"]);
   });
 });
 

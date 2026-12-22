@@ -9,6 +9,7 @@ interface FakeTurn {
   cost?: number;
   finishReason?: string;
   sources?: WebSource[];
+  failure?: string;
 }
 
 const model = vi.hoisted(() => ({
@@ -23,7 +24,12 @@ vi.mock("../../src/ai/assistant", () => ({
     model.stopped.push(run);
   }),
   streamTurn: vi.fn(
-    async (_run: string, messages: Message[], tools: unknown[]) => {
+    async (
+      _run: string,
+      messages: Message[],
+      tools: unknown[],
+      show: (content: string) => void,
+    ) => {
       model.requests.push({
         messages: JSON.parse(JSON.stringify(messages)),
         tools: tools.map(
@@ -33,6 +39,8 @@ vi.mock("../../src/ai/assistant", () => ({
       const turn = model.turns.shift() ?? {};
 
       if (turn instanceof Error) throw turn;
+      if (turn.content) show(turn.content);
+      if (turn.failure) throw Error(turn.failure);
 
       return {
         content: turn.content ?? "",
@@ -279,6 +287,22 @@ describe("Agent loop", () => {
 
     expect(outcome.failure).toBe("Error: provider down");
     expect(model.stopped).toEqual(["run-1"]);
+  });
+
+  it("keeps what was already answered when the connection drops", async () => {
+    model.turns = [
+      { content: "Erst", calls: [call("c1", "search", '{"query":"a"}')] },
+      { content: "halb fer", failure: "connection lost" },
+    ];
+    const outcome = await loop(fakeTask());
+
+    expect(outcome).toEqual({
+      answer: "Erst\n\nhalb fer",
+      cost: 0,
+      failure: "Error: connection lost",
+      complete: false,
+      sources: [],
+    });
   });
 
   it("ends the loop when a tool fails after the user stopped the run", async () => {
