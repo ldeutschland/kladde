@@ -271,6 +271,7 @@ export class Notebook {
   busy = false;
   onSaved?: (entries: Entry[]) => void;
   onArrived?: (entry: Entry) => void;
+  private refusals = new Map<string, string>();
   private queue: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   readonly pages: Pages;
@@ -482,6 +483,7 @@ export class Notebook {
   release(id: string) {
     this.entries.delete(id);
     this.dirty.delete(id);
+    this.refusals.delete(id);
   }
   discardUnsaved(id: string) {
     if (this.entries.get(id)?.rev) throw Error("Document already saved");
@@ -643,6 +645,7 @@ export class Notebook {
     for (const [index, entry] of entries.entries()) {
       entry.rev = Math.max(entry.rev, notes[index].rev + 1);
       unsaved.delete(entry);
+      this.refusals.delete(entry.id);
     }
   }
   private async latest(entry: Entry) {
@@ -659,7 +662,7 @@ export class Notebook {
       const state = await this.latest(entry);
 
       if (!state && entry.rev > 0) {
-        this.entries.delete(entry.id);
+        this.release(entry.id);
         continue;
       }
 
@@ -679,7 +682,11 @@ export class Notebook {
 
     for (const entry of entries)
       await this.save([entry], unsaved).catch((error) => {
-        if (String(error).includes(REFUSED)) refused.add(entry);
+        if (String(error).includes(REFUSED)) {
+          refused.add(entry);
+          this.refusals.set(entry.id, String(error));
+        }
+
         failures.push(error);
       });
     if (failures.length) throw failures[0];
@@ -724,7 +731,7 @@ export class Notebook {
       await this.store(entries, unsaved, refused);
       this.onSaved?.(entries.filter((entry) => !unsaved.has(entry)));
       this.saves++;
-      this.error = "";
+      this.error = [...this.refusals.values()].at(0) ?? "";
     } catch (error) {
       this.requeue(unsaved, refused);
       this.error = String(error);
