@@ -1,4 +1,4 @@
-import type { Notebook } from "../notebook/notebook";
+import { treeParent, type Notebook } from "../notebook/notebook";
 import { copyRevision, movedName, nameKey, takenNames } from "./copying";
 import { driveName, keepVersion } from "./drive";
 import { fileState, type FileState, type Revision } from "./revisions";
@@ -43,7 +43,8 @@ export async function keepBoth(
   const winner = state.current;
 
   if (!page || !winner || state.heads.length < 2) return [];
-  const taken = takenNames(drive, page.parent);
+  const parent = treeParent(drive.pages, page);
+  const taken = takenNames(drive, parent);
   const copies = [];
 
   for (const other of headsOf(state).filter((head) => head !== winner)) {
@@ -51,7 +52,7 @@ export async function keepBoth(
     const name = movedName(wanted, taken, false);
 
     taken.add(nameKey(name));
-    copies.push(await copyRevision(drive, id, other, page.parent, name));
+    copies.push(await copyRevision(drive, id, other, parent, name));
   }
 
   await keepVersion(drive, id, winner, state.heads);

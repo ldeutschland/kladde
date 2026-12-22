@@ -161,6 +161,23 @@ describe("keeping both versions", () => {
     );
   });
 
+  it("puts the copy at the top when the folder is in the trash", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const folder = drive.add("Ablage", "folder", null);
+    const { entry } = await conflicted(drive);
+
+    await drive.change(entry.id, { parent: folder.id });
+    drive.pages.set(folder.id, {
+      ...drive.pages.get(folder.id)!,
+      archived: DAY,
+    });
+    const copies = await keepBoth(drive, entry.id, "de", "Konflikt");
+
+    expect(copies).toHaveLength(1);
+    expect(drive.pages.get(copies[0].id)?.parent).toBeNull();
+    expect(fileState(entry).heads).toHaveLength(1);
+  });
+
   it("leaves a version alone that arrives while the copy is made", async () => {
     const { drive, entry, ours, theirs } = await conflicted();
     const files = entry.doc.getMap<Record<string, unknown>>("files");
