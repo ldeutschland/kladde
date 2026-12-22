@@ -158,7 +158,9 @@ export function DriveRecent(props: RecentProps) {
         <DrivePreview
           drive={drive}
           shown={files.shown}
+          mobile={props.mobile}
           t={t}
+          lang={props.lang}
           notify={setProblem}
           show={files.setShown}
           close={() => files.setShown(null)}

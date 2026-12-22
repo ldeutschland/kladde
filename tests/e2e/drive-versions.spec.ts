@@ -242,6 +242,24 @@ test("keeps both sides of a conflict as two files", async ({ page }) => {
   );
 });
 
+test("shows a conflict in the preview of a recent file", async ({ page }) => {
+  await upload(page, "Notiz.txt", "eins");
+  await newVersion(page, "Notiz.txt", "zwei");
+  await expect(await versions(page, "Notiz.txt")).toContainText("Versionen2");
+  await conflict(page, "Notiz.txt");
+  await page.getByRole("button", { name: "Zuletzt", exact: true }).click();
+  await page
+    .getByRole("list", { name: "Zuletzt" })
+    .getByRole("button", { name: "Notiz.txt", exact: true })
+    .click();
+
+  await expect(
+    page
+      .getByRole("dialog", { name: "Notiz.txt" })
+      .getByRole("region", { name: "Konflikt" }),
+  ).toBeVisible();
+});
+
 test("keeps an open PDF editable when another device adds a version", async ({
   page,
 }) => {

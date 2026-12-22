@@ -71,6 +71,39 @@ test("switches between all, recent and offline files", async ({ page }) => {
   await expect(page.locator(".drivephonehead h1")).toHaveText("Drive");
 });
 
+test("opens recent and offline files with the hand as the first tool", async ({
+  page,
+}) => {
+  await openDriveTab(page);
+  const chooser = page.waitForEvent("filechooser");
+
+  await page.locator(".bottomadd").tap();
+  await page.getByRole("menuitem", { name: "Dateien" }).tap();
+  await (
+    await chooser
+  ).setFiles([
+    {
+      name: "Vertrag.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n"),
+    },
+  ]);
+  await expect(rows(page)).toHaveText([/Vertrag\.pdf/]);
+
+  for (const section of ["Zuletzt", "Offline"]) {
+    await page.getByRole("radio", { name: section }).tap();
+    await page.getByRole("listitem").getByText("Vertrag.pdf").tap();
+    const viewer = page.getByRole("dialog", { name: "Vertrag.pdf" });
+
+    await viewer.getByRole("button", { name: "Bearbeiten" }).tap();
+    await expect(
+      viewer.getByRole("button", { name: "Auswählen und verschieben" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await viewer.getByRole("button", { name: "Schließen" }).tap();
+    await expect(viewer).toHaveCount(0);
+  }
+});
+
 test("changes layout and sort from the folder menu", async ({ page }) => {
   await openDriveTab(page);
   await newFolder(page, "Fotos");

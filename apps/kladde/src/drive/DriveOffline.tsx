@@ -161,7 +161,9 @@ export function DriveOffline(props: OfflineProps) {
         <DrivePreview
           drive={drive}
           shown={files.shown}
+          mobile={props.mobile}
           t={t}
+          lang={lang}
           notify={setProblem}
           show={files.setShown}
           close={() => files.setShown(null)}

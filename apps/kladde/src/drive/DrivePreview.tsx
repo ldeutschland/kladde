@@ -36,7 +36,7 @@ interface PreviewProps {
   mobile?: boolean;
   step?: ((direction: 1 | -1) => void) | null;
   t: T;
-  lang?: string;
+  lang: string;
   notify: (text: string) => void;
   show: (shown: DriveShown) => void;
   close: () => void;
@@ -124,7 +124,7 @@ function TextPreview({ drive, shown, t }: PreviewProps) {
 function PreviewConflict({ drive, shown, t, lang }: PreviewProps) {
   const loaded = useFileState(drive, shown.entry.id);
 
-  if (!loaded || !lang) return null;
+  if (!loaded) return null;
 
   return (
     <ConflictBanner
