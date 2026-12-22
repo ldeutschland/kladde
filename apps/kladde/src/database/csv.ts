@@ -25,7 +25,7 @@ export async function importCsv(
   const [header, ...rows] = parsed.data;
 
   if (
-    parsed.errors.length ||
+    parsed.errors.some((error) => error.type !== "Delimiter") ||
     !header ||
     header.length > 101 ||
     rows.length > 10000 ||
