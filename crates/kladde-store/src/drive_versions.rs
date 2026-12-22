@@ -85,6 +85,14 @@ fn lineage(by_id: &Lineages, start: Uuid) -> Vec<Uuid> {
     found
 }
 
+fn replaced_at(revisions: &[Revision], replaced: &Revision) -> i64 {
+    revisions
+        .iter()
+        .filter(|later| later.base == Some(replaced.id))
+        .map(|later| later.at)
+        .fold(replaced.at, i64::max)
+}
+
 fn expired(revisions: &[Revision], heads: &[Uuid], retention: Retention, now_ms: i64) -> Vec<Uuid> {
     let cutoff = now_ms.saturating_sub(retention.days.saturating_mul(DAY_MS));
 
@@ -93,7 +101,9 @@ fn expired(revisions: &[Revision], heads: &[Uuid], retention: Retention, now_ms:
         .filter(|revision| !heads.contains(&revision.id))
         .enumerate()
         .filter(|(rank, revision)| {
-            retention.days == 0 || revision.at < cutoff || *rank as i64 >= retention.max
+            retention.days == 0
+                || replaced_at(revisions, revision) < cutoff
+                || *rank as i64 >= retention.max
         })
         .map(|(_, revision)| revision.id)
         .collect()
