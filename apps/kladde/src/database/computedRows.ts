@@ -86,8 +86,9 @@ export async function rowSnapshot(
   const computed = schema.some(
     (f) => f.type === "rollup" || f.type === "formula",
   );
-  const linked = [...scope.related.keys()].map(
-    (id) => rowCache(book, id).version,
+  const linked = [...scope.related].map(
+    ([id, related]) =>
+      rowCache(book, id).version + JSON.stringify(related.schema),
   );
   const key = [
     db.id,
