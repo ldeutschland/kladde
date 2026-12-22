@@ -470,15 +470,23 @@ async fn round(app: &AppHandle) {
             running.spawn(download_file(app.clone(), job));
         }
 
-        let Some(done) = running.join_next().await else {
-            return;
-        };
+        let may_start_more = running.len() < PARALLEL_FILES;
 
-        if let Ok(doc) = done {
-            busy.remove(&doc);
+        tokio::select! {
+            done = running.join_next() => {
+                let Some(done) = done else {
+                    return;
+                };
+
+                if let Ok(doc) = done {
+                    busy.remove(&doc);
+                }
+
+                announce(app);
+            }
+            () = WORK.notified(), if may_start_more => {}
+            () = tokio::time::sleep(until_next_retry(app)), if may_start_more => {}
         }
-
-        announce(app);
     }
 }
 
