@@ -33,6 +33,7 @@ import {
   recordRevision,
   validType,
 } from "./revisions";
+import { shortenedName } from "../files/download";
 import type { EditedFile } from "../viewer/viewing";
 
 export const DRIVE_TITLE = "Drive";
@@ -65,9 +66,8 @@ export function driveName(raw: string) {
     .replace(HIDDEN, "")
     .replaceAll("/", "-")
     .trim();
-  const name = [...cleaned].slice(0, MAX_NAME_CHARS).join("").trim();
 
-  return name || FALLBACK_NAME;
+  return shortenedName(cleaned, MAX_NAME_CHARS) || FALLBACK_NAME;
 }
 
 function boundedSize(value: unknown) {

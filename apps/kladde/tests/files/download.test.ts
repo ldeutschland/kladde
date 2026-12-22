@@ -72,6 +72,13 @@ describe("cleaning download names", () => {
     expect(cleanName("📎 Anhang")).toBe("_ Anhang");
   });
 
+  it("keeps the extension of a long name", () => {
+    const name = cleanName("ä".repeat(500) + ".pdf");
+
+    expect(name).toHaveLength(180);
+    expect(name.endsWith("ä.pdf")).toBe(true);
+  });
+
   it("limits the length to 180 characters", () => {
     expect(cleanName("a".repeat(500))).toHaveLength(180);
   });

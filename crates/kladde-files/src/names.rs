@@ -2,6 +2,7 @@ use std::{ops::RangeInclusive, path::Path};
 
 const FALLBACK: &str = "Kladde";
 const NAME_LIMIT: usize = 180;
+const EXTENSION_LIMIT: usize = 16;
 const INVISIBLE: [RangeInclusive<char>; 9] = [
     '\u{AD}'..='\u{AD}',
     '\u{61C}'..='\u{61C}',
@@ -47,6 +48,30 @@ fn dot_or_space(c: char) -> bool {
     c == '.' || c.is_whitespace()
 }
 
+fn cut(name: &str, limit: usize) -> &str {
+    &name[..name.floor_char_boundary(limit)]
+}
+
+fn shortened(name: &str) -> String {
+    if name.len() <= NAME_LIMIT {
+        return name.into();
+    }
+
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| extension.len() <= EXTENSION_LIMIT);
+
+    match extension {
+        Some(extension) => {
+            let stem = cut(name, NAME_LIMIT - extension.len() - 1);
+
+            format!("{}.{extension}", stem.trim_end_matches(dot_or_space))
+        }
+        None => cut(name, NAME_LIMIT).trim_end_matches(dot_or_space).into(),
+    }
+}
+
 fn defused(name: &str) -> String {
     let launchable = Path::new(name)
         .extension()
@@ -60,22 +85,13 @@ fn defused(name: &str) -> String {
 }
 
 pub fn clean_name(name: &str) -> String {
-    let mut cleaned = String::new();
-
-    for c in name.chars().map(visible) {
-        if cleaned.len() + c.len_utf8() > NAME_LIMIT {
-            break;
-        }
-
-        cleaned.push(c);
-    }
-
+    let cleaned: String = name.chars().map(visible).collect();
     let trimmed = cleaned.trim_matches(dot_or_space);
 
     if trimmed.is_empty() {
         FALLBACK.into()
     } else {
-        defused(trimmed)
+        defused(&shortened(trimmed))
     }
 }
 

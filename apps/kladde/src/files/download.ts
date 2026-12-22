@@ -2,8 +2,21 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { T } from "../locale/locale";
 import { command, fileBase64 } from "../platform/native";
 
+const NAME_LENGTH = 180;
+const EXTENSION = /\.[\p{L}\p{N}]{1,16}$/u;
+
+export function shortenedName(name: string, limit: number) {
+  const characters = [...name];
+
+  if (characters.length <= limit) return name;
+  const extension = EXTENSION.exec(name)?.[0] ?? "";
+  const stem = characters.slice(0, limit - [...extension].length).join("");
+
+  return stem.trimEnd() + extension;
+}
+
 export function cleanName(name: string) {
-  return name.replace(/[^\p{L}\p{N}_. ()-]/gu, "_").slice(0, 180);
+  return shortenedName(name.replace(/[^\p{L}\p{N}_. ()-]/gu, "_"), NAME_LENGTH);
 }
 
 function downloadInBrowser(name: string, blob: Blob) {

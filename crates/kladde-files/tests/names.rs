@@ -74,6 +74,17 @@ fn empty_or_blank_names_fall_back_to_kladde() {
 }
 
 #[test]
+fn long_names_keep_their_extension_and_stay_harmless() {
+    let long = "ä".repeat(NAME_LIMIT);
+    let pdf = clean_name(&format!("{long}.pdf"));
+
+    assert!(pdf.starts_with("ää") && pdf.ends_with("ä.pdf"), "{pdf}");
+    assert!(pdf.len() <= NAME_LIMIT);
+    assert!(clean_name(&format!("{long}.command")).ends_with(".command.txt"));
+    assert!(clean_name(&format!("{long}.{long}")).len() <= NAME_LIMIT);
+}
+
+#[test]
 fn long_names_are_cut_to_the_byte_limit_without_splitting_a_character() {
     assert_eq!(clean_name(&"a".repeat(NAME_LIMIT * 2)).len(), NAME_LIMIT);
     assert_eq!(clean_name(&"😀".repeat(NAME_LIMIT)).len(), NAME_LIMIT);
@@ -107,8 +118,9 @@ fn launchable_extensions_get_a_harmless_text_extension() {
 fn a_launchable_extension_exposed_by_the_length_cut_is_still_defused() {
     let launchable = ".command";
     let cut = clean_name(&format!(
-        "{}{launchable}.pdf",
-        "a".repeat(NAME_LIMIT - launchable.len())
+        "{}{launchable}.{}",
+        "a".repeat(NAME_LIMIT - launchable.len()),
+        "b".repeat(NAME_LIMIT)
     ));
 
     assert!(
