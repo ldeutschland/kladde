@@ -9,7 +9,7 @@ import {
   type ConfigContext,
 } from "../../src/database/databaseTools";
 import { functionNames } from "../../src/database/formula/functions";
-import { automations } from "../../src/database/rules";
+import { automations, type Automation } from "../../src/database/rules";
 import { fields } from "../../src/database/fields";
 import { type Field } from "../../src/database/types";
 import type { Notebook } from "../../src/notebook/notebook";
@@ -169,6 +169,24 @@ describe("automation input", () => {
     expect(
       run([{ field: "Preis", action: "copy", value: "Brutto" }]).actions,
     ).toEqual([{ field: "price", action: "copy", value: "gross" }]);
+  });
+
+  it("keeps the step of an automation from before there were several", () => {
+    const step = { field: "done", action: "stamp", value: "" } as const;
+    const old: Automation = {
+      id: "a",
+      name: "Alt",
+      enabled: true,
+      trigger: "create",
+      watch: "",
+      filters: [],
+      match: "all",
+      ...step,
+    };
+
+    expect(
+      automationFrom({ enabled: false }, schema, fakeBook(), old),
+    ).toMatchObject({ id: "a", enabled: false, actions: [step] });
   });
 });
 

@@ -22,6 +22,7 @@ import { functionNames } from "./formula/functions";
 import { storedValue } from "./formula/values";
 import {
   actionKinds,
+  automationSteps,
   needsValue,
   operators,
   stepError,
@@ -432,10 +433,11 @@ export function automationFrom(
   const filters = rawFilters
     ? rawFilters.map((f, i) => filterFrom(f, schema, i + 1))
     : (existing?.filters ?? []);
+  const keptActions = existing ? automationSteps(existing) : [];
   const rawActions = list(input.actions, "actions", STEP_LIMIT);
   const actions = rawActions
     ? rawActions.map((step, i) => stepFrom(step, schema, book, i + 1))
-    : (existing?.actions ?? []);
+    : keptActions;
 
   if (!actions.length) throw Error("actions needs at least one step");
   const enabled =
