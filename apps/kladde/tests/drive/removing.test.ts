@@ -5,6 +5,7 @@ const native = vi.hoisted(() => ({
   states: new Map<string, string>(),
   forgotten: [] as string[],
   batches: [] as number[],
+  asked: [] as unknown[],
   broken: false,
 }));
 
@@ -16,6 +17,7 @@ vi.mock("../../src/platform/native", () => ({
     const files = args.files as { doc: string }[];
 
     native.batches.push(files.length);
+    native.asked.push(args.onlyNew);
 
     return files.map((file) => [file.doc, native.states.get(file.doc)]);
   }),
@@ -85,6 +87,7 @@ beforeEach(() => {
   native.states.clear();
   native.forgotten.length = 0;
   native.batches.length = 0;
+  native.asked.length = 0;
   native.broken = false;
 });
 
@@ -107,6 +110,14 @@ describe("removing Drive items", () => {
     expect(listed.has(WAITING) || listed.has(EMPTY)).toBe(false);
     expect(listed.get(FOLDER)?.archived).toBe(7);
     expect(listed.get(SYNCED)?.archived).toBe(7);
+  });
+
+  it("only asks for new files that never reached the server", async () => {
+    const { drive } = fakeDrive([page(FOLDER, "folder"), file(SYNCED)]);
+
+    await removeItems(drive, [FOLDER], 7);
+
+    expect(native.asked).toEqual([true]);
   });
 
   it("keeps files that exist elsewhere or only here in the trash", async () => {
