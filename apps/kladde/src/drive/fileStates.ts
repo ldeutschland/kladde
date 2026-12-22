@@ -4,6 +4,7 @@ import { command } from "../platform/native";
 import type { FileTransfer } from "../files/transferPace";
 import { useTransfers } from "../files/useTransfers";
 import type { DriveItem } from "./drive";
+import { watchPins } from "./usePins";
 
 export type FileSync =
   "cloud" | "waiting" | "synced" | "local" | "uploading" | "downloading";
@@ -58,6 +59,7 @@ export function shownFiles(items: DriveItem[]) {
 export function useFileStates(drive: Notebook, items: DriveItem[]) {
   const { overview } = useTransfers();
   const [states, setStates] = useState(new Map<string, FileSync>());
+  const [asks, setAsks] = useState(0);
   const files = shownFiles(items);
   const asked = files.map((file) => file.doc + file.revision).join();
   const moving = overview.files
@@ -65,6 +67,8 @@ export function useFileStates(drive: Notebook, items: DriveItem[]) {
     .map((file) => file.direction + file.doc)
     .sort()
     .join();
+
+  useEffect(() => watchPins(() => setAsks((count) => count + 1)), []);
 
   useEffect(() => {
     let live = true;
@@ -78,7 +82,7 @@ export function useFileStates(drive: Notebook, items: DriveItem[]) {
     return () => {
       live = false;
     };
-  }, [drive, asked, moving]);
+  }, [drive, asked, moving, asks]);
 
   return withTransfers(states, overview.files, drive.id);
 }

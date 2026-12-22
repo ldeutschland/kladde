@@ -191,7 +191,13 @@ export function DriveOfflineSettings({ ask, t, lang }: OfflineProps) {
     });
 
     if (!wanted) return;
-    await clearDriveCache().then(reload, () => setFailed(true));
+    await clearDriveCache().then(
+      async () => {
+        announcePins();
+        await reload();
+      },
+      () => setFailed(true),
+    );
   };
 
   return (

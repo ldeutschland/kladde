@@ -32,16 +32,23 @@ export function announcePins() {
   window.dispatchEvent(new Event(CHANGED));
 }
 
+export function watchPins(listener: () => void) {
+  window.addEventListener(CHANGED, listener);
+
+  return () => window.removeEventListener(CHANGED, listener);
+}
+
 function subscribe(space: string, listener: () => void) {
   const refresh = () => void refreshPins(space).catch(() => undefined);
 
+  const unwatch = watchPins(refresh);
+
   listeners.add(listener);
-  window.addEventListener(CHANGED, refresh);
   refresh();
 
   return () => {
     listeners.delete(listener);
-    window.removeEventListener(CHANGED, refresh);
+    unwatch();
   };
 }
 
