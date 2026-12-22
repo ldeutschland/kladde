@@ -71,6 +71,12 @@ pub fn changed(space: Uuid) {
     }
 }
 
+pub fn recheck() {
+    if keeps_running() {
+        CHANGED.notify_one();
+    }
+}
+
 fn followed_space(app: &AppHandle, vault: &Vault, space: Uuid) -> Option<Uuid> {
     let kind = vault.read(app, |store| store.root_kind(space)).ok()?;
 

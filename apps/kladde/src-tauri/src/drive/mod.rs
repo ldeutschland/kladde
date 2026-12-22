@@ -115,6 +115,7 @@ pub fn adopt_drives(app: AppHandle, vault: State<Vault>) -> Result<Option<Adopti
         }
     }
 
+    finder::recheck();
     search_index::wake();
     live_watch::wake(&app);
     crate::sync::drive_sync::wake();
