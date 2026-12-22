@@ -106,10 +106,22 @@ function InlineDb({
   openPage: (id: string) => void;
 }) {
   const [db, set] = useState<Entry | null>(null);
+  const awaited = db?.id === id ? 0 : book.tick;
 
   useEffect(() => {
-    void book.load(id).then(set);
-  }, [book, id]);
+    let current = true;
+
+    void book
+      .load(id)
+      .catch(() => null)
+      .then((entry) => {
+        if (current && entry) set(entry);
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [book, id, awaited]);
   if (!db) return null;
   const page = book.pages.get(db.id);
 
