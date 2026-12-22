@@ -120,6 +120,9 @@ async function restorePage(book: Notebook, change: AiChange, page: Page) {
   await keepVersion(change.id, null, "restore");
   restoreContent(entry, { ...entry, doc: unpack(stored.data) });
   const { title, icon, parent, archived } = change.before;
+
+  if (Boolean(page.archived) !== Boolean(archived))
+    await book.trashBranch(change.id, archived);
   const reachable = mayMove(book.pages, change.id, parent);
 
   await book.change(change.id, {
