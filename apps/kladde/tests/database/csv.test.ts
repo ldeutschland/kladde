@@ -51,12 +51,18 @@ function fakeBook() {
   };
 }
 
+const titles = new Map([
+  ["r1", "Meier GmbH"],
+  ["r2", "Abel"],
+]);
+const exported = (rows: Row[], schema: Field[]) =>
+  csv(rows, schema, (id) => titles.get(id) ?? "");
 const parse = (text: string) => Papa.parse<string[]>(text).data;
 
 describe("csv export", () => {
   it("writes a title column followed by the schema in order", () => {
     const schema = [field("b", "Beta"), field("a", "Alpha")];
-    const text = csv([row("One", { a: "1", b: "2" })], schema);
+    const text = exported([row("One", { a: "1", b: "2" })], schema);
 
     expect(parse(text)).toEqual([
       ["Title", "Beta", "Alpha"],
@@ -65,7 +71,7 @@ describe("csv export", () => {
   });
 
   it("leaves missing values empty and ignores values outside the schema", () => {
-    const text = csv([row("One", { other: "secret" })], [field("a")]);
+    const text = exported([row("One", { other: "secret" })], [field("a")]);
 
     expect(parse(text)).toEqual([
       ["Title", "a"],
@@ -78,7 +84,7 @@ describe("csv export", () => {
     "neutralises the formula prefix in %j",
     (cell) => {
       const [, [title, value]] = parse(
-        csv([row(cell, { a: cell })], [field("a")]),
+        exported([row(cell, { a: cell })], [field("a")]),
       );
 
       expect(title).toBe("'" + cell);
@@ -86,8 +92,15 @@ describe("csv export", () => {
     },
   );
 
+  it("writes linked rows by their title and leaves out missing ones", () => {
+    const relation: Field = { ...field("a"), type: "relation" };
+    const text = exported([row("One", { a: "r1,r2,gone" })], [relation]);
+
+    expect(parse(text)[1]).toEqual(["One", "Meier GmbH, Abel"]);
+  });
+
   it("escapes formula prefixes in property names", () => {
-    const [header] = parse(csv([], [field("a", "=cmd")]));
+    const [header] = parse(exported([], [field("a", "=cmd")]));
 
     expect(header).toEqual(["Title", "'=cmd"]);
   });
@@ -96,7 +109,7 @@ describe("csv export", () => {
     const cell = '=HYPERLINK("http://x")\nnote';
     const value = "+SUM(A1)\r\nmore";
     const [, [title, property]] = parse(
-      csv([row(cell, { a: value })], [field("a")]),
+      exported([row(cell, { a: value })], [field("a")]),
     );
 
     expect(title).toBe("'" + cell);
@@ -106,7 +119,7 @@ describe("csv export", () => {
   it("round-trips quotes, separators, line breaks and unicode", () => {
     const tricky = 'He said "hi", then\nleft 👋 ä';
     const [, [title, value]] = parse(
-      csv([row(tricky, { a: "x;y,z" })], [field("a")]),
+      exported([row(tricky, { a: "x;y,z" })], [field("a")]),
     );
 
     expect(title).toBe(tricky);
@@ -144,7 +157,7 @@ describe("csv import", () => {
 
   it("reads its own export of a database without properties", async () => {
     const { book, added } = fakeBook();
-    const text = csv([row("Milk"), row("Bread, dark")], []);
+    const text = exported([row("Milk"), row("Bread, dark")], []);
     const db = await importCsv(book, "Shopping", text);
 
     expect([...fields(db).values()]).toEqual([]);

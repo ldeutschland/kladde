@@ -43,7 +43,7 @@ export function openDatabase(state: DatabaseState, active: View) {
     exportCsv: () =>
       download(
         db.doc.getMap("meta").get("title") + ".csv",
-        csv(result, schema),
+        csv(result, schema, state.scope.pageTitle),
         "text/csv",
       ),
   };

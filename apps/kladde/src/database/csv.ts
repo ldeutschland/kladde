@@ -1,15 +1,35 @@
 import { type Notebook } from "../notebook/notebook";
 import Papa from "papaparse";
+import { splitList } from "./compute";
 import { type Field, type Row } from "./types";
 import { addView, newField, validFieldName } from "./fields";
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 
-export function csv(rows: Row[], schema: Field[]) {
+function exportedValue(
+  row: Row,
+  field: Field,
+  titleOf: (id: string) => string,
+) {
+  const value = row.values[field.id] ?? "";
+
+  if (field.type !== "relation") return value;
+
+  return splitList(value).map(titleOf).filter(Boolean).join(", ");
+}
+
+export function csv(
+  rows: Row[],
+  schema: Field[],
+  titleOf: (id: string) => string,
+) {
   return Papa.unparse(
     [
       ["Title", ...schema.map((f) => f.name)],
-      ...rows.map((r) => [r.title, ...schema.map((f) => r.values[f.id] ?? "")]),
+      ...rows.map((r) => [
+        r.title,
+        ...schema.map((f) => exportedValue(r, f, titleOf)),
+      ]),
     ],
     { escapeFormulae: FORMULA_START },
   );

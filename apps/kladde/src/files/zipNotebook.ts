@@ -19,6 +19,7 @@ async function pageExport(book: Notebook, page: Page, entry: Entry) {
   return csv(
     await computedRows(book, entry),
     Array.from(fields(entry).values()),
+    (id) => book.pages.get(id)?.title ?? "",
   );
 }
 

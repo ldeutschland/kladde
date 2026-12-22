@@ -98,9 +98,9 @@ describe("Notebook integrity", () => {
     ).toHaveLength(5000);
   });
   it("escapes spreadsheet formula injection and rejects executable URLs", () => {
-    expect(csv([{ id: "a", title: "=SUM(A1)", values: {} }], [])).toContain(
-      "'=SUM",
-    );
+    expect(
+      csv([{ id: "a", title: "=SUM(A1)", values: {} }], [], () => ""),
+    ).toContain("'=SUM");
     expect(() =>
       validValue(
         { id: "u", name: "link", type: "url", options: [] },
