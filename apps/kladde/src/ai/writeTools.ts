@@ -8,6 +8,7 @@ import {
 import { emojiIcon, pageBlocks, styleCallouts } from "../notebook/pageMarkdown";
 import { addView, fields, views } from "../database/fields";
 import { layouts, type Layout } from "../database/types";
+import { removeField } from "../databaseView/viewEdits";
 import type { FormulaPreview } from "../database/databaseTools";
 import { MARKDOWN_LENGTH } from "./toolCatalog";
 import { listArg, objectArg, textArg, type ToolArgs } from "./toolArguments";
@@ -139,7 +140,7 @@ async function updateSchema({ run, entry, args, outcome }: ExistingWrite) {
   }
 
   for (const id of listArg(args.remove ?? []))
-    fields(entry).delete(textArg(id));
+    removeField(entry, Array.from(views(entry).values()), textArg(id));
   outcome.formulas.push(...(await checkFormulas(run, entry, touched)));
 }
 
