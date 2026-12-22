@@ -1,7 +1,12 @@
-use crate::{Error, Store, merge::restored, revert::revert, uuid_col};
+use crate::{
+    Error, Store,
+    merge::{full_state, restored},
+    revert::revert,
+    uuid_col,
+};
+
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
-use yrs::{ReadTxn, Transact};
 
 const FORGET_PENDING_PUSHES: &str = "DELETE FROM private_state WHERE substr(id,1,5)='wire:'";
 const MARK_EVERY_NOTE: &str = "INSERT OR IGNORE INTO restored_notes SELECT id FROM notes";
@@ -117,8 +122,6 @@ fn undo_since(restored_state: &[u8], live_state: &[u8]) -> Option<Vec<u8>> {
     }
 
     let live = restored(live_state).ok()?;
-    let seen = live.transact().state_vector();
 
-    revert(&live, &restored(restored_state).ok()?)
-        .then(|| live.transact().encode_state_as_update_v1(&seen))
+    revert(&live, &restored(restored_state).ok()?).then(|| full_state(&live))
 }
