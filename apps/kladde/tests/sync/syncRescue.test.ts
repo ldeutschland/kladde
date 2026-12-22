@@ -146,6 +146,18 @@ describe("rescue after a deletion elsewhere", () => {
     expect(book.pages.has(draft.id)).toBe(false);
   });
 
+  it("keeps one copy of a page when two syncs report it at once", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const page = book.add("Reise");
+
+    await book.flush();
+    native.report = { rescue: [page.id] };
+    const runs = await Promise.all([syncBook(book), syncBook(book)]);
+
+    expect(copiesOf(book, page.id)).toHaveLength(1);
+    expect(runs.map((run) => run.recovered)).toEqual([["Reise"], []]);
+  });
+
   it("drops a removed page without unsaved changes", async () => {
     const book = await Notebook.create("Notizbuch");
     const page = book.add("erledigt");

@@ -73,6 +73,23 @@ describe("saving", () => {
     expect(book.error).toBe("");
     expect(bad.rev).toBe(1);
   });
+
+  it("keeps showing the problem of a refused page while others are saved", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const bad = book.add("zu groß");
+    const good = book.add("normal");
+
+    native.refused.add(bad.id);
+    await expect(book.flush()).rejects.toThrow("Invalid notebook data");
+    good.doc.getMap("meta").set("text", "weiter getippt");
+    await book.flush();
+    expect(good.rev).toBe(2);
+    expect(book.error).toContain("Invalid notebook data");
+    book.release(bad.id);
+    good.doc.getMap("meta").set("text", "noch mehr");
+    await book.flush();
+    expect(book.error).toBe("");
+  });
 });
 
 describe("titles", () => {
@@ -85,6 +102,18 @@ describe("titles", () => {
 
     expect(book.pages.get(page.id)?.title).toBe("x".repeat(MAX_TITLE - 1));
     expect(book.title).toBe("a" + "📚".repeat(MAX_TITLE / 2 - 1));
+    expect(native.sent.join("")).not.toMatch(LONE_HALF);
+  });
+
+  it("keep the extension of a long file name in the Drive", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const file = drive.add("x".repeat(300) + ".pdf", "file");
+    const icon = drive.add("📚".repeat(300) + ".png", "file");
+
+    await drive.flush();
+
+    expect(drive.pages.get(file.id)?.title).toBe("x".repeat(251) + ".pdf");
+    expect(drive.pages.get(icon.id)?.title).toBe("📚".repeat(251) + ".png");
     expect(native.sent.join("")).not.toMatch(LONE_HALF);
   });
 

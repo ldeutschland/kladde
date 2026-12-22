@@ -36,6 +36,13 @@ vi.mock("../../src/platform/native", () => ({
   }),
 }));
 
+const saved = vi.hoisted(() => [] as unknown[][]);
+
+vi.mock("../../src/files/download", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  download: async (...file: unknown[]) => void saved.push(file),
+}));
+
 vi.mock("../../src/notebook/content", async (importOriginal) =>
   (await import("../support/plainContent")).plainContent(
     await importOriginal(),
@@ -47,6 +54,7 @@ const { writeMarkdown, markdown } = await import("../../src/notebook/content");
 const { addView, fields, newField } = await import("../../src/database/fields");
 const { zipNotebook } = await import("../../src/files/zipNotebook");
 const { importFiles } = await import("../../src/files/importFiles");
+const { exportPage } = await import("../../src/workspace/commands");
 
 type Book = Awaited<ReturnType<typeof Notebook.create>>;
 
@@ -155,6 +163,23 @@ describe("exporting a notebook as zip", () => {
     expect(lines).toEqual([
       `"'=HYPERLINK(""http://x"")","'+1"`,
       `"'@SUM(A1)","'-2"`,
+    ]);
+  });
+});
+
+describe("exporting a single page", () => {
+  it("writes a page as markdown and a database with its rows as CSV", async () => {
+    const book = await Notebook.create("Notizbuch");
+    const note = page(book, "Plan", "Erster Absatz");
+    const db = database(book, "Aufgaben", [["Einkaufen", "offen"]]);
+    const t = (key: string) => key;
+
+    await exportPage(book, t, book.pages.get(note.id)!);
+    await exportPage(book, t, book.pages.get(db.id)!);
+
+    expect(saved).toEqual([
+      ["Plan.md", "Erster Absatz", "text/markdown"],
+      ["Aufgaben.csv", "Title,Status\r\nEinkaufen,offen", "text/csv"],
     ]);
   });
 });
