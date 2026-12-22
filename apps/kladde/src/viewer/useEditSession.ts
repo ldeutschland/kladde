@@ -28,7 +28,11 @@ export function useEditSession<S>(initial: S, props: ViewerProps) {
       setEditing(true);
     },
     async leave() {
-      if (await mayDiscard()) setEditing(false);
+      const left = await mayDiscard();
+
+      if (left) setEditing(false);
+
+      return left;
     },
     async requestClose() {
       if (await mayDiscard()) close();

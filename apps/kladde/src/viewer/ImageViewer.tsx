@@ -90,6 +90,9 @@ function useImageViewer(props: ViewerProps) {
   const session = {
     ...edits,
     history: endingCrop(edits.history, crop.cancel),
+    leave: async () => {
+      if (await edits.leave()) crop.cancel();
+    },
   };
   const { image, waiting } = useLoadedImage(props);
   const source = useMemo(
@@ -255,6 +258,7 @@ export function ImageViewer(props: ViewerProps) {
           viewer={props}
           session={session}
           saving={viewer.saver.saving}
+          savable={!crop.frame}
           editable={!!image && !props.target.readOnly}
           edit={() => session.start(BLANK)}
           save={async (copy) => {

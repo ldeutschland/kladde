@@ -146,6 +146,7 @@ export function EditActions({
   t,
   saving,
   changed,
+  savable,
   canRedo,
   undo,
   redo,
@@ -156,6 +157,7 @@ export function EditActions({
   t: T;
   saving: boolean;
   changed: boolean;
+  savable: boolean;
   canRedo: boolean;
   undo: () => void;
   redo: () => void;
@@ -189,7 +191,7 @@ export function EditActions({
       {copyable && (
         <button
           className="viewertext"
-          disabled={!changed || saving}
+          disabled={!savable || saving}
           onClick={() => save(true)}
         >
           {t("saveCopy")}
@@ -197,7 +199,7 @@ export function EditActions({
       )}
       <button
         className="primary"
-        disabled={!changed || saving}
+        disabled={!savable || saving}
         onClick={() => save(false)}
       >
         {saving ? t("saving") : t("save")}

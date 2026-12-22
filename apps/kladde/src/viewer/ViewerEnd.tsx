@@ -11,13 +11,14 @@ interface SessionState {
     undo: () => void;
     redo: () => void;
   };
-  leave: () => Promise<void>;
+  leave: () => Promise<unknown>;
 }
 
 export function ViewerEnd({
   viewer,
   session,
   saving,
+  savable,
   editable,
   edit,
   save,
@@ -26,6 +27,7 @@ export function ViewerEnd({
   viewer: ViewerProps;
   session: SessionState;
   saving: boolean;
+  savable: boolean;
   editable: boolean;
   edit: () => void;
   save: (copy: boolean) => Promise<void>;
@@ -41,6 +43,7 @@ export function ViewerEnd({
         copyable={!viewer.mobile && !viewer.newVersion}
         saving={saving}
         changed={history.changed}
+        savable={savable && history.changed}
         canRedo={history.canRedo}
         undo={history.undo}
         redo={history.redo}
