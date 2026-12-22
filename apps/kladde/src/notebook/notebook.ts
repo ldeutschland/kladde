@@ -5,6 +5,8 @@ import { command } from "../platform/native";
 import { Pages } from "./pageIndex";
 import { clippedText } from "./clippedText";
 
+export const AUTOMATION_ORIGIN = "automation";
+
 export type RootKind = "workspace" | "drive";
 export type Kind =
   RootKind | "page" | "database" | "row" | "chat" | "index" | "folder" | "file";

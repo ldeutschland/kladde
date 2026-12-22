@@ -1,4 +1,8 @@
-import type { Entry, Notebook } from "../notebook/notebook";
+import {
+  AUTOMATION_ORIGIN,
+  type Entry,
+  type Notebook,
+} from "../notebook/notebook";
 import { type Field, type FieldType, type Rule, type Row } from "./types";
 import { computeScope } from "./computedRows";
 import { fields } from "./fields";
@@ -502,7 +506,7 @@ export function assignFreshIds(db: Entry, entry: Entry) {
   entry.doc.transact(() => {
     for (const field of autoIdFields(db))
       props.set(field.id, nextCounter(db, field.id));
-  }, "automation");
+  }, AUTOMATION_ORIGIN);
 }
 
 export async function numberRows(book: Notebook, db: Entry, fieldId: string) {
@@ -517,7 +521,7 @@ export async function numberRows(book: Notebook, db: Entry, fieldId: string) {
     next++;
     entry.doc.transact(
       () => entry.doc.getMap("properties").set(fieldId, String(next)),
-      "automation",
+      AUTOMATION_ORIGIN,
     );
   }
 
@@ -705,5 +709,5 @@ export function applyAutomations(
     for (const [id, value] of updates) {
       if ((props.get(id) ?? "") !== value) props.set(id, value);
     }
-  }, "automation");
+  }, AUTOMATION_ORIGIN);
 }

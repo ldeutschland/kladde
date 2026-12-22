@@ -1,4 +1,8 @@
-import { type Entry, type Notebook } from "../notebook/notebook";
+import {
+  AUTOMATION_ORIGIN,
+  type Entry,
+  type Notebook,
+} from "../notebook/notebook";
 import { splitList } from "./compute";
 
 export async function rowEntries(book: Notebook, db: Entry) {
@@ -24,7 +28,9 @@ export async function renameOption(
     const chosen = splitList(props.get(fieldId) ?? "");
 
     if (!chosen.includes(from)) continue;
-    props.set(fieldId, chosen.map((v) => (v === from ? to : v)).join(","));
+    const renamed = chosen.map((v) => (v === from ? to : v)).join(",");
+
+    entry.doc.transact(() => props.set(fieldId, renamed), AUTOMATION_ORIGIN);
   }
 
   await book.flush();

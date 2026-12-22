@@ -1,4 +1,10 @@
-import { Notebook, createdAt, type Entry, type Page } from "./notebook";
+import {
+  AUTOMATION_ORIGIN,
+  Notebook,
+  createdAt,
+  type Entry,
+  type Page,
+} from "./notebook";
 import { blocks, blockEditor } from "./content";
 import { blocksToYXmlFragment } from "@blocknote/core/yjs";
 import { copyFile } from "../files/attachments";
@@ -154,9 +160,11 @@ async function copyFiles(plan: CopyPlan, created: Copies) {
 }
 
 function copyMaps(original: Entry, copy: Entry, ids: Map<string, string>) {
-  for (const name of COPIED_MAPS)
-    for (const [key, value] of original.doc.getMap(name))
-      copy.doc.getMap(name).set(key, replaceRefs(value, ids));
+  copy.doc.transact(() => {
+    for (const name of COPIED_MAPS)
+      for (const [key, value] of original.doc.getMap(name))
+        copy.doc.getMap(name).set(key, replaceRefs(value, ids));
+  }, AUTOMATION_ORIGIN);
 }
 
 function copyRowOrder(original: Entry, copy: Entry, ids: Map<string, string>) {

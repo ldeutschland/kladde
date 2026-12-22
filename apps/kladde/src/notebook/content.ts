@@ -4,7 +4,7 @@ import {
   blocksToYXmlFragment,
   yXmlFragmentToBlocks,
 } from "@blocknote/core/yjs";
-import type { Entry, Notebook } from "./notebook";
+import { AUTOMATION_ORIGIN, type Entry, type Notebook } from "./notebook";
 import type { T } from "../locale/locale";
 import { isValidLink } from "./links";
 import { pageLinkSpec, setPageLinkContext } from "../editor/pageLinkSpec";
@@ -67,7 +67,7 @@ export function restoreContent(target: Entry, previous: Entry) {
       restoreMap(target.doc.getMap(name), previous.doc.getMap(name));
     addMissing(target.doc.getMap("files"), previous.doc.getMap("files"));
     replaceBlocks(target, saved);
-  });
+  }, AUTOMATION_ORIGIN);
 }
 
 type Parsed = ReturnType<BlockNoteEditor["tryParseMarkdownToBlocks"]>;
