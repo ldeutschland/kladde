@@ -79,7 +79,7 @@ export const eager: Record<string, [number, number, Eager]> = {
   replace: [
     3,
     3,
-    ([x, a, b]) => limitText(toText(x).replace(toText(a), toText(b))),
+    ([x, a, b]) => limitText(toText(x).replace(toText(a), () => toText(b))),
   ],
   replaceall: [
     3,

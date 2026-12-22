@@ -55,6 +55,14 @@ describe("formulas", () => {
     expect(runFormula("not true or 1 = 1 and 2 <> 3", values)).toBe(true);
   });
 
+  it("inserts a replacement with dollar signs as it is", () => {
+    const values = scope({});
+
+    expect(runFormula('replace("Preis: X", "X", "$$5 $&")', values)).toBe(
+      "Preis: $$5 $&",
+    );
+  });
+
   it("takes and, or and not as operators, functions and methods", () => {
     const values = scope({ A: true, B: false });
 
