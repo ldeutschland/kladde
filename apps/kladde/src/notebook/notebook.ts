@@ -228,6 +228,37 @@ const THROTTLED_EDIT_INTERVAL_MS = 5000;
 const MODIFIED = "Notebook was modified";
 const REFUSED = "Invalid notebook data";
 
+export function branchOf(
+  pages: Pick<ReadonlyMap<string, Page>, "get" | "values">,
+  id: string,
+) {
+  const root = pages.get(id);
+
+  if (!root) return [];
+  const children = new Map<string, string[]>();
+
+  for (const p of pages.values()) {
+    if (!p.parent || p.archived !== root.archived) continue;
+    const list = children.get(p.parent) ?? [];
+
+    list.push(p.id);
+    children.set(p.parent, list);
+  }
+
+  const pending = [id],
+    seen = new Set<string>();
+
+  for (let i = 0; i < pending.length; i++) {
+    const target = pending[i];
+
+    if (seen.has(target)) continue;
+    seen.add(target);
+    pending.push(...(children.get(target) ?? []));
+  }
+
+  return [...seen];
+}
+
 export class Notebook {
   entries = new Map<string, Entry>();
   private rowChanges = new Map<string, Set<string>>();
@@ -441,31 +472,7 @@ export class Notebook {
     this.dirty.add(id);
   }
   branch(id: string) {
-    const root = this.pages.get(id);
-
-    if (!root) return [];
-    const children = new Map<string, string[]>();
-
-    for (const p of this.pages.values()) {
-      if (!p.parent || p.archived !== root.archived) continue;
-      const list = children.get(p.parent) ?? [];
-
-      list.push(p.id);
-      children.set(p.parent, list);
-    }
-
-    const pending = [id],
-      seen = new Set<string>();
-
-    for (let i = 0; i < pending.length; i++) {
-      const target = pending[i];
-
-      if (seen.has(target)) continue;
-      seen.add(target);
-      pending.push(...(children.get(target) ?? []));
-    }
-
-    return [...seen];
+    return branchOf(this.pages, id);
   }
   release(id: string) {
     this.entries.delete(id);

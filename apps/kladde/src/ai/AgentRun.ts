@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import {
   Notebook,
+  branchOf,
   freshPage,
   type Entry,
   type Page,
@@ -46,8 +47,10 @@ export interface Draft {
 
 type UndoScope = ConstructorParameters<typeof Y.UndoManager>[0];
 
+type TrashPlan = Map<string, string[]>;
+
 function movesToTrash({ page, original }: Draft) {
-  return !!page.archived && !!original && !original.archived;
+  return !!page.archived && !original?.archived;
 }
 
 function trackedScopes(live: Entry): UndoScope {
@@ -301,7 +304,7 @@ export class AgentRun {
 
     try {
       result = await writeTool(this, name, args, pages);
-      if (this.mode === "auto") await this.checkTrash(this.waiting());
+      if (this.mode === "auto") await this.checkedTrash(this.waiting());
     } catch (error) {
       this.changes = previous;
       throw error;
@@ -319,12 +322,12 @@ export class AgentRun {
 
     if (!changes.length) return;
     for (const draft of changes) this.checkReviewable(draft, changes);
-    await this.checkTrash(changes);
+    const trash = await this.checkedTrash(changes);
     await this.recordOriginals(changes);
-    this.trackListings(changes);
+    this.trackListings(changes, trash);
     changes.sort((a, b) => Number(movesToTrash(a)) - Number(movesToTrash(b)));
     for (const draft of changes)
-      this.applyDraft(draft, rejectedBlocks?.get(draft.page.id));
+      this.applyDraft(draft, trash, rejectedBlocks?.get(draft.page.id));
     await this.book.flush();
     for (const draft of changes)
       if (draft.live?.kind === "database") await this.numberNewIds(draft.live);
@@ -363,23 +366,35 @@ export class AgentRun {
   private waiting() {
     return [...this.changes.values()].filter((draft) => !draft.applied);
   }
-  private async checkTrash(changes: Draft[]) {
-    if (!changes.some(movesToTrash)) return;
+  private plannedTrash(changes: Draft[]): TrashPlan {
+    const pages = new Map(this.book.pages);
+
+    for (const { page, original } of changes)
+      pages.set(page.id, { ...page, archived: original?.archived ?? null });
+
+    return new Map(
+      changes.filter(movesToTrash).map(({ page: { id } }) => {
+        const inside = branchOf(pages, id).filter((other) => other !== id);
+
+        return [id, inside];
+      }),
+    );
+  }
+  private async checkedTrash(changes: Draft[]): Promise<TrashPlan> {
+    if (!changes.some(movesToTrash)) return new Map();
     await this.book.pages.whole();
+    const plan = this.plannedTrash(changes);
     const excluded = this.exclusions();
-    const locked = changes
-      .flatMap((draft) => this.pagesInside(draft))
-      .some(({ id }) => excluded(id) || aiProtected(this.book, id));
+    const locked = [...plan.values()]
+      .flat()
+      .some((id) => excluded(id) || aiProtected(this.book, id));
 
     if (locked) throw Error(HOLDS_LOCKED_PAGES);
-  }
-  private pagesInside(draft: Draft) {
-    if (!movesToTrash(draft)) return [];
 
-    return this.book
-      .branch(draft.page.id)
-      .filter((id) => id !== draft.page.id)
-      .flatMap((id) => this.book.pages.get(id) ?? []);
+    return plan;
+  }
+  private storedPages(ids: string[]) {
+    return ids.flatMap((id) => this.book.pages.get(id) ?? []);
   }
   private trashInside(pages: Page[], archived: number | null) {
     const updated = Date.now();
@@ -395,9 +410,12 @@ export class AgentRun {
       if (draft.original) draft.original = { ...page };
     }
   }
-  private trackListings(changes: Draft[]) {
+  private trackListings(changes: Draft[], trash: TrashPlan) {
     const listings = changes
-      .flatMap((draft) => [draft.page, ...this.pagesInside(draft)])
+      .flatMap(({ page }) => [
+        page,
+        ...this.storedPages(trash.get(page.id) ?? []),
+      ])
       .flatMap((page) => this.book.pages.mapsFor(page));
 
     for (const listing of new Set(listings)) {
@@ -421,11 +439,14 @@ export class AgentRun {
 
     return live;
   }
-  private applyDraft(draft: Draft, rejected: Set<string> | undefined) {
+  private applyDraft(
+    draft: Draft,
+    trash: TrashPlan,
+    rejected: Set<string> | undefined,
+  ) {
     if (draft.live && rejected?.size)
       keepOriginalBlocks(draft.live, draft.copy, rejected);
     const live = this.liveEntry(draft);
-    const inside = this.pagesInside(draft);
     const meta = draft.copy.doc.getMap("meta");
 
     this.undos.push(this.undoManager(trackedScopes(live)));
@@ -438,7 +459,10 @@ export class AgentRun {
       this.origin,
     );
     this.book.pages.set(draft.page.id, { ...draft.page }, this.origin);
-    this.trashInside(inside, draft.page.archived);
+    this.trashInside(
+      this.storedPages(trash.get(draft.page.id) ?? []),
+      draft.page.archived,
+    );
     this.book.dirty.add(live.id);
     draft.before = this.describe(live);
     draft.original = { ...draft.page };
