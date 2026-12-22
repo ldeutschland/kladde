@@ -319,9 +319,12 @@ pub(super) async fn erase_unreferenced(relay: &App, account: Uuid, files: Vec<Uu
 mod tests {
     use super::*;
     use crate::test_relay::{Member, TEST_BLOB_LIMIT, TEST_QUOTA, start};
+    use ed25519_dalek::{Signer, SigningKey};
+    use rand::rngs::OsRng;
 
     const BLOB: &[u8] = &[5; 6000];
     const KEYS: &[u8] = &[1; 64];
+    const PASSWORD: &[u8] = b"test-only-long-password";
 
     #[tokio::test]
     #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
@@ -401,6 +404,71 @@ mod tests {
             StatusCode::PRECONDITION_FAILED
         );
         drop(tx);
+        relay.finish().await;
+    }
+
+    fn new_record(relay: &App) -> Vec<u8> {
+        let started = ClientRegistration::<Suite>::start(&mut OsRng, PASSWORD).unwrap();
+        let reply =
+            ServerRegistration::<Suite>::start(&relay.setup, started.message, b"member").unwrap();
+        let parameters = ClientRegistrationFinishParameters::default();
+        let finished = started
+            .state
+            .finish(&mut OsRng, PASSWORD, reply.message, parameters)
+            .unwrap();
+
+        finished.message.serialize().to_vec()
+    }
+
+    fn signed_reset(
+        relay: &App,
+        phrase: &SigningKey,
+        bundle: AccountBundle,
+        spaces: Vec<(Uuid, Vec<u8>)>,
+    ) -> Vec<u8> {
+        let nonce = open_challenge(relay, Challenge::Rekey(bundle.account)).unwrap();
+        let mut reset = Reset {
+            login_ticket: None,
+            nonce,
+            record: new_record(relay),
+            bundle,
+            spaces,
+            proof: Vec::new(),
+            closings: Vec::new(),
+        };
+
+        let message = encode(&(
+            b"kladde/v1/rekey",
+            reset.nonce,
+            &reset.login_ticket,
+            &reset.record,
+            &reset.bundle,
+            &reset.spaces,
+        ))
+        .unwrap();
+
+        reset.proof = phrase.sign(&message).to_bytes().to_vec();
+
+        serde_json::to_vec(&reset).unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn a_password_change_waits_for_a_device_that_is_syncing() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let phrase = SigningKey::generate(&mut OsRng);
+        let bundle = relay
+            .open_account(&owner, phrase.verifying_key().to_bytes())
+            .await;
+        let mut headers = kladde_protocol::compat::client_headers().to_vec();
+
+        headers.push(("content-type", "application/json".into()));
+        let spaces = vec![(keyed_space(&relay, &owner).await, KEYS.to_vec())];
+        let reset = signed_reset(&relay.app, &phrase, bundle, spaces);
+        let request = relay.call("POST", "/v1/recovery/finish", &headers, &reset);
+
+        assert_eq!(relay.synced_during(&owner, request).await.status, 200);
         relay.finish().await;
     }
 

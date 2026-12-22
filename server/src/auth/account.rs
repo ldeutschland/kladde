@@ -230,4 +230,23 @@ mod tests {
         );
         relay.finish().await;
     }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn removing_a_notebook_waits_for_a_device_that_is_syncing() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+
+        relay.open_account(&owner, [0; 32]).await;
+        let space = relay.own_space(&owner).await;
+        let path = format!("/v1/workspaces/{space}");
+        let mut headers = owner.headers();
+
+        headers.push(owner.signed(&remove_space_message(owner.account, space).unwrap()));
+        let request = relay.call("DELETE", &path, &headers, &[]);
+
+        assert_eq!(relay.synced_during(&owner, request).await.status, 204);
+        assert!(!listed(&relay, &owner.headers()).await.contains(&space));
+        relay.finish().await;
+    }
 }

@@ -687,4 +687,29 @@ mod tests {
         assert_eq!(relay.counters(owner.account).await, (CHARGED, 1));
         relay.finish().await;
     }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn unreadable_storage_is_reported_as_a_fault_of_the_relay() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let space = relay.own_space(&owner).await;
+        let id = Uuid::new_v4();
+
+        assert_eq!(relay.upload(&owner, space, id, BLOB).await, 201);
+        let stored = relay.stored_file(owner.account, id);
+        let shelf = stored.parent().unwrap();
+
+        std::fs::remove_dir_all(shelf).unwrap();
+        std::fs::write(shelf, b"no folder").unwrap();
+        let listing = format!("/v1/spaces/{space}/blobs");
+        let listed = relay.call("GET", &listing, &owner.headers(), &[]).await;
+
+        assert_eq!(listed.status, 500);
+        assert_eq!(head(&relay, &owner, space, id).await.status, 500);
+        assert_eq!(relay.upload(&owner, space, id, BLOB).await, 500);
+        assert_eq!(erase(&relay, &owner, space, id).await, 500);
+        assert_eq!(relay.counters(owner.account).await, (CHARGED, 1));
+        relay.finish().await;
+    }
 }

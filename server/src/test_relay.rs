@@ -5,7 +5,7 @@ use crate::{
 
 use ed25519_dalek::{Signer, SigningKey};
 use kladde_crypto::opaque::{ServerSetup, Suite};
-use kladde_protocol::account::PROOF_HEADER;
+use kladde_protocol::account::{AccountBundle, PROOF_HEADER};
 use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
 use sqlx_core::{query::query, raw_sql::raw_sql, row::Row, sql_str::AssertSqlSafe};
@@ -267,6 +267,27 @@ impl Relay {
             .unwrap();
     }
 
+    pub async fn open_account(&self, owner: &Member, recovery_public: [u8; 32]) -> AccountBundle {
+        let bundle = AccountBundle {
+            version: 1,
+            ksf: 1,
+            account: owner.account,
+            space: self.own_space(owner).await,
+            identity: owner.identity.verifying_key().to_bytes(),
+            recovery_public,
+            keys: vec![1; 64],
+        };
+
+        query("INSERT INTO key_blobs(account,bundle) VALUES($1,$2)")
+            .bind(owner.account)
+            .bind(kladde_protocol::encode(&bundle).unwrap())
+            .execute(&self.app.pool)
+            .await
+            .unwrap();
+
+        bundle
+    }
+
     async fn until_a_request_waits(&self) {
         for _ in 0..BLOCKED_CHECKS {
             let waiting = query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")
@@ -295,6 +316,27 @@ impl Relay {
         };
 
         tokio::join!(request, commit).0
+    }
+
+    pub async fn synced_during<T>(&self, member: &Member, request: impl Future<Output = T>) -> T {
+        let mut tx = self.app.pool.begin().await.unwrap();
+
+        query("UPDATE workspaces SET mark=mark+1 WHERE owner=$1")
+            .bind(member.account)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let sync = async {
+            self.until_a_request_waits().await;
+            query("UPDATE accounts SET used=used WHERE id=$1")
+                .bind(member.account)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        };
+
+        tokio::join!(request, sync).0
     }
 
     pub async fn signed_out_during<T>(
