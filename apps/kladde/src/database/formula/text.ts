@@ -1,5 +1,5 @@
 import { limitList } from "./lists";
-import { limitText, toNumber, toText, type Value } from "./values";
+import { limitText, listText, toNumber, toText, type Value } from "./values";
 
 export function textContains(text: Value, part: Value) {
   const needle = toText(part).toLocaleLowerCase();
@@ -12,16 +12,16 @@ export function textContains(text: Value, part: Value) {
 
 export function joined(first: Value, rest: Value[]) {
   if (Array.isArray(first))
-    return limitText(first.map(toText).join(toText(rest[0] ?? ", ")));
+    return limitText(listText(first, toText(rest[0] ?? ", ")));
 
-  return limitText(rest.map(toText).join(toText(first)));
+  return limitText(listText(rest, toText(first)));
 }
 
 export function concatenated(args: Value[]) {
   if (args.some(Array.isArray))
     return limitList(args.flatMap((arg) => (Array.isArray(arg) ? arg : [arg])));
 
-  return limitText(args.map(toText).join(""));
+  return limitText(listText(args, ""));
 }
 
 export function sliced(value: Value, start: Value, end: Value | undefined) {

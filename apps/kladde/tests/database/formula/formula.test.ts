@@ -40,6 +40,18 @@ const computeScope: ComputeScope = {
 };
 
 describe("formulas", () => {
+  it("refuses lists that grow with every nesting", () => {
+    let nested: Value = "x";
+
+    for (let level = 0; level < 24; level++) nested = [nested, nested];
+    const started = performance.now();
+
+    expect(() =>
+      runFormula('lower(prop("Liste"))', scope({ Liste: nested })),
+    ).toThrow(FormulaError);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("calculates with precedence, text and conditions", () => {
     const values = scope({ Preis: 19.99, Menge: 3, Bezahlt: true });
 

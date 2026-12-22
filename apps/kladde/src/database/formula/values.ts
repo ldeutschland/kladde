@@ -1,6 +1,7 @@
 import { FormulaError } from "./errors";
 
 const MAX_TEXT = 8192;
+const MAX_LIST_TEXT = 65_536;
 
 export interface RowRef {
   row: string;
@@ -40,10 +41,21 @@ export function toNumber(value: Value): number {
   return number;
 }
 
+export function listText(values: Value[], separator = ", ") {
+  let text = "";
+
+  for (const [index, value] of values.entries()) {
+    text += (index ? separator : "") + toText(value);
+    if (text.length > MAX_LIST_TEXT) throw new FormulaError("tooComplex");
+  }
+
+  return text;
+}
+
 export function toText(value: Value): string {
   if (value === null) return "";
   if (typeof value === "number") return String(cleanNumber(value));
-  if (Array.isArray(value)) return value.map(toText).join(", ");
+  if (Array.isArray(value)) return listText(value);
   if (isRow(value)) return value.title;
 
   return String(value);
