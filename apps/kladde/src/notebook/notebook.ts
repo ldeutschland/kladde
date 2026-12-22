@@ -440,6 +440,9 @@ export class Notebook {
 
     return e;
   }
+  skipAutomations(id: string) {
+    this.rowChanges.delete(id);
+  }
   async change(
     id: string,
     patch: Partial<

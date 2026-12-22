@@ -132,6 +132,7 @@ function createCopies(plan: CopyPlan, move: boolean): Copies {
     const parent = copyParent(plan, page);
 
     created.set(page.id, destination.add(page.title, page.kind, parent, id));
+    destination.skipAutomations(id);
     destination.pages.set(id, {
       ...page,
       id,
