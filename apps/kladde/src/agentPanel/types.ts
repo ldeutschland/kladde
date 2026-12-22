@@ -10,6 +10,8 @@ export interface Item {
   error?: string;
   sources?: WebSource[];
   shared?: string[];
+  carried?: string[];
+  local?: boolean;
   citations?: SearchHit[];
   memory?: MemoryMark;
   changes?: AiChange[];

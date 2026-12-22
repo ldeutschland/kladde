@@ -11,7 +11,7 @@ const MEMORY_LINE = 200;
 const MEMORY_ERROR = 300;
 const SAVED_SOURCES = 24;
 const SAVED_CITATIONS = 32;
-const SHARED_PAGES = 500;
+export const SHARED_PAGES = 500;
 const CHAT_TITLE = 60;
 
 export interface ChatToStore {
@@ -84,6 +84,8 @@ function savedItem(value: unknown): Item | null {
     sources: savedSources(raw.sources),
     citations: savedCitations(raw.citations),
     shared: stringList(raw.shared).slice(0, SHARED_PAGES),
+    carried: stringList(raw.carried).slice(0, SHARED_PAGES),
+    local: raw.local === true,
     error: typeof raw.error === "string" ? raw.error : undefined,
     memory: savedMemory(raw.memory),
     changes: savedChanges(raw.changes),
@@ -105,6 +107,8 @@ function storedItem(item: Item) {
     cost: item.cost ?? 0,
     sources: item.sources ?? [],
     shared: item.shared ?? [],
+    carried: item.carried ?? [],
+    local: item.local === true,
     citations: item.citations ?? [],
     error: item.error ?? "",
     memory: item.memory?.state === "saving" ? undefined : item.memory,

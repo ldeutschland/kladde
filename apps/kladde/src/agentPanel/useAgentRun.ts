@@ -13,6 +13,7 @@ import { aiReady, onDevice, type Policy } from "../ai/assistant";
 import { failureText, stopAnyRun } from "../ai/localModel";
 import { runAgentLoop, type LoopOutcome } from "./agentLoop";
 import { runLocalAgentLoop } from "./localAgentLoop";
+import { carriedPages, sendableHistory, sharedPages } from "./chatHistory";
 import { storedThread } from "./chatStore";
 import { effectiveMode } from "./modes";
 import { savingMark, withMemory } from "./memoryMarks";
@@ -26,7 +27,6 @@ import type { ReplyUndo } from "./useReplyUndo";
 import type { ReplySaving } from "./useReplySaving";
 
 const QUESTION_LENGTH = 8192;
-const SHARED_PAGES = 500;
 
 export interface AgentRunOptions {
   book: Notebook;
@@ -78,8 +78,9 @@ function runFailure(task: AgentRun, outcome: LoopOutcome, t: T) {
   return failureText(outcome.failure, t);
 }
 
-function finalReply(task: AgentRun, outcome: LoopOutcome, t: T): Item {
-  const failure = runFailure(task, outcome, t);
+function finalReply(options: AgentRunOptions, run: FinishedRun): Item {
+  const { task, outcome, sent } = run;
+  const failure = runFailure(task, outcome, options.t);
 
   if (task.stopped && task.mode === "propose") task.changes.clear();
 
@@ -91,7 +92,9 @@ function finalReply(task: AgentRun, outcome: LoopOutcome, t: T): Item {
     error: failure || undefined,
     sources: outcome.sources,
     citations: task.citations,
-    shared: [...task.shared].slice(0, SHARED_PAGES),
+    shared: sharedPages(task),
+    carried: carriedPages(sent),
+    local: onDevice(options.policy),
     changes: task.appliedChanges(),
   };
 }
@@ -99,6 +102,7 @@ function finalReply(task: AgentRun, outcome: LoopOutcome, t: T): Item {
 interface FinishedRun {
   task: AgentRun;
   outcome: LoopOutcome;
+  sent: Item[];
   asked: Item[];
   chatId: string | null;
   question: string;
@@ -106,7 +110,7 @@ interface FinishedRun {
 
 function finishedChat(options: AgentRunOptions, run: FinishedRun) {
   const { task, outcome } = run;
-  const items = [...run.asked, finalReply(task, outcome, options.t)];
+  const items = [...run.asked, finalReply(options, run)];
   const remember =
     outcome.complete && !task.stopped && memoryAuto(options.book);
 
@@ -232,6 +236,7 @@ export function useAgentRun(options: AgentRunOptions) {
     const task = begin();
 
     task.drive = await driveForAi();
+    const sent = sendableHistory(history, task, onDevice(policy));
     const asked: Item[] = [...history, { role: "user", text: question }];
     const showReply = (reply: Item) => chat.showIfAlive([...asked, reply]);
 
@@ -239,7 +244,7 @@ export function useAgentRun(options: AgentRunOptions) {
     const request = {
       ...loopSettings(options, task),
       question,
-      history,
+      history: sent,
       pages,
       active,
       show: (answer: string) =>
@@ -258,6 +263,7 @@ export function useAgentRun(options: AgentRunOptions) {
     const finished = finishedChat(options, {
       task,
       outcome,
+      sent,
       asked,
       chatId,
       question,

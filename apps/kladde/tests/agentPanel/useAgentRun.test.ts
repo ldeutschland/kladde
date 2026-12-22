@@ -29,6 +29,7 @@ vi.mock("../../src/agentPanel/agentLoop", () => ({
   }),
 }));
 
+const { runAgentLoop } = await import("../../src/agentPanel/agentLoop");
 const { useAgentRun } = await import("../../src/agentPanel/useAgentRun");
 const { writeThread } = await import("../../src/agentPanel/chatStore");
 
@@ -144,5 +145,61 @@ describe("A follow-up question", () => {
     await setup.ask([asked, answer], "chat");
 
     expect(setup.save.mock.calls[0]?.[0].items).toHaveLength(4);
+  });
+});
+
+describe("The chat before a question", () => {
+  const secret: Item[] = [
+    { role: "user", text: "Was steht im Tagebuch?" },
+    { role: "assistant", text: "Ein Geheimnis", shared: ["diary"] },
+  ];
+  const later: Item[] = [
+    { role: "user", text: "Und kürzer?" },
+    { role: "assistant", text: "Geheim", carried: ["diary"] },
+  ];
+  const harmless: Item[] = [
+    { role: "user", text: "Wie spät ist es?" },
+    { role: "assistant", text: "Zehn Uhr", shared: ["plan"] },
+  ];
+
+  async function sentHistory(shown: Item[], aiExcluded: boolean) {
+    const setup = setUp();
+
+    setup.add("plan", "page", null);
+    setup.add("diary", "page", null, { aiExcluded });
+    native.books = [["space", "Notizbuch"]];
+    vi.mocked(runAgentLoop).mockClear();
+    await setup.ask(shown);
+
+    return {
+      sent: vi.mocked(runAgentLoop).mock.calls[0]![0].history,
+      kept: setup.save.mock.calls[0]![0].items,
+    };
+  }
+
+  it("is sent without answers from pages excluded in the meantime", async () => {
+    const shown = [...secret, ...later, ...harmless];
+    const { sent, kept } = await sentHistory(shown, true);
+
+    expect(sent).toEqual(harmless);
+    expect(kept.slice(0, -2)).toEqual(shown);
+  });
+
+  it("is sent whole while its pages are allowed", async () => {
+    const shown = [...secret, ...later, ...harmless];
+    const { sent, kept } = await sentHistory(shown, false);
+
+    expect(sent).toEqual(shown);
+    expect(kept.at(-1)?.carried).toEqual(["diary", "plan"]);
+  });
+
+  it("keeps answers of the on-device model away from a provider", async () => {
+    const local: Item[] = [
+      { role: "user", text: "Fasse zusammen" },
+      { role: "assistant", text: "Nur für dieses Gerät", local: true },
+    ];
+    const { sent } = await sentHistory([...local, ...harmless], false);
+
+    expect(sent).toEqual(harmless);
   });
 });
