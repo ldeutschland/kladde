@@ -93,7 +93,7 @@ export async function moveAll(
 
   for (const id of movable(drive, ids)) {
     const page = drive.pages.get(id);
-    const item = page && driveItem(page);
+    const item = page && !page.archived ? driveItem(page) : null;
 
     if (!page || !item || treeParent(drive.pages, page) === target) continue;
 

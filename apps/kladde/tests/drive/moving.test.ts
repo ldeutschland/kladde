@@ -40,4 +40,15 @@ describe("drive moves", () => {
     expect(titles).toEqual(["Anderes.txt", "Brief.txt", "brief 2.txt"]);
     expect(childPages(drive, null).map((page) => page.title)).toEqual(["Ziel"]);
   });
+
+  it("leave items alone that went to the trash after they were copied", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const target = createFolder(drive, "Ziel", null);
+    const file = await addFile(drive, new File(["x"], "Weg.txt"), null);
+
+    await drive.trashBranch(file.id, Date.now());
+    await moveAll(drive, [file.id], target.id);
+
+    expect(drive.pages.get(file.id)?.parent).toBeNull();
+  });
 });
