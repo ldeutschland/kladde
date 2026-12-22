@@ -1,5 +1,5 @@
 import { useEffect, type KeyboardEvent, type RefObject } from "react";
-import type { BlockNoteEditor } from "@blocknote/core";
+import type { Block, BlockNoteEditor } from "@blocknote/core";
 import type { T, Word } from "../locale/locale";
 import { pageLinkContextOf, withLinksHidden } from "../editor/pageLinkSpec";
 import { sharingChecker } from "../ai/aiPages";
@@ -27,19 +27,38 @@ interface CommandOptions {
   field: RefObject<HTMLInputElement | null>;
 }
 
+type Blocks = Parameters<BlockNoteEditor["blocksToMarkdownLossy"]>[0];
+
+function sharedMarkdown(editor: BlockNoteEditor, blocks: Blocks) {
+  const book = pageLinkContextOf(editor)?.book;
+  const hidden = book ? sharingChecker(book.pages) : () => true;
+
+  return withLinksHidden(hidden, () => editor.blocksToMarkdownLossy(blocks));
+}
+
+function selectedMarkdown(editor: BlockNoteEditor, start: InlineStart) {
+  const blocks = editor.getSelectionCutBlocks().blocks as Block[];
+
+  const [first] = blocks;
+
+  if (blocks.length > 1 || first?.children.length)
+    return sharedMarkdown(editor, blocks);
+  if (!Array.isArray(first?.content) || first.type === "codeBlock")
+    return start.selection;
+
+  return sharedMarkdown(editor, [
+    { type: "paragraph", content: first.content },
+  ]).trim();
+}
+
 function sourceText(
   editor: BlockNoteEditor,
   start: InlineStart,
   limit: number,
 ) {
-  if (start.selection) return start.selection;
-  const book = pageLinkContextOf(editor)?.book;
-  const hidden = book ? sharingChecker(book.pages) : () => true;
-  const text = withLinksHidden(hidden, () =>
-    editor.blocksToMarkdownLossy(editor.document),
-  );
+  if (start.selection) return selectedMarkdown(editor, start);
 
-  return text.slice(-limit);
+  return sharedMarkdown(editor, editor.document).slice(-limit);
 }
 
 function shownActions(options: CommandOptions) {
