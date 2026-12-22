@@ -117,11 +117,13 @@ export function Properties({
     if (value === null) {
       setInvalid(field.id);
 
-      return;
+      return false;
     }
 
     setInvalid("");
     if (value !== (props.get(field.id) ?? "")) props.set(field.id, value);
+
+    return true;
   };
 
   return (
@@ -167,7 +169,29 @@ interface ValueProps {
   book: Notebook;
   t: T;
   invalid: boolean;
-  save: (raw: string) => void;
+  save: (raw: string) => boolean;
+}
+
+interface TypedText {
+  from: string;
+  text: string;
+}
+
+function useTypedText(value: string, save: ValueProps["save"]) {
+  const [typed, setTyped] = useState<TypedText | null>(null);
+
+  const type = (text: string) =>
+    setTyped((current) => ({ from: current?.from ?? value, text }));
+
+  const commit = () => {
+    if (!typed) return;
+    const unchanged = typed.text === typed.from;
+    const saved = save(unchanged ? value : typed.text);
+
+    if (saved || unchanged) setTyped(null);
+  };
+
+  return { shown: typed?.text ?? value, type, commit };
 }
 
 function TimestampValue({
@@ -281,14 +305,17 @@ function ChoiceValue({ field, value, t, save }: ValueProps) {
 }
 
 function LongTextValue({ field, value, t, invalid, save }: ValueProps) {
+  const { shown, type, commit } = useTypedText(value, save);
+
   return (
     <TextArea
       aria-label={field.name}
-      defaultValue={value}
+      value={shown}
       placeholder={t("emptyValue")}
       aria-invalid={invalid}
       maxLength={8192}
-      onBlur={(e) => save(e.target.value)}
+      onChange={(e) => type(e.target.value)}
+      onBlur={commit}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
           return;
@@ -300,19 +327,19 @@ function LongTextValue({ field, value, t, invalid, save }: ValueProps) {
 }
 
 function InputValue({ field, value, t, invalid, save }: ValueProps) {
-  let type = inputTypes[field.type] ?? "text";
-
-  if (field.type === "date" && value.includes("/")) type = "text";
+  const { shown, type, commit } = useTypedText(value, save);
+  const plain = field.type === "date" && value.includes("/");
 
   return (
     <input
       aria-label={field.name}
-      type={type}
-      defaultValue={value}
+      type={plain ? "text" : (inputTypes[field.type] ?? "text")}
+      value={shown}
       placeholder={t("emptyValue")}
       aria-invalid={invalid}
       maxLength={8192}
-      onBlur={(e) => save(e.target.value)}
+      onChange={(e) => type(e.target.value)}
+      onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
       }}
