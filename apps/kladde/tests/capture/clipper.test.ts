@@ -44,6 +44,17 @@ describe("browser clips", () => {
     expect(fetched.files).toEqual([null]);
   });
 
+  it("counts a long title in characters like the app does", () => {
+    const title = "😀".repeat(200);
+
+    expect(
+      readInbound({ clip: clip({ title }), files: [file()] }).clip.title,
+    ).toBe(title);
+    expect(() =>
+      readInbound({ clip: clip({ title: title + "a" }), files: [file()] }),
+    ).toThrow();
+  });
+
   it("refuses unsafe addresses and malformed files", () => {
     const bad = [
       { clip: clip({ url: "javascript:alert(1)" }), files: [file()] },

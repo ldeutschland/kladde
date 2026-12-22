@@ -136,7 +136,7 @@ export function readableClip<T>(blocks: T[]): T[] {
 }
 
 function text(value: unknown, limit: number) {
-  if (typeof value !== "string" || value.length > limit)
+  if (typeof value !== "string" || [...value].length > limit)
     throw Error("Invalid clip");
 
   return value;
