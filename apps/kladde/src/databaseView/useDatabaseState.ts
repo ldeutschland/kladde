@@ -35,7 +35,7 @@ export function useDatabaseState(props: DatabaseProps) {
   const { book, db, t, mobile } = props;
   const panels = usePanels(db.id);
   const today = useToday();
-  const { rows, setRows, scope } = useRows(book, db);
+  const { rows, setRows, scope } = useRows(book, db, today);
   const heights = useRowHeights();
   const schema = Array.from(fields(db).values());
   const tabs = Array.from(views(db).values());

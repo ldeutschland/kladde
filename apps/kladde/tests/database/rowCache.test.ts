@@ -21,7 +21,8 @@ vi.mock("../../src/platform/native", () => ({
 }));
 
 const { retainRows, rowIndex } = await import("../../src/database/rowIndex");
-const { rowSnapshot } = await import("../../src/database/computedRows");
+const { rowScope, rowSnapshot } =
+  await import("../../src/database/computedRows");
 
 function fixture() {
   const db: Entry = { id: "db", doc: new Y.Doc(), rev: 1, kind: "database" };
@@ -110,6 +111,27 @@ describe("database rows", () => {
 
     expect(second).not.toBe(first);
     expect(second.rows[0].title).toBe("anders");
+  });
+
+  it("computes today() of a linked database anew on the next day", async () => {
+    const { book, db, linked } = fixture();
+    const link = { id: "link", name: "l", type: "relation", options: [] };
+    const due = { id: "due", name: "d", type: "formula", options: [] };
+
+    db.doc.getMap("schema").set("link", { ...link, target: "linked" });
+    db.doc.getMap("schema").set("due", { ...due, formula: "1" });
+    linked.doc.getMap("schema").set("due", { ...due, formula: "today()" });
+    native.pages = [[[row("x")], null, 1]];
+    const shown = async () => {
+      const { related } = await rowScope(book, db);
+
+      return related?.get("linked")?.rows.get("x")?.values.due;
+    };
+
+    vi.setSystemTime(new Date(2026, 11, 22, 12));
+    expect(await shown()).toBe("2026-12-22");
+    vi.setSystemTime(new Date(2026, 11, 23, 12));
+    expect(await shown()).toBe("2026-12-23");
   });
 
   it("keeps the rows of an open database and frees them after it closes", async () => {

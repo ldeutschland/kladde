@@ -29,7 +29,7 @@ export function useToday() {
   return today;
 }
 
-export function useRows(book: Notebook, db: Entry) {
+export function useRows(book: Notebook, db: Entry, today: string) {
   const [rows, setRows] = useState<Row[]>([]);
   const [scope, setScope] = useState<ComputeScope>(() => computeScope(book));
   const shownRows = useRef("");
@@ -54,7 +54,7 @@ export function useRows(book: Notebook, db: Entry) {
     return () => {
       current = false;
     };
-  }, [book, db, book.tick]);
+  }, [book, db, book.tick, today]);
 
   return { rows, setRows, scope };
 }

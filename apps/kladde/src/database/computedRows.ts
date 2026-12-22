@@ -41,9 +41,11 @@ async function relatedTo(book: Notebook, entry: Entry): Promise<Related> {
   const schema = Array.from(fields(entry).values());
   const raw = await rowIndex(book, entry);
   const cache = rowCache(book, entry.id);
+  const scope = computeScope(book);
   const key = [
     cache.version,
     book.pages.version,
+    scope.today,
     JSON.stringify(schema),
   ].join();
 
@@ -51,7 +53,7 @@ async function relatedTo(book: Notebook, entry: Entry): Promise<Related> {
   const rows = computeRows(
     raw,
     schema.filter((f) => f.type !== "rollup"),
-    computeScope(book),
+    scope,
   );
   const value = { schema, rows: new Map(rows.map((r) => [r.id, r])) };
 
