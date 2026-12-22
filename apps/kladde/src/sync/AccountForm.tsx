@@ -22,12 +22,12 @@ interface FormProps {
 }
 
 function PasswordFields({ t, action }: { t: T; action: SyncAction }) {
-  const newPassword = action === "change" || action === "recover";
-  const current = signsIn(action) || action === "revoke";
+  const rekeys = action === "change" || action === "revoke";
+  const newPassword = rekeys || action === "recover";
 
   return (
     <>
-      {action === "change" && (
+      {rekeys && (
         <label>
           {t("oldPassword")}
           <input
@@ -53,7 +53,7 @@ function PasswordFields({ t, action }: { t: T; action: SyncAction }) {
           required
           minLength={MIN_PASSWORD}
           maxLength={MAX_PASSWORD}
-          autoComplete={current ? "current-password" : "new-password"}
+          autoComplete={signsIn(action) ? "current-password" : "new-password"}
         />
       </label>
     </>

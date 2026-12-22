@@ -1,5 +1,7 @@
 import { command } from "../platform/native";
 import {
+  SAME_PASSWORD,
+  keepsPassword,
   readableError,
   signsIn,
   type AccountInfo,
@@ -61,6 +63,12 @@ export function useAccountForm(
 
     if (!form) return;
     account.fail("");
+
+    if (keepsPassword(form)) {
+      account.fail(readableError(SAME_PASSWORD, props.t));
+
+      return;
+    }
 
     if (!signsIn(account.action) && !account.phrase) {
       account.setPhrase(await command<RecoveryPhrase>("phrase"));

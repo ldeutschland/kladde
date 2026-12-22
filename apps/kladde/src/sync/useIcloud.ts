@@ -5,7 +5,7 @@ import type {
   RecoveryPhrase,
   SyncPanelProps,
 } from "./accountTypes";
-import { readableError } from "./accountTypes";
+import { SAME_PASSWORD, keepsPassword, readableError } from "./accountTypes";
 import type { SyncAccount } from "./useSyncAccount";
 import type { AccountManagement } from "./useAccountManagement";
 
@@ -14,8 +14,6 @@ export type IcloudAccount =
 export type IcloudAction = "create" | "join" | "recover" | "change" | "revoke";
 
 const NEEDS_PHRASE: IcloudAction[] = ["create", "recover", "change", "revoke"];
-const REKEYS: IcloudAction[] = ["change", "revoke"];
-const SAME_PASSWORD = "sync:icloud_same_password";
 
 export interface IcloudState {
   offered: boolean;
@@ -43,14 +41,6 @@ function icloudInput(form: HTMLFormElement, action: IcloudAction) {
     recovery: data.get("recovery"),
     confirm: [data.get("first") ?? "", data.get("second") ?? ""],
   };
-}
-
-function keepsPassword(form: HTMLFormElement, action: IcloudAction) {
-  const data = new FormData(form);
-
-  return (
-    REKEYS.includes(action) && data.get("password") === data.get("previous")
-  );
 }
 
 function clearSecrets(form: HTMLFormElement) {
@@ -101,7 +91,7 @@ export function useIcloud(
     if (!form) return;
     account.fail("");
 
-    if (keepsPassword(form, chosen)) {
+    if (keepsPassword(form)) {
       account.fail(readableError(SAME_PASSWORD, props.t));
 
       return;

@@ -34,7 +34,7 @@ export type SyncProblem =
   | "icloud_reset"
   | "icloud_rekeyed"
   | "icloud_busy_keys"
-  | "icloud_same_password"
+  | "same_password"
   | "icloud_changed"
   | "relay_connected"
   | "unknown";
@@ -104,7 +104,7 @@ const PROBLEMS: SyncProblem[] = [
   "icloud_reset",
   "icloud_rekeyed",
   "icloud_busy_keys",
-  "icloud_same_password",
+  "same_password",
   "icloud_changed",
   "relay_connected",
 ];
@@ -129,7 +129,7 @@ const PROBLEM_TEXT: Record<SyncProblem, Word> = {
   icloud_reset: "syncIcloudResetDetail",
   icloud_rekeyed: "syncIcloudRekeyedDetail",
   icloud_busy_keys: "syncIcloudBusyKeysDetail",
-  icloud_same_password: "syncIcloudSamePasswordDetail",
+  same_password: "syncSamePasswordDetail",
   icloud_changed: "syncIcloudChangedDetail",
   relay_connected: "syncRelayConnectedDetail",
   unknown: "syncUnknownDetail",

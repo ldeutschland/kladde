@@ -1545,8 +1545,8 @@ const copy = {
   templateSaved: ["Vorlage gespeichert", "Template saved"],
   revokeQuestion: ["Gerät entfernen?", "Remove device?"],
   revokeDetail: [
-    "Dafür werden alle Kontoschlüssel erneuert. Das entfernte Gerät kennt die neuen Schlüssel nicht; alle anderen Geräte müssen sich danach neu anmelden.",
-    "All account keys are renewed for this. The removed device does not know the new keys; all other devices have to sign in again afterwards.",
+    "Dafür werden alle Kontoschlüssel erneuert, und du vergibst ein neues Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an.",
+    "All account keys are renewed for this, and you choose a new password. The removed device knows neither; all other devices sign in again with the new password afterwards.",
   ],
   icloudRevokeDetail: [
     "Entferne das Gerät zuerst aus deinem Apple Account: Solange es dort angemeldet ist, kann es weiter in iCloud schreiben und den Schlüsselwechsel blockieren. Danach werden alle Kontoschlüssel erneuert, und du vergibst ein neues Kladde-Passwort. Das entfernte Gerät kennt beides nicht; alle anderen Geräte melden sich danach mit dem neuen Passwort neu an.",
@@ -2484,7 +2484,7 @@ const copy = {
     "The keys are being changed on another device. Try again in a moment.",
   ],
   icloudReconnect: ["Erneut mit iCloud verbinden", "Connect with iCloud again"],
-  syncIcloudSamePasswordDetail: [
+  syncSamePasswordDetail: [
     "Wähle ein neues Kladde-Passwort, das sich vom bisherigen unterscheidet. Nur so kommt ein entferntes Gerät nicht wieder hinein.",
     "Choose a new Kladde password that differs from the current one. Only then can a removed device not get back in.",
   ],

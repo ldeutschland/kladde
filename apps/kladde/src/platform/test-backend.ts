@@ -42,7 +42,26 @@ interface IcloudInput {
   confirm: [string, string];
 }
 
+interface RelayInput {
+  action: string;
+  password: string;
+  previous_password: string | null;
+  confirm: [string, string];
+}
+
 const ROTATIONS = ["recover", "change", "revoke"];
+
+function rotationRefusal(
+  password: string | null,
+  previous: string | null,
+  [first, second]: [string, string],
+) {
+  if (previous === password) return "sync:same_password";
+
+  return first === TEST_PHRASE[2] && second === TEST_PHRASE[15]
+    ? null
+    : "Recovery confirmation incorrect";
+}
 
 function icloudRefusal(icloud: SimulatedIcloud, input: IcloudInput) {
   if (icloud.account !== "available") return "sync:icloud_signed_out";
@@ -51,16 +70,22 @@ function icloudRefusal(icloud: SimulatedIcloud, input: IcloudInput) {
   if ([input.password, input.previous].includes(WRONG_PASSWORD))
     return "sync:icloud_password";
   if (input.action === "join") return null;
-  if (
-    ["change", "revoke"].includes(input.action) &&
-    input.previous === input.password
-  )
-    return "sync:icloud_same_password";
-  const [first, second] = input.confirm;
 
-  return first === TEST_PHRASE[2] && second === TEST_PHRASE[15]
-    ? null
-    : "Recovery confirmation incorrect";
+  return rotationRefusal(input.password, input.previous, input.confirm);
+}
+
+function simulatedRelayConnect(input: RelayInput, space: string) {
+  const refusal = ROTATIONS.includes(input.action)
+    ? rotationRefusal(input.password, input.previous_password, input.confirm)
+    : null;
+
+  if (refusal) throw new Error(refusal);
+  localStorage.setItem(
+    "kladde-test-sync",
+    JSON.stringify({ rotated: ROTATIONS.includes(input.action) }),
+  );
+
+  return space;
 }
 
 function simulatedIcloudConnect(input: IcloudInput, space: string) {
@@ -998,6 +1023,12 @@ export async function mock<T>(
     case "icloud_connect":
       result = simulatedIcloudConnect(
         args.input as IcloudInput,
+        String(args.space),
+      );
+      break;
+    case "connect_account":
+      result = simulatedRelayConnect(
+        args.input as RelayInput,
         String(args.space),
       );
       break;

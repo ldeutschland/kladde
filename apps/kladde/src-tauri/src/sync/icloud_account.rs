@@ -1,6 +1,6 @@
 use super::{
     SyncState,
-    account_setup::confirmed_phrase,
+    account_setup::{confirmed_phrase, differs_from},
     cloudkit::CloudStatus,
     error_messages::sync_error,
     icloud::{
@@ -30,8 +30,6 @@ const SHORTEST_PASSWORD: usize = 12;
 const LONGEST_PASSWORD: usize = 1024;
 
 const SIGNED_OUT: &str = "sync:icloud_signed_out";
-
-const SAME_PASSWORD: &str = "sync:icloud_same_password";
 
 const ALREADY_CHANGED: &str = "sync:icloud_changed";
 
@@ -110,13 +108,6 @@ fn checked_password(password: Option<Zeroizing<String>>) -> Result<Zeroizing<Str
     }
 
     Ok(password)
-}
-
-fn differs_from(old: &str, password: Option<&Zeroizing<String>>) -> Result<(), String> {
-    match password.is_some_and(|new| new.as_str() == old) {
-        true => Err(SAME_PASSWORD.into()),
-        false => Ok(()),
-    }
 }
 
 fn recovery_key(words: Option<Zeroizing<String>>) -> Result<Key, String> {
@@ -249,21 +240,6 @@ mod tests {
 
     fn secret(text: &str) -> Option<Zeroizing<String>> {
         Some(Zeroizing::new(text.into()))
-    }
-
-    #[test]
-    fn the_new_password_must_differ_from_the_old_one() {
-        let old = "ein langer satz als passwort";
-
-        assert_eq!(
-            differs_from(old, secret(old).as_ref()),
-            Err(SAME_PASSWORD.into())
-        );
-        assert_eq!(
-            differs_from(old, secret("ein neuer langer satz").as_ref()),
-            Ok(())
-        );
-        assert_eq!(differs_from(old, None), Ok(()));
     }
 
     #[test]

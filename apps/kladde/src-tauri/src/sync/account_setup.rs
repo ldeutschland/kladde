@@ -76,14 +76,22 @@ fn proof<'a>(action: &str, secrets: &'a Secrets) -> Result<Proof<'a>, String> {
         "recover" => Ok(Proof::Recovery(
             secrets.recovery.as_ref().ok_or("Recovery missing")?,
         )),
-        "change" => Ok(Proof::Password(
+        "change" | "revoke" => Ok(Proof::Password(
             secrets
                 .previous
                 .as_ref()
                 .ok_or("Current password required")?,
         )),
-        "revoke" => Ok(Proof::Password(&secrets.password)),
         _ => Err("Invalid action".into()),
+    }
+}
+
+const SAME_PASSWORD: &str = "sync:same_password";
+
+pub(super) fn differs_from(old: &str, password: Option<&Zeroizing<String>>) -> Result<(), String> {
+    match password.is_some_and(|new| new.as_str() == old) {
+        true => Err(SAME_PASSWORD.into()),
+        false => Ok(()),
     }
 }
 
@@ -167,6 +175,10 @@ async fn prepare_account(
         return Ok(());
     }
 
+    if let Some(previous) = &secrets.previous {
+        differs_from(previous, Some(&secrets.password))?;
+    }
+
     let key = confirmed_phrase(&app.state::<SyncState>(), input.confirm.take())?;
 
     if input.action == "register" {
@@ -223,6 +235,42 @@ pub async fn connect_account(
 mod tests {
     use super::*;
     use kladde_sync::Error;
+
+    fn secret(text: &str) -> Option<Zeroizing<String>> {
+        Some(Zeroizing::new(text.into()))
+    }
+
+    #[test]
+    fn the_new_password_must_differ_from_the_old_one() {
+        let old = "ein langer satz als passwort";
+
+        assert_eq!(
+            differs_from(old, secret(old).as_ref()),
+            Err(SAME_PASSWORD.into())
+        );
+        assert_eq!(
+            differs_from(old, secret("ein neuer langer satz").as_ref()),
+            Ok(())
+        );
+        assert_eq!(differs_from(old, None), Ok(()));
+    }
+
+    #[test]
+    fn removing_a_device_is_proven_with_the_password_before() {
+        let mut secrets = Secrets {
+            password: Zeroizing::new("ein neuer langer satz".into()),
+            recovery: None,
+            previous: None,
+        };
+
+        assert!(proof("revoke", &secrets).is_err());
+        secrets.previous = secret("ein langer satz als passwort");
+
+        assert!(matches!(
+            proof("revoke", &secrets),
+            Ok(Proof::Password("ein langer satz als passwort"))
+        ));
+    }
 
     #[test]
     fn a_rotation_the_relay_refused_releases_the_lock() {

@@ -46,6 +46,14 @@ export interface SyncPanelProps {
   reloadBooks: () => Promise<void>;
 }
 
+export const SAME_PASSWORD = "sync:same_password";
+
+export function keepsPassword(form: HTMLFormElement) {
+  const data = new FormData(form);
+
+  return data.get("previous") === data.get("password");
+}
+
 const SYNC_ERROR = /^(Error: )?sync:/;
 
 export function signsIn(action: SyncAction) {
