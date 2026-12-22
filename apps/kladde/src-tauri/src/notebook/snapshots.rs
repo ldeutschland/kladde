@@ -1,5 +1,6 @@
 use crate::{
     attachments::part_files,
+    drive::finder::keep_enabled,
     notebook::vault::{self, Vault},
     platform::storage::{available_space, exclude_from_backup},
     sync::{SyncState, sign_out::keep_sign_in},
@@ -412,7 +413,9 @@ fn carry_live_state(app: &AppHandle, staged: &mut Store) -> Result<(), String> {
 
     staged.remember_undo(live).map_err(|e| e.to_string())?;
 
-    keep_sign_in(live, staged).map_err(|e| e.to_string())
+    keep_sign_in(live, staged).map_err(|e| e.to_string())?;
+
+    keep_enabled(live, staged).map_err(|e| e.to_string())
 }
 
 fn swap(app: &AppHandle, dir: &Path, staged: &Path) -> Result<(), String> {

@@ -186,7 +186,7 @@ fn quiet_transfers(app: &AppHandle) {
 async fn finish_leaving(app: &AppHandle, parts: Vec<Uuid>, drive_removed: bool) {
     remove_part_files(app, parts).await;
 
-    if drive_removed {
+    if drive_removed || drive::local_drive(app, &app.state::<Vault>()).is_none() {
         let _ = drive::finder::disable(app).await;
     }
 

@@ -1,6 +1,6 @@
 use crate::{attachments::uploads::upload_marker, notebook::vault::Vault, platform::menu_bar};
 use journal::{Journal, Marks};
-use kladde_store::DRIVE;
+use kladde_store::{DRIVE, Store};
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -196,6 +196,13 @@ fn remember(app: &AppHandle, enabled: bool) -> Result<(), String> {
     })
 }
 
+pub(crate) fn keep_enabled(live: &Store, staged: &Store) -> Result<(), kladde_store::Error> {
+    match live.has_state(ENABLED_STATE)? {
+        true => staged.set_state(ENABLED_STATE, ENABLED_MARK),
+        false => staged.clear_state(ENABLED_STATE),
+    }
+}
+
 async fn enable(app: &AppHandle) -> Result<(), String> {
     let space = super::local_drive(app, &app.state::<Vault>()).ok_or(NO_DRIVE)?;
 
@@ -215,13 +222,15 @@ pub async fn disable(app: &AppHandle) -> Result<(), String> {
 
     menu_bar::refresh();
 
-    if !is_enabled(app) {
+    let root = native::group_folder();
+
+    if root.is_none() && !is_enabled(app) {
         return Ok(());
     }
 
     native::set_domain(false).await;
 
-    if let Some(root) = native::group_folder() {
+    if let Some(root) = root {
         exchange::clear(&root);
     }
 
@@ -300,3 +309,6 @@ mod journal;
 mod native;
 pub mod requests;
 mod server;
+
+#[cfg(test)]
+mod tests;
