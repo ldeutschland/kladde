@@ -19,7 +19,7 @@ import {
   Maximize2,
   PenLine,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { downloadFile, isPdf } from "../files/attachments";
 import { reportedSave } from "../files/download";
 import type { Entry, Notebook } from "../notebook/notebook";
@@ -157,6 +157,11 @@ function PdfBlock({ block, url, name, context }: PdfProps) {
   const { book, entry, t, view } = context;
   const [index, setIndex] = useState(0);
   const { preview, error } = usePdfPreview(book, entry, url, index);
+  const pageGone = preview === null && !error;
+
+  useEffect(() => {
+    if (pageGone) setIndex(0);
+  }, [pageGone]);
   const label = name || t("file");
   const open = (edit: boolean) =>
     view?.({ block, url, name, kind: "pdf", page: index, edit });
