@@ -116,13 +116,17 @@ function period(op: string, today: string) {
   return [start.getTime() / 86400000, end.getTime() / 86400000];
 }
 
-function numericRule(field: Field | undefined, op: string, raw: string) {
+function numericRule(
+  field: Field | undefined,
+  op: string,
+  raw: string,
+  term: string,
+) {
   if (!field || !numericOps.has(op)) return false;
   if (field.type === "number" || field.type === "autoId") return true;
+  if (field.type !== "formula" && field.type !== "rollup") return false;
 
-  return (
-    (field.type === "formula" || field.type === "rollup") && isNumeric(raw)
-  );
+  return isNumeric(raw) && isNumeric(term);
 }
 
 function day(value: string) {
@@ -302,7 +306,7 @@ function typedMatch(
   if (field?.type === "relation" && RELATION_OPS.includes(op))
     return relationMatch(op, raw, rule.value);
 
-  if (numericRule(field, op, raw)) {
+  if (numericRule(field, op, raw, term)) {
     const matched = numberMatch(op, rule, raw, term);
 
     if (matched !== undefined) return matched;
