@@ -77,6 +77,12 @@ func finderSignal() {
     manager.signalEnumerator(for: .workingSet) { _ in }
 }
 
+@_cdecl("kladde_finder_retry")
+func finderRetry() {
+    guard let manager = NSFileProviderManager(for: finderDomain) else { return }
+    manager.signalErrorResolved(NSFileProviderError(.cannotSynchronize)) { _ in }
+}
+
 @_cdecl("kladde_finder_reconnect")
 func finderReconnect() {
     NSFileProviderManager.getDomainsWithCompletionHandler { domains, _ in

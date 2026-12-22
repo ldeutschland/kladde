@@ -31,6 +31,8 @@ mod mac {
 
         fn kladde_finder_signal();
 
+        fn kladde_finder_retry();
+
         fn kladde_finder_reconnect();
 
         fn kladde_finder_disconnect(reason: *const c_char);
@@ -91,6 +93,10 @@ mod mac {
         unsafe { kladde_finder_signal() };
     }
 
+    pub fn retry() {
+        unsafe { kladde_finder_retry() };
+    }
+
     pub fn reconnect() {
         unsafe { kladde_finder_reconnect() };
     }
@@ -110,7 +116,8 @@ mod mac {
 
 #[cfg(target_os = "macos")]
 pub use mac::{
-    allowed, disconnect, evict, open_settings, peer_trusted, reconnect, reveal, set_domain, signal,
+    allowed, disconnect, evict, open_settings, peer_trusted, reconnect, retry, reveal, set_domain,
+    signal,
 };
 
 #[cfg(target_os = "macos")]
@@ -148,6 +155,9 @@ pub fn open_settings() {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn signal() {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn retry() {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn reconnect() {}

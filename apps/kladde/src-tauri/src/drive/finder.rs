@@ -153,6 +153,8 @@ async fn reconnect() {
         tokio::time::sleep(pause).await;
         native::reconnect();
     }
+
+    native::retry();
 }
 
 fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
