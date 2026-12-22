@@ -11,6 +11,7 @@ use crate::{
     cloud::{
         CloudDb, CloudRemote,
         account_zone::{self, AccountRecord},
+        names::ACCOUNT_ZONE,
     },
 };
 
@@ -34,6 +35,8 @@ use zeroize::Zeroizing;
 pub const CLOUD_KSF: u8 = 2;
 
 const BUNDLE_VERSION: u8 = 1;
+
+const ERASE_PASSES: usize = 2;
 
 const PASSWORD_LENGTH: std::ops::RangeInclusive<usize> = 12..=1024;
 
@@ -341,8 +344,18 @@ pub async fn erase_cloud_account<D: CloudDb>(
         return Err(Error::Auth);
     }
 
-    for zone in remote.shared().zone_names().await? {
-        remote.shared().drop_zone(&zone).await?;
+    for _ in 0..ERASE_PASSES {
+        drop_data_zones(remote).await?;
+    }
+
+    remote.shared().drop_zone(ACCOUNT_ZONE).await
+}
+
+async fn drop_data_zones<D: CloudDb>(remote: &CloudRemote<D>) -> Result<(), Error> {
+    let zones = remote.shared().zone_names().await?;
+
+    for zone in zones.iter().filter(|zone| *zone != ACCOUNT_ZONE) {
+        remote.shared().drop_zone(zone).await?;
     }
 
     Ok(())
