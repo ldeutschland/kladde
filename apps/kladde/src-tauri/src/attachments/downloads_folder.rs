@@ -67,7 +67,12 @@ fn quarantine(_: &Path) -> bool {
 fn write_new(folder: &Path, name: &str, data: &[u8]) -> Result<PathBuf, String> {
     let (path, mut file) = create_new(folder, name)?;
 
-    file.write_all(data).map_err(|_| SAVE_FAILED)?;
+    if file.write_all(data).is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+
+        return Err(SAVE_FAILED.into());
+    }
 
     Ok(path)
 }
