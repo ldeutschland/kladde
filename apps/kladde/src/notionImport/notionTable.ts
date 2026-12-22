@@ -6,7 +6,7 @@ const PARENTHESIZED = /\s?\(([^()\s]*)\)/g;
 const NOTION_ADDRESS = /^https?:\/\/(?:www\.)?notion\.so\//i;
 const ENCODED_SPACE = "%20";
 const PAGE_ID = /[0-9a-f]{32}/i;
-const NUMBER = /^-?\d+(?:\.\d+)?$/;
+const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const URL_VALUE = /^https?:\/\/\S+$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GERMAN_DATE =
@@ -228,9 +228,15 @@ function choiceColumn(name: string, values: string[]): Column | null {
   return { name, type, options: single, target: "" };
 }
 
+function isNumber(value: string) {
+  return (
+    NUMBER.test(value) && Math.abs(Number(value)) <= Number.MAX_SAFE_INTEGER
+  );
+}
+
 function simpleType(values: string[]): FieldType | null {
   if (values.every((v) => v === "Yes" || v === "No")) return "checkbox";
-  if (values.every((v) => NUMBER.test(v))) return "number";
+  if (values.every(isNumber)) return "number";
   if (values.every((v) => notionDate(v))) return "date";
   if (values.every((v) => URL_VALUE.test(v) && !v.includes(", http")))
     return "url";
