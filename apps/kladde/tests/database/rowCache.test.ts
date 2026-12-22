@@ -113,6 +113,31 @@ describe("database rows", () => {
     expect(second.rows[0].title).toBe("anders");
   });
 
+  it("shows the stored dates again after a column was a time column", async () => {
+    const { book, db } = fixture();
+    const now = new Date(2026, 11, 22, 12).getTime();
+
+    vi.setSystemTime(now);
+    Object.assign(book, { dated: () => ({ order: now, updated: now }) });
+    const stored: Stored = ["a", "a", '{"day":"2020-01-15"}'];
+
+    const shownAs = async (type: string) => {
+      native.pages = [[[stored], null, 1]];
+      db.doc
+        .getMap("schema")
+        .set("day", { id: "day", name: "Tag", type, options: [] });
+      const [first] = await rowIndex(book, db);
+
+      return first.values.day;
+    };
+
+    expect(await shownAs("date")).toBe("2020-01-15");
+    expect(await shownAs("created")).toBe("2026-12-22");
+    expect(await shownAs("date")).toBe("2020-01-15");
+    expect(await shownAs("edited")).toBe("2026-12-22");
+    expect(await shownAs("date")).toBe("2020-01-15");
+  });
+
   it("computes today() of a linked database anew on the next day", async () => {
     const { book, db, linked } = fixture();
     const link = { id: "link", name: "l", type: "relation", options: [] };

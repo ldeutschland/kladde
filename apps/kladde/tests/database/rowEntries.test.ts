@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { renameOption, rowEntries } from "../../src/database/rowEntries";
-import { addView, views } from "../../src/database/fields";
+import { addView, fields, views } from "../../src/database/fields";
 import { automations } from "../../src/database/rules";
 import type { Rule } from "../../src/database/types";
 import type { Entry, Notebook, Page } from "../../src/notebook/notebook";
@@ -116,6 +116,28 @@ describe("renaming options", () => {
         { field: "name", value: "Open" },
       ],
     });
+  });
+
+  it("renames the columns of a board that groups by the property on its own", async () => {
+    const { book } = bookWith([], {});
+    const doc = new Y.Doc();
+    const own: Entry = { id: "own", doc, rev: 0, kind: "database" };
+
+    for (const id of ["tags", "other"])
+      fields(own).set(id, { id, name: id, type: "status", options: ["Open"] });
+    const board = addView(own, "Board", "board");
+    const elsewhere = addView(own, "Anderes", "board");
+
+    views(own).set(board.id, { ...board, columns: ["Later", "Open"] });
+    views(own).set(elsewhere.id, {
+      ...elsewhere,
+      group: "other",
+      columns: ["Later", "Open"],
+    });
+    await renameOption(book, own, "tags", "Open", "Doing");
+
+    expect(views(own).get(board.id)?.columns).toEqual(["Later", "Doing"]);
+    expect(views(own).get(elsewhere.id)?.columns).toEqual(["Later", "Open"]);
   });
 
   it("renames exact entries in every row and flushes once", async () => {

@@ -110,6 +110,16 @@ describe("csv export", () => {
     ]);
   });
 
+  it("keeps leading zeros and the plus of computed codes", () => {
+    const schema: Field[] = [
+      { ...field("f"), type: "formula" },
+      { ...field("r"), type: "rollup" },
+    ];
+    const text = exported([row("One", { f: "01067", r: "+4930" })], schema);
+
+    expect(parse(text)[1]).toEqual(["One", "01067", "'+4930"]);
+  });
+
   it("writes linked rows by their title and leaves out missing ones", () => {
     const relation: Field = { ...field("a"), type: "relation" };
     const text = exported([row("One", { a: "r1,r2,gone" })], [relation]);

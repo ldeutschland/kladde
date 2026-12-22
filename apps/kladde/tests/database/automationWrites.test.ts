@@ -10,6 +10,7 @@ const native = vi.hoisted(() => ({
   >(),
 }));
 
+vi.mock("../../src/workspace/TitleField", () => ({ selectTitle: vi.fn() }));
 vi.mock("../../src/platform/native", () => ({
   fileBase64: async () => "",
   command: vi.fn(async (name: string, args: Record<string, unknown>) => {
@@ -34,10 +35,11 @@ const { Notebook } = await import("../../src/notebook/notebook");
 const { copyPages } = await import("../../src/notebook/copyPages");
 const { restoreContent } = await import("../../src/notebook/content");
 const { fields, newField } = await import("../../src/database/fields");
-const { automations } = await import("../../src/database/rules");
+const { automations, localDate } = await import("../../src/database/rules");
 const { renameOption } = await import("../../src/database/rowEntries");
 const { duplicateRow, runRule } =
   await import("../../src/databaseView/rowEdits");
+const { duplicatePage } = await import("../../src/workspace/pageActions");
 
 const OLD_DAY = "2020-01-15";
 
@@ -103,6 +105,21 @@ describe("writes that are no edits", () => {
     expect(valuesOf(await target.load(row.id))).toEqual(["Fertig", OLD_DAY]);
   });
 
+  it("does not treat a duplicated row as a new one", async () => {
+    const { book, database, row } = await stampedRow();
+    const priority = newField(database, "Priorität", "text");
+
+    addRule(database, {
+      trigger: "create",
+      actions: [{ field: priority, action: "set", value: "neu" }],
+    });
+    const copy = await copyPages(book, book, row.id, false);
+
+    await book.flush();
+
+    expect(valuesOf(await book.load(copy))).toEqual(["Fertig", OLD_DAY]);
+  });
+
   it("does not stamp rows whose option is renamed", async () => {
     const { book, database, status, row } = await stampedRow();
     const field = fields(database).get(status)!;
@@ -135,6 +152,56 @@ describe("writes that are no edits", () => {
 
     expect(row.doc.getMap("properties").get(day)).not.toBe(OLD_DAY);
   });
+});
+
+describe("a row duplicated from its page menu", () => {
+  it("gets an automatic ID of its own and opens", async () => {
+    const book = await Notebook.create("Test");
+    const database = book.add("Aufgaben", "database");
+    const number = newField(database, "Nr.", "autoId");
+    const row = book.add("Zeile", "row", database.id);
+
+    await book.flush();
+    const open = vi.fn(async () => {});
+
+    await duplicatePage(
+      { book, open, overlays: { setPopup: () => {} } } as never,
+      row.id,
+    );
+    const copy = [...book.pages.values()].find(
+      (page) => page.kind === "row" && page.id !== row.id,
+    )!;
+    const idOf = async (id: string) =>
+      (await book.load(id)).doc.getMap("properties").get(number);
+
+    expect(open).toHaveBeenCalledWith(copy.id);
+    expect(await idOf(row.id)).toBe("1");
+    expect(await idOf(copy.id)).toBe("2");
+  });
+});
+
+describe("the created and edited dates", () => {
+  it.each(["created", "edited"] as const)(
+    "reach an automation as %s",
+    async (type) => {
+      const book = await Notebook.create("Test");
+      const database = book.add("Aufgaben", "database");
+      const time = newField(database, "Zeit", type);
+      const day = newField(database, "Tag", "date");
+
+      addRule(database, {
+        trigger: "create",
+        filters: [{ field: time, op: "filledValue", value: "" }],
+        actions: [{ field: day, action: "copy", value: time }],
+      });
+      await book.flush();
+      const row = book.add("Zeile", "row", database.id);
+
+      await book.flush();
+
+      expect(row.doc.getMap("properties").get(day)).toBe(localDate());
+    },
+  );
 });
 
 describe("values of linked databases", () => {

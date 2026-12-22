@@ -3,13 +3,15 @@ import * as Y from "yjs";
 import {
   arrangeRows,
   boardColumns,
+  groupLabel,
+  groupValue,
   itemKey,
   layoutKey,
   visibleWindow,
 } from "../../src/databaseView/arrange";
 import { fields } from "../../src/database/fields";
 import type { Field, FieldType, Row, View } from "../../src/database/types";
-import type { Entry } from "../../src/notebook/notebook";
+import type { Entry, Notebook } from "../../src/notebook/notebook";
 
 const ROW_HEIGHT = 36;
 const CARD_HEIGHT = 180;
@@ -114,6 +116,40 @@ describe("arranging rows", () => {
 
     expect(items.map(itemKey)).toEqual(["group:x", "a", "c", "group:y", "b"]);
     expect(arrange({ type: "board", group: "kind" }, rows).items).toBe(rows);
+  });
+
+  it("keeps unchecked rows and rows never touched in one group", () => {
+    const done = field("done", "checkbox");
+    const rows = [
+      row("a"),
+      row("b", { done: "true" }),
+      row("c", { done: "false" }),
+    ];
+    const arranged = arrangeRows(
+      database([done]),
+      { ...baseView, type: "board", group: "done" },
+      [done],
+      rows,
+      false,
+    );
+
+    expect([...arranged.grouped.keys()]).toEqual(["false", "true"]);
+    expect(boardColumns(arranged, undefined)).toEqual(["false", "true"]);
+    expect(groupValue(rows[0], done)).toBe("false");
+  });
+
+  it("names groups by the titles of linked rows and by the state of a checkbox", () => {
+    const pages = new Map([["r1", { title: "Meier" }]]);
+    const book = { pages } as unknown as Notebook;
+    const label = (value: string, type: FieldType) =>
+      groupLabel(value, field("f", type), book, (key) => key);
+
+    expect(label("r1", "relation")).toBe("Meier");
+    expect(label("r1,gone", "relation")).toBe("Meier, …");
+    expect(label("", "relation")).toBe("emptyGroup");
+    expect(label("true", "checkbox")).toBe("checked");
+    expect(label("false", "checkbox")).toBe("unchecked");
+    expect(label("Offen", "status")).toBe("Offen");
   });
 
   it("lays out galleries in three columns, or two on phones", () => {

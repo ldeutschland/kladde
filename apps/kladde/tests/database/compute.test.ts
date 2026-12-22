@@ -218,6 +218,22 @@ describe("displaying values", () => {
     );
     expect(displayValue(field("n", "number"), "", "en", TODAY)).toBe("");
   });
+
+  it.each(["01067", "+4930123456", "007"])(
+    "keeps the code %s of a formula or rollup as written",
+    (code) => {
+      for (const type of ["formula", "rollup"] as const)
+        expect(displayValue(field("c", type), code, "en", TODAY)).toBe(code);
+    },
+  );
+
+  it("still formats numbers with a leading zero before the point", () => {
+    for (const type of ["formula", "rollup"] as const) {
+      expect(displayValue(field("c", type), "0.50", "en", TODAY)).toBe("0.5");
+      expect(displayValue(field("c", type), "-0.5", "en", TODAY)).toBe("-0.5");
+      expect(displayValue(field("c", type), "0", "en", TODAY)).toBe("0");
+    }
+  });
 });
 
 describe("computing rows", () => {
@@ -270,6 +286,30 @@ describe("computing rows", () => {
     expect(computed.values.bad).toBe("");
     expect(computed.values.broken).toBe("");
     expect(computed.values.good).toBe("2");
+  });
+
+  it("hands a rolled up postcode on to a formula as written", () => {
+    const towns: Related = {
+      schema: [field("code", "text")],
+      rows: new Map([["t1", row("t1", { code: "01067" })]]),
+    };
+    const schema = [
+      field("town", "relation", { target: "towns" }),
+      field("code", "rollup", {
+        relation: "town",
+        property: "code",
+        rollup: "showValues",
+      }),
+      field("label", "formula", { formula: 'prop("code")' }),
+    ];
+    const [computed] = computeRows(
+      [row("a", { town: "t1" })],
+      schema,
+      scope(new Map([["towns", towns]])),
+    );
+
+    expect(computed.values.code).toBe("01067");
+    expect(computed.values.label).toBe("01067");
   });
 
   it("rolls up through relations and ignores unknown targets", () => {

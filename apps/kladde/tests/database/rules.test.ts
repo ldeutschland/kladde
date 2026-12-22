@@ -527,6 +527,27 @@ describe("running automations", () => {
     expect(props.get("t")).toBe("hit");
   });
 
+  it("hands each step the formulas and values of the steps before", () => {
+    const { run, props } = setup(
+      {
+        actions: [
+          { field: "n", action: "set", value: "4" },
+          { field: "t", action: "copy", value: "double" },
+          { field: "sum", action: "formula", value: 'prop("n") + 1' },
+        ],
+      },
+      [
+        field("n", "number"),
+        field("double", "formula", { formula: 'prop("n") * 2' }),
+        field("t", "text"),
+        field("sum", "number"),
+      ],
+    );
+
+    run();
+    expect(props.toJSON()).toEqual({ n: "4", t: "8", sum: "5" });
+  });
+
   it("toggles, copies and removes options using the current row", () => {
     const { run, props } = setup(
       {
