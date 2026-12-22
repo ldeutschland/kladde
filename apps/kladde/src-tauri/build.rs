@@ -8,8 +8,9 @@ const CLOUD_CONTAINER_ENV: &str = "KLADDE_ICLOUD_CONTAINER";
 const CLOUD_CONTAINER_PREFIX: &str = "iCloud.";
 const CLOUD_CONTAINER_LIMIT: usize = 128;
 const MAC_SWIFT: &str = "src/native/app_shortcuts.swift";
-const MAC_FINDER_SWIFT: [&str; 2] = [
+const MAC_FINDER_SWIFT: [&str; 3] = [
     "src/native/finder_trust.swift",
+    "src/native/finder_link.swift",
     "src/native/finder_domain.swift",
 ];
 const MAC_MENU_BAR_SWIFT: &str = "src/native/menu_bar.swift";

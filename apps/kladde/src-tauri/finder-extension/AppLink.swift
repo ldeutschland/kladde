@@ -8,17 +8,12 @@ struct LinkError: Error {
 }
 
 enum AppLink {
-    private static let extensionSuffixLength = FinderLink.extensionSuffix.count
-    private static let readChunk = 64 * 1024
-    private static let lineEnd = UInt8(ascii: "\n")
-
     static func request(_ body: [String: Any]) throws -> [String: Any] {
-        guard let socket = opened() else {
+        let request = try JSONSerialization.data(withJSONObject: body)
+        guard let reply = AppConnection.shared.answer(to: request) else {
             throw LinkError(code: LinkError.unreachable)
         }
-        defer { close(socket) }
-        try send(body, over: socket)
-        return try checked(reply(from: socket))
+        return try checked(reply)
     }
 
     static func exchangeFolder(_ name: String) throws -> URL {
@@ -26,60 +21,6 @@ enum AppLink {
             throw LinkError(code: LinkError.unreachable)
         }
         return group.appendingPathComponent(name, isDirectory: true)
-    }
-
-    private static func appIdentifier() -> String? {
-        guard let own = Bundle.main.bundleIdentifier, own.hasSuffix(FinderLink.extensionSuffix) else { return nil }
-        return String(own.dropLast(extensionSuffixLength))
-    }
-
-    private static func address(_ path: String) -> sockaddr_un? {
-        var address = sockaddr_un()
-        let bytes = Array(path.utf8)
-        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
-        address.sun_family = sa_family_t(AF_UNIX)
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
-        return address
-    }
-
-    private static func opened() -> Int32? {
-        guard let path = FinderLink.groupFolder()?.appendingPathComponent(FinderLink.socketName).path,
-              var target = address(path), let app = appIdentifier() else { return nil }
-        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { return nil }
-        var enabled: Int32 = 1
-        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
-        let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-        let result = withUnsafePointer(to: &target) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(descriptor, $0, size) }
-        }
-        guard result == 0, FinderTrust.isTrusted(socket: descriptor, identifier: app) else {
-            close(descriptor)
-            return nil
-        }
-        return descriptor
-    }
-
-    private static func send(_ body: [String: Any], over socket: Int32) throws {
-        var data = try JSONSerialization.data(withJSONObject: body)
-        data.append(lineEnd)
-        var sent = 0
-        while sent < data.count {
-            let written = data.withUnsafeBytes { write(socket, $0.baseAddress! + sent, data.count - sent) }
-            guard written > 0 else { throw LinkError(code: LinkError.unreachable) }
-            sent += written
-        }
-    }
-
-    private static func reply(from socket: Int32) throws -> Data {
-        var received = Data()
-        var chunk = [UInt8](repeating: 0, count: readChunk)
-        while !received.contains(lineEnd) {
-            let count = read(socket, &chunk, chunk.count)
-            guard count > 0 else { throw LinkError(code: LinkError.unreachable) }
-            received.append(contentsOf: chunk[0..<count])
-        }
-        return received
     }
 
     private static func checked(_ data: Data) throws -> [String: Any] {

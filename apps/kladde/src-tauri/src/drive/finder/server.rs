@@ -5,31 +5,13 @@ use super::{
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    io::ErrorKind,
-    os::{
-        fd::AsRawFd,
-        unix::fs::{FileTypeExt, PermissionsExt},
-    },
-    path::Path,
-    time::Duration,
-};
-
+use std::sync::OnceLock;
 use tauri::AppHandle;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream},
-};
-
 use uuid::Uuid;
 
-const MAX_REQUEST_BYTES: u64 = 64 * 1024;
-const MAX_SOCKET_PATH_BYTES: usize = 100;
-const REQUEST_LIMIT: Duration = Duration::from_secs(10);
-const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
-const SOCKET_MODE: u32 = 0o600;
 const EXPIRED: &str = "expired";
-const SOCKET_FAILED: &str = "Finder connection unavailable";
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
@@ -174,64 +156,24 @@ async fn handled(app: &AppHandle, ask: Ask) -> Value {
     }
 }
 
-async fn request_line(stream: &mut UnixStream) -> Option<String> {
-    let mut line = String::new();
-    let mut limited = BufReader::new(stream).take(MAX_REQUEST_BYTES);
-    let read = tokio::time::timeout(REQUEST_LIMIT, limited.read_line(&mut line)).await;
-
-    matches!(read, Ok(Ok(count)) if count > 0 && line.ends_with('\n')).then_some(line)
-}
-
-async fn answer(app: AppHandle, mut stream: UnixStream) {
-    let Some(line) = request_line(&mut stream).await else {
-        return;
+pub async fn answer(request: &[u8]) -> Vec<u8> {
+    let reply = match (APP.get(), serde_json::from_slice::<Ask>(request)) {
+        (Some(app), Ok(ask)) => handled(app, ask).await,
+        (None, _) => failure(UNAVAILABLE),
+        (_, Err(_)) => failure(INVALID),
     };
 
-    let reply = match serde_json::from_str::<Ask>(&line) {
-        Ok(ask) => handled(&app, ask).await,
-        Err(_) => failure(INVALID),
-    };
-
-    let _ = stream.write_all(format!("{reply}\n").as_bytes()).await;
-    let _ = stream.shutdown().await;
+    reply.to_string().into_bytes()
 }
 
-pub async fn serve(app: AppHandle, listener: UnixListener) {
-    loop {
-        let Ok((stream, _)) = listener.accept().await else {
-            tokio::time::sleep(ACCEPT_PAUSE).await;
-            continue;
-        };
+pub fn open(app: &AppHandle) {
+    let _ = APP.set(app.clone());
 
-        if native::peer_trusted(stream.as_raw_fd()) {
-            tauri::async_runtime::spawn(answer(app.clone(), stream));
-        }
-    }
+    native::open_link();
 }
 
-fn clear_stale(path: &Path) -> Result<(), String> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_socket() => {
-            std::fs::remove_file(path).map_err(|_| SOCKET_FAILED.into())
-        }
-        Ok(_) => Err(SOCKET_FAILED.into()),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Err(_) => Err(SOCKET_FAILED.into()),
-    }
-}
-
-pub fn listen(path: &Path) -> Result<UnixListener, String> {
-    if path.as_os_str().len() > MAX_SOCKET_PATH_BYTES {
-        return Err(SOCKET_FAILED.into());
-    }
-
-    clear_stale(path)?;
-    let listener = UnixListener::bind(path).map_err(|_| SOCKET_FAILED)?;
-    let private = std::fs::Permissions::from_mode(SOCKET_MODE);
-
-    std::fs::set_permissions(path, private).map_err(|_| SOCKET_FAILED)?;
-
-    Ok(listener)
+pub fn close() {
+    native::close_link();
 }
 
 #[cfg(test)]

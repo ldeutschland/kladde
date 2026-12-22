@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 const ENABLED_STATE: &str = "drive-finder";
 const ENABLED_MARK: &[u8] = b"1";
-const SOCKET: &str = "finder.sock";
 const SETTLE: Duration = Duration::from_millis(300);
 const TIDY_PAUSE: Duration = Duration::from_secs(15 * 60);
 const RECONNECT_PAUSES: [Duration; 3] = [
@@ -161,9 +160,7 @@ fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
     let root = native::group_folder().ok_or(NOT_AVAILABLE)?;
 
     exchange::prepare(&root)?;
-    let listener = server::listen(&root.join(SOCKET))?;
     let tasks = vec![
-        tauri::async_runtime::spawn(server::serve(app.clone(), listener)),
         tauri::async_runtime::spawn(watch(app.clone())),
         tauri::async_runtime::spawn(tidy(root.clone())),
         tauri::async_runtime::spawn(eviction::run(app.clone())),
@@ -181,6 +178,7 @@ fn launch(app: &AppHandle, space: Uuid) -> Result<(), String> {
         halt(earlier);
     }
 
+    server::open(app);
     refresh(app);
     native::signal();
     menu_bar::refresh();
@@ -192,8 +190,6 @@ fn halt(running: Running) {
     for task in &running.tasks {
         task.abort();
     }
-
-    let _ = std::fs::remove_file(running.root.join(SOCKET));
 }
 
 fn is_enabled(app: &AppHandle) -> bool {
@@ -233,6 +229,7 @@ pub async fn disable(app: &AppHandle) -> Result<(), String> {
         halt(running);
     }
 
+    server::close();
     menu_bar::refresh();
 
     let root = native::group_folder();

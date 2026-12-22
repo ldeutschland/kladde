@@ -4,7 +4,8 @@ import Security
 enum FinderLink {
     static let extensionSuffix = ".drive"
     static let domain = "drive"
-    static let socketName = "finder.sock"
+    static let service = "de.kladde.drive.finder"
+    private static let knockSuffix = ".finder.knock"
     static let incoming = "in"
     static let outgoing = "out"
     static let content = "content"
@@ -21,11 +22,13 @@ enum FinderLink {
         guard let group = groupIdentifier() else { return nil }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     }
+
+    static func knockName() -> String? {
+        groupIdentifier().map { $0 + knockSuffix }
+    }
 }
 
 enum FinderTrust {
-    private static let localLevel: Int32 = 0
-    private static let peerTokenOption: Int32 = 0x006
     private static let storeMarker = "1.2.840.113635.100.6.1.9"
     private static let testMarker = "1.2.840.113635.100.6.1.25.1"
     private static let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-")
@@ -45,29 +48,22 @@ enum FinderTrust {
         return signing[kSecCodeInfoTeamIdentifier as String] as? String
     }
 
-    private static func peerToken(_ socket: Int32) -> Data? {
-        var token = audit_token_t()
-        var size = socklen_t(MemoryLayout<audit_token_t>.size)
-        guard getsockopt(socket, localLevel, peerTokenOption, &token, &size) == 0,
-              size == socklen_t(MemoryLayout<audit_token_t>.size) else { return nil }
-        return withUnsafeBytes(of: token) { Data($0) }
-    }
-
-    private static func requirement(identifier: String, team: String) -> SecRequirement? {
+    static func requirement(for identifier: String) -> String? {
+        guard let team = ownTeam(), isPlain(team), isPlain(identifier) else { return nil }
         let signer = "certificate leaf[subject.OU] = \"\(team)\" or certificate leaf[field.\(storeMarker)] exists or certificate leaf[field.\(testMarker)] exists"
         let text = "anchor apple generic and identifier \"\(identifier)\" and (\(signer))"
         var requirement: SecRequirement?
         guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess else { return nil }
-        return requirement
+        return text
     }
+}
 
-    static func isTrusted(socket: Int32, identifier: String) -> Bool {
-        guard let team = ownTeam(), isPlain(team), isPlain(identifier),
-              let token = peerToken(socket),
-              let wanted = requirement(identifier: identifier, team: team) else { return false }
-        var peer: SecCode?
-        let attributes = [kSecGuestAttributeAudit: token] as CFDictionary
-        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &peer) == errSecSuccess, let peer else { return false }
-        return SecCodeCheckValidity(peer, [], wanted) == errSecSuccess
-    }
+@objc(KladdeFinderAnswering)
+protocol FinderAnswering {
+    func answer(_ request: Data, reply: @escaping (Data?) -> Void)
+}
+
+@objc(KladdeFinderGreeting)
+protocol FinderGreeting {
+    func greet(done: @escaping () -> Void)
 }

@@ -11,7 +11,7 @@ private let disconnectLimit: TimeInterval = 3
 private let maxReasonLength = 300
 
 private let finderDomainName = "Drive"
-private let finderDomain = NSFileProviderDomain(
+let finderDomain = NSFileProviderDomain(
     identifier: NSFileProviderDomainIdentifier(FinderLink.domain),
     displayName: finderDomainName
 )
@@ -28,12 +28,6 @@ func finderGroupFolder(_ buffer: UnsafeMutablePointer<UInt8>?, _ capacity: Int) 
 @_cdecl("kladde_finder_installed")
 func finderInstalled() -> Bool {
     Bundle.main.bundlePath.hasPrefix(installFolder)
-}
-
-@_cdecl("kladde_finder_peer_trusted")
-func finderPeerTrusted(_ socket: Int32) -> Bool {
-    guard let own = Bundle.main.bundleIdentifier else { return false }
-    return FinderTrust.isTrusted(socket: socket, identifier: own + FinderLink.extensionSuffix)
 }
 
 @_cdecl("kladde_finder_set_domain")

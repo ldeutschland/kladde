@@ -1,24 +1,5 @@
-use super::{Ask, listen};
-use std::{fs, path::PathBuf};
+use super::{Ask, answer};
 use uuid::Uuid;
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let dir = PathBuf::from("/tmp").join(format!("kf-{}", Uuid::new_v4().simple()));
-
-        fs::create_dir_all(&dir).unwrap();
-
-        Self(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn parsed(line: &str) -> Option<Ask> {
     serde_json::from_str(line).ok()
@@ -70,30 +51,8 @@ fn unknown_requests_and_fields_are_refused() {
 }
 
 #[tokio::test]
-async fn a_stale_socket_is_replaced() {
-    let scratch = Scratch::new();
-    let path = scratch.0.join("finder.sock");
+async fn nothing_is_answered_before_the_integration_runs() {
+    let reply = answer(br#"{"op":"anchor"}"#).await;
 
-    drop(listen(&path).unwrap());
-
-    assert!(listen(&path).is_ok());
-}
-
-#[tokio::test]
-async fn a_file_in_place_of_the_socket_is_left_alone() {
-    let scratch = Scratch::new();
-    let path = scratch.0.join("finder.sock");
-
-    fs::write(&path, b"kept").unwrap();
-
-    assert!(listen(&path).is_err());
-    assert_eq!(fs::read(&path).unwrap(), b"kept");
-}
-
-#[tokio::test]
-async fn a_path_too_long_for_a_socket_is_refused() {
-    let scratch = Scratch::new();
-    let path = scratch.0.join("x".repeat(120));
-
-    assert!(listen(&path).is_err());
+    assert_eq!(reply, br#"{"error":"unavailable","ok":false}"#);
 }

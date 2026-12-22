@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 private let millisecondsPerSecond = 1000.0
 private let privateFolder = 0o700
 
-final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
+final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFileProviderServicing {
     private let work = DispatchQueue(label: "de.kladde.drive.finder", qos: .utility, attributes: .concurrent)
 
     required init(domain: NSFileProviderDomain) {
@@ -198,6 +198,12 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             _ = try AppLink.request(["op": "delete", "id": try place(identifier)])
             completionHandler(nil)
         }, failed: { completionHandler($0) })
+    }
+
+    func supportedServiceSources(for itemIdentifier: NSFileProviderItemIdentifier,
+                                 completionHandler: @escaping ([NSFileProviderServiceSource]?, Error?) -> Void) -> Progress {
+        completionHandler(itemIdentifier == .rootContainer ? [AppConnection.shared] : [], nil)
+        return Progress()
     }
 
     func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier,
