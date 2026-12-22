@@ -677,6 +677,7 @@ export function applyAutomations(
   const list = Array.from(schema.values());
   const today = localDate();
   const visible = () => (hidden ? visibleLinks(row, list, hidden) : row);
+  const current = () => computeRows([visible()], list, scope)[0];
   const updates = new Map<string, string>();
 
   if (trigger === "create")
@@ -688,17 +689,22 @@ export function applyAutomations(
 
   for (const rule of automations(db).values()) {
     if (!runsFor(rule, trigger, changed, only)) continue;
-    const computed = computeRows([visible()], list, scope)[0];
-
-    if (!filtersMatch(rule, computed, schema, today)) continue;
+    if (!filtersMatch(rule, current(), schema, today)) continue;
 
     for (const step of automationSteps(rule)) {
       const field = schema.get(step.field);
 
       if (!writableField(field)) continue;
-      const context = { row, computed, schema: list, book, scope, today };
 
       try {
+        const context = {
+          row,
+          computed: current(),
+          schema: list,
+          book,
+          scope,
+          today,
+        };
         const raw = stepValue(step, field, context);
 
         if (raw === null) continue;
