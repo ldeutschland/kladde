@@ -646,6 +646,7 @@ fn restart(app: &AppHandle, vault: &Vault, doc: Uuid, direction: Direction) -> R
             let space = vault.access(app, |store| store.revision(doc))?;
 
             if let Some((space, _, _)) = space {
+                uploads::resume(app);
                 uploads::start_upload(app, space);
             }
         }
