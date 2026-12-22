@@ -81,8 +81,7 @@ pub async fn create_cloud_account<D: CloudDb>(
         tag: None,
     };
 
-    account_zone::create_account_record(remote.shared(), &record).await?;
-    account_zone::save_space(remote.shared(), space, None, NOTEBOOK_FORMAT).await?;
+    account_zone::create_account_record(remote.shared(), &record, space, NOTEBOOK_FORMAT).await?;
 
     join_cloud_account(remote, password, None).await
 }
@@ -181,7 +180,7 @@ pub async fn link_cloud_space<D: CloudDb>(
 ) -> Result<(), Error> {
     let created = new_space(access, space)?;
 
-    account_zone::save_space(remote.shared(), space, Some(&created.wrapped), format)
+    account_zone::save_space(remote.shared(), space, &created.wrapped, format)
         .await
         .map_err(|error| match error {
             Error::Stale => Error::Denied,

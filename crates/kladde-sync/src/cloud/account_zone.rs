@@ -288,13 +288,7 @@ pub async fn delete_quietly<D: CloudDb>(
     Ok(())
 }
 
-pub async fn save_space<D: CloudDb>(
-    shared: &Shared<D>,
-    space: Uuid,
-    keys: Option<&[u8]>,
-    format: u8,
-) -> Result<(), Error> {
-    shared.ensure_account_zone().await?;
+fn space_record(space: Uuid, keys: Option<&[u8]>, format: u8) -> Record {
     let mut record =
         Record::new(names::space(space), SPACE).with(FORMAT, Value::Int(i64::from(format)));
 
@@ -302,7 +296,24 @@ pub async fn save_space<D: CloudDb>(
         record.set(KEYS, Value::Bytes(keys.to_vec()));
     }
 
-    save_one(shared, ACCOUNT_ZONE, record, false).await
+    record
+}
+
+pub async fn save_space<D: CloudDb>(
+    shared: &Shared<D>,
+    space: Uuid,
+    keys: &[u8],
+    format: u8,
+) -> Result<(), Error> {
+    shared.ensure_account_zone().await?;
+
+    save_one(
+        shared,
+        ACCOUNT_ZONE,
+        space_record(space, Some(keys), format),
+        false,
+    )
+    .await
 }
 
 pub async fn save_removal<D: CloudDb>(
@@ -353,13 +364,24 @@ pub async fn account_record<D: CloudDb>(
 pub async fn create_account_record<D: CloudDb>(
     shared: &Shared<D>,
     account: &AccountRecord,
+    space: Uuid,
+    format: u8,
 ) -> Result<(), Error> {
     shared.ensure_account_zone().await?;
+    let modify = Modify {
+        zone: ACCOUNT_ZONE.into(),
+        save: vec![account_fields(account), space_record(space, None, format)],
+        atomic: true,
+        ..Modify::default()
+    };
 
-    match save_one(shared, ACCOUNT_ZONE, account_fields(account), false).await {
-        Err(Error::Stale) => Err(Error::Conflict),
-        other => other,
-    }
+    shared
+        .modify(modify)
+        .await
+        .map_err(|failure| match failure.only_lost_races() {
+            true => Error::Conflict,
+            false => shared.lost(failure),
+        })
 }
 
 fn account_fields(account: &AccountRecord) -> Record {
