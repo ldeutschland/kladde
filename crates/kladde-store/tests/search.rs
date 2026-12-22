@@ -240,3 +240,22 @@ fn control_characters_in_a_query_separate_words_instead_of_breaking_the_search()
         assert!(hits(&store, space, query).is_empty(), "{query:?}");
     }
 }
+
+#[test]
+fn words_made_of_symbols_do_not_empty_the_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("notebook"), &KEY).unwrap();
+    let space = Uuid::new_v4();
+    let body = "Rechnung - Juli für Müller & Sohn";
+    let page = page_with_file(space, body, Uuid::new_v4(), "Foto.jpg", vec![]);
+
+    store.save(std::slice::from_ref(&page), false).unwrap();
+
+    for query in ["Rechnung - Juli", "Müller & Sohn", "- Juli", "Sohn –"] {
+        assert_eq!(hits(&store, space, query).len(), 1, "{query:?}");
+    }
+
+    for query in ["Rechnung - Mai", "Müller & Tochter", "-", "& –"] {
+        assert!(hits(&store, space, query).is_empty(), "{query:?}");
+    }
+}

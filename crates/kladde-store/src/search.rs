@@ -446,7 +446,7 @@ impl Store {
         Ok(stmt
             .query_map(
                 params![
-                    terms.join(" AND "),
+                    terms.join(" "),
                     space.to_string(),
                     parent.map(|id| id.to_string()),
                     EXCERPT_LEAD,

@@ -237,7 +237,7 @@ impl Store {
                 .collect::<Result<_, _>>()?);
         }
 
-        let query = terms.join(" AND ");
+        let query = terms.join(" ");
         let mut all = shared.to_vec();
         let extra = named_params! {
             ":query": query,

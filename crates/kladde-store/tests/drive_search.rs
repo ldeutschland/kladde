@@ -538,6 +538,18 @@ fn folders_are_found_by_name() {
 }
 
 #[test]
+fn names_with_symbols_between_the_words_are_found() {
+    let mut drive = Drive::open();
+    let (bill, _) = drive.file(pdf("Rechnung - Juli.pdf"), None);
+    let folder = drive.folder("Müller & Sohn", None);
+
+    assert_eq!(drive.found("Rechnung - Juli", &everywhere()), vec![bill]);
+    assert_eq!(drive.found("Müller & Sohn", &everywhere()), vec![folder]);
+    assert!(drive.found("Rechnung - Mai", &everywhere()).is_empty());
+    assert!(drive.found("-", &everywhere()).is_empty());
+}
+
+#[test]
 fn filters_browse_by_kind_date_and_size() {
     let mut drive = Drive::open();
     let (beach, _) = drive.file(photo("Strand.jpg"), None);
