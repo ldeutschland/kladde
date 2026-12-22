@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { dialogOpen } from "../ui/openDialog";
 import { bulkSyncing, pulledShare } from "./syncReport";
 import { useApplyingRemote } from "./useDrive";
 import { useDriveSyncReport } from "./useDriveSync";
@@ -27,7 +28,8 @@ export function useBulkSync(drive: string): BulkSync {
   const applying = useApplyingRemote();
   const [phase, setPhase] = useState<Phase>("open");
   const syncing = report.space === drive && report.syncing;
-  const next = nextPhase(phase, bulkSyncing(report, drive), syncing);
+  const mayBlock = bulkSyncing(report, drive) && !dialogOpen();
+  const next = nextPhase(phase, mayBlock, syncing);
   const busy = syncing || applying;
 
   if (next !== phase) setPhase(next);

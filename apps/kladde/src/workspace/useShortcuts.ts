@@ -1,10 +1,10 @@
 import { useEffect } from "react";
+import { dialogOpen } from "../ui/openDialog";
 import { closeTab, cycleTab, type TabSet } from "./tabs";
 
 const SHORTCUT_KEYS = ["f", "n", "[", "]", "\\", "j", "l"];
 const DRIVE_KEY = "d";
 const THEME_KEY = "l";
-const OPEN_DIALOG = "[role='dialog']";
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
 export interface Shortcuts {
@@ -18,10 +18,6 @@ export interface Shortcuts {
 
 export function commandHeld(e: KeyboardEvent) {
   return e.metaKey || (!APPLE && e.ctrlKey);
-}
-
-function dialogOpen() {
-  return !!document.querySelector(OPEN_DIALOG);
 }
 
 function driveShortcut(e: KeyboardEvent, key: string, shortcuts: Shortcuts) {
