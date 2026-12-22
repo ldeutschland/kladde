@@ -10,7 +10,11 @@ use crate::Error;
 use ed25519_dalek::VerifyingKey;
 use kladde_crypto as c;
 use kladde_protocol::{self as p, Certificate, account::AccountBundle};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    collections::BTreeMap,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use uuid::Uuid;
 
 const CERT_LIMIT: usize = 4096;
@@ -263,6 +267,13 @@ pub async fn save_one<D: CloudDb>(
         })
 }
 
+fn only_gone(failures: &BTreeMap<String, Failure>) -> bool {
+    !failures.is_empty()
+        && failures
+            .values()
+            .all(|failure| matches!(failure, Failure::Missing | Failure::ZoneMissing))
+}
+
 pub async fn delete_quietly<D: CloudDb>(
     shared: &Shared<D>,
     zone: &str,
@@ -277,10 +288,7 @@ pub async fn delete_quietly<D: CloudDb>(
 
         match shared.modify(modify).await {
             Ok(()) | Err(Failure::ZoneMissing) => {}
-            Err(Failure::Partial(failures))
-                if failures
-                    .values()
-                    .all(|failure| *failure == Failure::Missing) => {}
+            Err(Failure::Partial(failures)) if only_gone(&failures) => {}
             Err(failure) => return Err(shared.lost(failure)),
         }
     }
