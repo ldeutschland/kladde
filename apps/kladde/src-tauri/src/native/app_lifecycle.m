@@ -135,6 +135,7 @@ bool kladde_watch_lifecycle(kladde_signal leaving, kladde_signal returning) {
                     usingBlock:^(__unused NSNotification *note) {
                         hold_on_main(leaving_hold);
                         leaving();
+                        kladde_background_release(leaving_hold);
                     }];
     [center addObserverForName:UIApplicationWillEnterForegroundNotification
                         object:nil

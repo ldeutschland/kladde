@@ -45,9 +45,6 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "ios")]
-const LEAVING_HOLD: u64 = 0;
-
-#[cfg(target_os = "ios")]
 static NEXT_HOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub fn start(app: AppHandle) {
@@ -164,7 +161,7 @@ extern "C" fn leaving() {
     crate::attachments::pdf_documents::forget_all();
     crate::local_ai::release();
     crate::local_ai::semantic::leave();
-    let hold = Hold::adopted();
+    let hold = Hold::new();
     let Some(app) = APP.get().cloned() else {
         return;
     };
@@ -233,10 +230,6 @@ impl Hold {
         unsafe { kladde_background_hold(id) };
 
         Self(id)
-    }
-
-    fn adopted() -> Self {
-        Self(LEAVING_HOLD)
     }
 }
 
