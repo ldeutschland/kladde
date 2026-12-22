@@ -11,6 +11,7 @@ const MEMORY_LINE = 200;
 const MEMORY_ERROR = 300;
 const SAVED_SOURCES = 24;
 const SAVED_CITATIONS = 32;
+
 export const SHARED_PAGES = 500;
 const CHAT_TITLE = 60;
 
