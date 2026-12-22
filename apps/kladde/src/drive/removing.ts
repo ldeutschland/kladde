@@ -23,7 +23,7 @@ function liveFiles(drive: Notebook, ids: string[]) {
   return [...files.values()];
 }
 
-async function waitingAmong(drive: Notebook, files: Shown[]) {
+async function waitingAmong(drive: Notebook, files: Shown[], onlyNew: boolean) {
   const waiting = new Set<string>();
 
   for (let start = 0; start < files.length; start += STATES_AT_ONCE) {
@@ -32,6 +32,7 @@ async function waitingAmong(drive: Notebook, files: Shown[]) {
     const states = await command<unknown>("drive_file_states", {
       space: drive.id,
       files: batch,
+      onlyNew,
     }).catch(() => null);
 
     for (const [doc, state] of checkedStates(states, asked))
@@ -41,15 +42,27 @@ async function waitingAmong(drive: Notebook, files: Shown[]) {
   return waiting;
 }
 
-export async function unfinishedFiles(drive: Notebook, files: DriveItem[]) {
+async function notUploaded(
+  drive: Notebook,
+  files: DriveItem[],
+  onlyNew: boolean,
+) {
   const shown = files.flatMap((file) =>
     file.revision ? [{ doc: file.id, revision: file.revision }] : [],
   );
-  const waiting = await waitingAmong(drive, shown);
+  const waiting = await waitingAmong(drive, shown, onlyNew);
 
   return files
     .filter((file) => !file.revision || waiting.has(file.id))
     .map((file) => file.id);
+}
+
+export function unfinishedFiles(drive: Notebook, files: DriveItem[]) {
+  return notUploaded(drive, files, false);
+}
+
+export function unfinishedNewFiles(drive: Notebook, files: DriveItem[]) {
+  return notUploaded(drive, files, true);
 }
 
 export async function removeItems(
@@ -58,7 +71,7 @@ export async function removeItems(
   now = Date.now(),
 ) {
   await drive.pages.whole();
-  const unfinished = await unfinishedFiles(drive, liveFiles(drive, ids));
+  const unfinished = await unfinishedNewFiles(drive, liveFiles(drive, ids));
 
   for (const id of ids) await drive.trashBranch(id, now);
   await eraseItems(drive, unfinished);

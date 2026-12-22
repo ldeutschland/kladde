@@ -3,7 +3,7 @@ import { command } from "../platform/native";
 import { eachAtOnce } from "./atOnce";
 import { driveItem, eraseItems, type DriveItem } from "./drive";
 import { stopImports, whenImportsEnd } from "./importProgress";
-import { unfinishedFiles } from "./removing";
+import { unfinishedFiles, unfinishedNewFiles } from "./removing";
 import { fileState } from "./revisions";
 
 const LOADS_AT_ONCE = 8;
@@ -39,10 +39,12 @@ export async function unsentFiles(drive: Notebook): Promise<Unsent> {
   const files = liveFiles(drive);
   const unfinished = new Set(await unfinishedFiles(drive, files));
   const unsent = files.filter((item) => unfinished.has(item.id));
+  const unsentNew = new Set(await unfinishedNewFiles(drive, unsent));
   const updated = new Set<string>();
 
   await eachAtOnce(unsent, LOADS_AT_ONCE, async (item) => {
-    if (await hasEarlierVersions(drive, item)) updated.add(item.id);
+    if (!unsentNew.has(item.id) || (await hasEarlierVersions(drive, item)))
+      updated.add(item.id);
   });
 
   return {

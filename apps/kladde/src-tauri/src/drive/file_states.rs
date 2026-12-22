@@ -4,7 +4,7 @@ use crate::{
     notebook::vault::Vault,
 };
 
-use kladde_store::{DRIVE, Store};
+use kladde_store::{DRIVE, Store, file_state};
 use kladde_sync::account::Access;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -42,7 +42,7 @@ pub(super) fn state_of(local: &[bool], uploaded: Option<&[bool]>) -> FileState {
     }
 }
 
-fn file_state(
+fn shown_state(
     store: &Store,
     dir: &Path,
     space: Uuid,
@@ -74,7 +74,37 @@ fn file_state(
     Ok(state_of(&local, Some(&uploaded)))
 }
 
-fn states(app: &AppHandle, space: Uuid, files: &[Shown]) -> Result<Vec<(Uuid, FileState)>, String> {
+fn is_unsent_new_file(
+    store: &Store,
+    doc: Uuid,
+    access: Option<&Access>,
+) -> Result<bool, kladde_store::Error> {
+    let (Some(access), Some(note)) = (access, store.get(doc)?) else {
+        return Ok(false);
+    };
+
+    let revisions = file_state(&note.data)?.revisions;
+    let [only] = revisions.as_slice() else {
+        return Ok(false);
+    };
+
+    let sent = upload_marker(access, "");
+
+    for id in &only.parts {
+        if store.state(&format!("{sent}{id}"))?.is_none() {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+fn states(
+    app: &AppHandle,
+    space: Uuid,
+    files: &[Shown],
+    only_new: bool,
+) -> Result<Vec<(Uuid, FileState)>, String> {
     let vault = app.state::<Vault>();
     let dir = part_files::folder(app)?;
     let access = drive_access(app, &vault, space);
@@ -87,9 +117,11 @@ fn states(app: &AppHandle, space: Uuid, files: &[Shown]) -> Result<Vec<(Uuid, Fi
         Ok(files
             .iter()
             .filter_map(|shown| {
-                let state = file_state(store, &dir, space, shown, access.as_ref()).ok()?;
+                let state = shown_state(store, &dir, space, shown, access.as_ref()).ok()?;
+                let wanted =
+                    !only_new || is_unsent_new_file(store, shown.doc, access.as_ref()).ok()?;
 
-                Some((shown.doc, state))
+                wanted.then_some((shown.doc, state))
             })
             .collect())
     })
@@ -100,12 +132,15 @@ pub async fn drive_file_states(
     app: AppHandle,
     space: Uuid,
     files: Vec<Shown>,
+    only_new: Option<bool>,
 ) -> Result<Vec<(Uuid, FileState)>, String> {
     if files.len() > MAX_SHOWN {
         return Err(NOT_A_DRIVE.into());
     }
 
-    tauri::async_runtime::spawn_blocking(move || states(&app, space, &files))
-        .await
-        .map_err(|_| UNAVAILABLE)?
+    tauri::async_runtime::spawn_blocking(move || {
+        states(&app, space, &files, only_new == Some(true))
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?
 }
