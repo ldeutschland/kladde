@@ -53,6 +53,7 @@ test.describe("on the Mac", () => {
     await expect(rows(page).nth(1)).toBeFocused();
 
     await page.keyboard.press("Shift+F10");
+    await expect(menu).toBeFocused();
     for (let step = 0; step < 4; step++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(
