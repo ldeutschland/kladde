@@ -240,6 +240,7 @@ export async function copyFile(
   destination: Notebook,
   to: Entry,
   id: string,
+  newName?: string,
 ) {
   const meta = fileMeta(from, id);
 
@@ -254,9 +255,9 @@ export async function copyFile(
     stored.sha256.push(...copied.sha256);
   }
 
-  const { type, name, size } = meta;
+  const { type, size } = meta;
 
-  return recordFile(to, stored, { type, name, size });
+  return recordFile(to, stored, { type, name: newName ?? meta.name, size });
 }
 
 export async function localFile(

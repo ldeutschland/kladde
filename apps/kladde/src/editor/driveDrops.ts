@@ -38,8 +38,9 @@ export async function copyDriveFile(
   entry: Entry,
   id: string,
 ): Promise<CopiedFile | null> {
-  const [{ existingDrive }, { fileState }] = await Promise.all([
+  const [{ existingDrive }, { driveItem }, { fileState }] = await Promise.all([
     import("../drive/useDrive"),
+    import("../drive/drive"),
     import("../drive/revisions"),
   ]);
   const drive = await existingDrive();
@@ -47,12 +48,15 @@ export async function copyDriveFile(
   const current = source?.kind === "file" ? fileState(source).current : null;
 
   if (!drive || !source || !current) return null;
+  const page = drive.pages.get(id);
+  const name = (page && driveItem(page)?.name) ?? current.name;
+
   if (current.size > MAX_COPY_BYTES) throw Error(TOO_LARGE_TO_COPY);
   await book.flush();
-  const copied = await copyFile(drive, source, book, entry, current.id);
+  const copied = await copyFile(drive, source, book, entry, current.id, name);
 
   return copied
-    ? { url: "kladde-file:" + copied, name: current.name, type: current.type }
+    ? { url: "kladde-file:" + copied, name, type: current.type }
     : null;
 }
 

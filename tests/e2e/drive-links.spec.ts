@@ -122,6 +122,24 @@ test("inserts a Drive file as a copy with the option key", async ({ page }) => {
   await expect(page.locator("[data-content-type=file]")).toHaveCount(1);
 });
 
+test("a copy of a renamed Drive file carries the new name", async ({
+  page,
+}) => {
+  await uploadPlan(page);
+  await rows(page).filter({ hasText: "Plan.txt" }).click({ button: "right" });
+  await page.getByText("Umbenennen", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Neuer Plan.txt");
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveText([/Neuer Plan\.txt/]);
+  await newPage(page, "Umbenannt");
+  await driveInNewTab(page);
+  await dragPlanThroughTab(page, "Umbenannt", true);
+
+  await expect(page.locator("[data-content-type=file]")).toContainText(
+    "Neuer Plan.txt",
+  );
+});
+
 test("copies a link to a Drive file from its menu", async ({ page }) => {
   await uploadPlan(page);
   await page.evaluate(() => {
