@@ -2,7 +2,7 @@ pub mod audit;
 pub mod mirror;
 pub mod scrub;
 pub mod storage;
-mod transfers;
+pub(crate) mod transfers;
 
 use crate::{
     App, BLOB_CHARGE_FLOOR, Fault, Result, Shared,

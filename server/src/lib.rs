@@ -20,13 +20,18 @@ use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
 
-use blobs::storage::{BlobStorage, Volume};
+use blobs::{
+    storage::{BlobStorage, Volume},
+    transfers::{TRANSFER_IDLE, paced, transfer_deadline},
+};
 
 use kladde_crypto::opaque::{ServerSetup, Suite};
+use kladde_protocol::account::MAX_SHARED_BYTES;
 use rand::rngs::OsRng;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -192,6 +197,13 @@ fn opens_registration() -> std::result::Result<bool, &'static str> {
     switch("OPEN_REGISTRATION", "OPEN_REGISTRATION must be 0 or 1")
 }
 
+async fn pace_body(request: Request, next: Next) -> Response {
+    let deadline = transfer_deadline(MAX_ROTATION_BODY as u64);
+
+    next.run(request.map(|body| paced(body, deadline, TRANSFER_IDLE)))
+        .await
+}
+
 async fn json_body<T: DeserializeOwned>(request: Request) -> Result<T> {
     let Json(body) = Json::from_request(request, &())
         .await
@@ -283,7 +295,8 @@ const DEFAULT_LISTEN_ADDR: &str = "127.0.0.1:7341";
 const MAX_CONNECTIONS: u32 = 12;
 const MAX_REQUEST_BODY: usize = 131072;
 const MAX_ROTATION_BODY: usize = 64 * 1024 * 1024;
-const MAX_CLOSING_BODY: usize = 64 * 1024 * 1024;
+const JSON_BYTES_PER_BYTE: usize = 4;
+const MAX_CLOSING_BODY: usize = JSON_BYTES_PER_BYTE * MAX_SHARED_BYTES + MAX_REQUEST_BODY;
 const DRAIN_TIME: Duration = Duration::from_secs(30);
 const USAGE: &str =
     "Usage: kladde-server [init-setup <file> | mirror-blobs <from> <to> | check-blobs [repair]]";
@@ -418,13 +431,16 @@ fn sync_routes() -> Router<App> {
             "/v1/spaces/{space}/closing",
             put(closings::share_closing).layer(DefaultBodyLimit::max(MAX_CLOSING_BODY)),
         )
-        .route(
-            "/v1/spaces/{space}/blobs/{id}",
-            get(blobs::get_blob)
-                .head(blobs::head_blob)
-                .put(blobs::put_blob)
-                .delete(blobs::erase_blob),
-        )
+}
+
+fn blob_routes() -> Router<App> {
+    Router::new().route(
+        "/v1/spaces/{space}/blobs/{id}",
+        get(blobs::get_blob)
+            .head(blobs::head_blob)
+            .put(blobs::put_blob)
+            .delete(blobs::erase_blob),
+    )
 }
 
 fn router(app: App) -> Router {
@@ -433,6 +449,8 @@ fn router(app: App) -> Router {
         .route("/v1/hello", get(compat::hello));
     let api = account_routes()
         .merge(sync_routes())
+        .layer(axum::middleware::from_fn(pace_body))
+        .merge(blob_routes())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY))
         .layer(axum::middleware::from_fn(compat::admit))
         .layer(axum::middleware::from_fn_with_state(
