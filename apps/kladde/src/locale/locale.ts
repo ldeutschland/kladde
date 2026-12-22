@@ -168,6 +168,7 @@ const copy = {
     "Subfolders become subpages",
   ],
   importBusy: ["Importiere …", "Importing …"],
+  arrivedPage: ["Gespeichert: {title}", "Saved: {title}"],
   exportSection: ["Exportieren & sichern", "Export & back up"],
   exported: ["Export erstellt", "Export created"],
   backupSaved: ["Backup „{name}“ erstellt", "Backup “{name}” created"],

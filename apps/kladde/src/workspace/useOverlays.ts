@@ -1,7 +1,8 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import type { Modal, Popup, PopupKind, RowPeek } from "./types";
 
-const CAPTURING: Modal[] = ["capture", "voice", "record"];
+const NOTING: Modal[] = ["capture", "voice"];
+const CAPTURING: Modal[] = [...NOTING, "record"];
 
 interface ShownModal {
   modal: Modal;
@@ -17,6 +18,9 @@ export function useOverlays(initialSync: boolean) {
     [moving, setMoving] = useState<string | null>(null),
     [row, setRow] = useState<RowPeek>(null),
     [photo, setPhoto] = useState<File>();
+  const latest = useRef<Modal>(null);
+
+  latest.current = shown.modal;
 
   function showSheet(kind: PopupKind, target: string) {
     setPopup({
@@ -61,6 +65,14 @@ export function useOverlays(initialSync: boolean) {
     setShown({ modal, parent });
   }
 
+  function leavePage() {
+    setShown((current) =>
+      NOTING.includes(current.modal) ? current : { modal: null, parent: null },
+    );
+    setPopup(null);
+    setRow(null);
+  }
+
   function closeCapture() {
     setModal(null);
     setPhoto(undefined);
@@ -71,6 +83,8 @@ export function useOverlays(initialSync: boolean) {
     parent: shown.parent,
     setModal,
     startCapture,
+    leavePage,
+    recording: () => latest.current === "record",
     showFrom,
     popup,
     setPopup,

@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { Finding } from "../search/FindBar";
 import { useAsk } from "../ui/dialog";
@@ -135,18 +129,11 @@ function useWorkspaceNavigation(
   overlays: ReturnType<typeof useOverlays>,
   { nativeChrome }: { nativeChrome: boolean },
 ) {
-  const { setModal, setPopup, setRow } = overlays;
-  const leave = useCallback(() => {
-    setModal(null);
-    setPopup(null);
-    setRow(null);
-  }, [setModal, setPopup, setRow]);
-
   return usePageNavigation({
     book: props.book,
     mobile: props.mobile,
     nativeChrome,
-    leave,
+    leave: overlays.leavePage,
   });
 }
 

@@ -165,8 +165,8 @@ export async function importPages(
     const skipped: string[] = [];
     const first = await importFiles(book, files, parent, skipped);
 
-    if (skipped.length) feedback.toast({ text: skippedText(t, skipped) });
     if (first) await feedback.open(first);
+    if (skipped.length) feedback.toast({ text: skippedText(t, skipped) });
   } catch (problem) {
     feedback.toast({ text: String(problem) });
   }

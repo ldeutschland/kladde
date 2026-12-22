@@ -19,7 +19,14 @@ export function createWorkspaceActions(model: WorkspaceModel) {
 
 function pageActionsFor(model: WorkspaceModel) {
   const { book, t, ask, mobile, overlays, navigation, search, toasts } = model;
-  const feedback = { open: navigation.open, toast: toasts.setToast };
+  const feedback = { open: openArrived, toast: toasts.setToast };
+
+  async function openArrived(target: string) {
+    if (!overlays.recording()) return navigation.open(target);
+    const title = book.pages.get(target)?.title || t("untitled");
+
+    toasts.notify(t("arrivedPage").replace("{title}", title));
+  }
 
   function openTab(target: string | null) {
     overlays.setPopup(null);
