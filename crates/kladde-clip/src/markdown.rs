@@ -335,12 +335,15 @@ impl Writer<'_> {
             return;
         }
 
-        let alt: String = collapse(&escape(&node.attr("alt").unwrap_or_default()))
+        let alt: String = node
+            .attr("alt")
+            .unwrap_or_default()
             .chars()
             .take(MAX_ALT)
             .collect();
         self.pending.push(format!(
-            "![{alt}]({IMAGE_PLACEHOLDER}{})",
+            "![{}]({IMAGE_PLACEHOLDER}{})",
+            collapse(&escape(&alt)),
             self.images.len()
         ));
         self.images.push(url);
@@ -516,6 +519,15 @@ mod tests {
             md.text,
             "Text\n\n![A \\[b\\]](clip-image:0)\n\n![](clip-image:1)"
         );
+    }
+
+    #[test]
+    fn long_image_descriptions_never_end_inside_an_escape() {
+        let alt = format!("a{}", "]".repeat(MAX_ALT * 2));
+        let md = convert_html(&format!("<img src=\"/a.png\" alt=\"{alt}\">"));
+        let shown = format!("a{}", "\\]".repeat(MAX_ALT - 1));
+
+        assert_eq!(md.text, format!("![{shown}](clip-image:0)"));
     }
 
     #[test]
