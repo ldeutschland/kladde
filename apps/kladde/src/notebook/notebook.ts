@@ -1,4 +1,6 @@
 import * as Y from "yjs";
+import { type ComputeScope } from "../database/compute";
+import { ruleScope } from "../database/computedRows";
 import { applyAutomations } from "../database/rules";
 import { pagesLinkedIn } from "./links";
 import { command } from "../platform/native";
@@ -576,19 +578,48 @@ export class Notebook {
 
     return ids.flatMap((id) => this.entries.get(id) ?? []);
   }
+  private async runRules(
+    entry: Entry,
+    page: Page,
+    changed: Set<string>,
+    scopes: Map<string, Promise<ComputeScope>>,
+  ) {
+    const db = await this.load(page.parent!).catch(() => null);
+
+    if (db?.kind !== "database") {
+      this.rowChanges.delete(entry.id);
+
+      return;
+    }
+
+    const loading = scopes.get(db.id) ?? ruleScope(this, db);
+
+    scopes.set(db.id, loading);
+    const scope = await loading;
+    const event = entry.rev ? "change" : "create";
+
+    this.rowChanges.delete(entry.id);
+    applyAutomations(
+      this,
+      db,
+      entry,
+      page.title,
+      event,
+      changed,
+      undefined,
+      undefined,
+      scope,
+    );
+  }
   private async automate(entries: Entry[]) {
+    const scopes = new Map<string, Promise<ComputeScope>>();
+
     for (const entry of entries) {
       const changed = this.rowChanges.get(entry.id);
       const page = this.pages.get(entry.id);
 
       if (!changed || !page?.parent || page.archived) continue;
-      const db = await this.load(page.parent).catch(() => null);
-
-      this.rowChanges.delete(entry.id);
-      if (db?.kind !== "database") continue;
-      const event = entry.rev ? "change" : "create";
-
-      applyAutomations(this, db, entry, page.title, event, changed);
+      await this.runRules(entry, page, changed, scopes);
     }
   }
   private async save(entries: Entry[], unsaved: Set<Entry>) {

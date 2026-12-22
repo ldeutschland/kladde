@@ -1,5 +1,4 @@
 import type { Entry } from "../notebook/notebook";
-import { computeScope } from "../database/computedRows";
 import { fields, newField } from "../database/fields";
 import { rowIndex } from "../database/rowIndex";
 import { types, type Field, type FieldType } from "../database/types";
@@ -181,7 +180,7 @@ export async function setAutomation(
         rule.name + " → " + (fields(entry).get(step.field)?.name ?? ""),
         sample.schema,
         sample.rows,
-        computeScope(run.book),
+        sample.scope,
       ),
     );
 

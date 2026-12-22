@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Entry, Notebook } from "../notebook/notebook";
+import { ruleScope } from "../database/computedRows";
 import { fields } from "../database/fields";
 import { type Field } from "../database/types";
 import {
@@ -54,6 +55,7 @@ function rowProperties(row: Entry) {
 }
 
 async function runAutomation(book: Notebook, db: Entry, rule: Automation) {
+  const scope = await ruleScope(book, db);
   let count = 0;
 
   for (const page of book.pages.values()) {
@@ -61,7 +63,17 @@ async function runAutomation(book: Notebook, db: Entry, rule: Automation) {
     const row = await book.load(page.id);
     const before = rowProperties(row);
 
-    applyAutomations(book, db, row, page.title, "manual", new Set(), rule.id);
+    applyAutomations(
+      book,
+      db,
+      row,
+      page.title,
+      "manual",
+      new Set(),
+      rule.id,
+      undefined,
+      scope,
+    );
     if (rowProperties(row) !== before) count++;
   }
 

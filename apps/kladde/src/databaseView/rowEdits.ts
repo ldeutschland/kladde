@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { Entry, Notebook } from "../notebook/notebook";
 import { type Field, type Row } from "../database/types";
+import { ruleScope } from "../database/computedRows";
 import { applyAutomations, assignFreshIds } from "../database/rules";
 import { copyPages } from "../notebook/copyPages";
 import { tryValue } from "./Cell";
@@ -94,7 +95,17 @@ export async function runRule(
   field: Field,
 ) {
   if (!field.rule) return;
-  applyAutomations(book, db, entry, title, "manual", new Set(), field.rule);
+  applyAutomations(
+    book,
+    db,
+    entry,
+    title,
+    "manual",
+    new Set(),
+    field.rule,
+    undefined,
+    await ruleScope(book, db),
+  );
   await book.flush();
 }
 

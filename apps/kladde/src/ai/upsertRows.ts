@@ -2,8 +2,9 @@ import type { Entry } from "../notebook/notebook";
 import { fields } from "../database/fields";
 import { validValue } from "../database/validValue";
 import { type Field } from "../database/types";
-import { applyAutomations } from "../database/rules";
-import { splitList } from "../database/compute";
+import { applyAutomations, automations } from "../database/rules";
+import { splitList, type ComputeScope } from "../database/compute";
+import { sharedScope } from "../database/sharedRows";
 import { listArg, objectArg, textArg, type ToolArgs } from "./toolArguments";
 import type { ExistingWrite } from "./writeTools";
 
@@ -67,7 +68,18 @@ function setValues(write: ExistingWrite, row: Entry, values: ToolArgs) {
   return changed;
 }
 
-async function upsertRow(write: ExistingWrite, value: unknown) {
+function automationScope({ run, entry }: ExistingWrite) {
+  if (!automations(entry).size) return undefined;
+  const schema = Array.from(fields(entry).values());
+
+  return sharedScope(run.book, schema, run.exclusions());
+}
+
+async function upsertRow(
+  write: ExistingWrite,
+  value: unknown,
+  scope: ComputeScope | undefined,
+) {
   const { run, entry, outcome } = write;
   const spec = objectArg(value);
   const row = await rowEntry(write, spec);
@@ -88,9 +100,13 @@ async function upsertRow(write: ExistingWrite, value: unknown) {
       changed,
       undefined,
       run.exclusions(),
+      scope,
     );
 }
 
 export async function upsertRows(write: ExistingWrite) {
-  for (const value of listArg(write.args.rows)) await upsertRow(write, value);
+  const scope = await automationScope(write);
+
+  for (const value of listArg(write.args.rows))
+    await upsertRow(write, value, scope);
 }

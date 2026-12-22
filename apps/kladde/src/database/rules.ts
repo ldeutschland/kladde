@@ -658,13 +658,13 @@ export function applyAutomations(
   changed: Set<string>,
   only?: string,
   hidden?: Hidden,
+  scope = hidden ? visibleTitles(book, hidden) : computeScope(book),
 ) {
   const props = entry.doc.getMap<string>("properties");
   const row: Row = { id: entry.id, title, values: props.toJSON() };
   const schema = fields(db);
   const list = Array.from(schema.values());
   const today = localDate();
-  const scope = hidden ? visibleTitles(book, hidden) : computeScope(book);
   const visible = () => (hidden ? visibleLinks(row, list, hidden) : row);
   const updates = new Map<string, string>();
 
