@@ -82,6 +82,19 @@ fn verify_renewal(
         .map_err(|_| denied())
 }
 
+async fn hold_account_of(
+    tx: &mut sqlx_postgres::PgConnection,
+    device: Uuid,
+) -> Result<(Uuid, Vec<u8>)> {
+    let row = query("SELECT id,identity FROM accounts WHERE id=(SELECT account FROM devices WHERE id=$1) FOR KEY SHARE")
+        .bind(device)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(denied)?;
+
+    Ok((row.get(0), row.get(1)))
+}
+
 pub async fn renew_finish(
     State(relay): State<App>,
     Json(input): Json<Renew>,
@@ -91,20 +104,15 @@ pub async fn renew_finish(
     };
 
     let mut tx = relay.pool.begin().await?;
-    let row = query("SELECT d.account,d.cert,a.identity FROM devices d JOIN accounts a ON a.id=d.account WHERE d.id=$1 AND NOT d.revoked FOR UPDATE OF d")
+    let (account, identity) = hold_account_of(&mut tx, device).await?;
+    let cert: Vec<u8> = query("SELECT cert FROM devices WHERE id=$1 AND NOT revoked FOR UPDATE")
         .bind(device)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(denied)?;
-    let account: Uuid = row.get(0);
+        .ok_or_else(denied)?
+        .get(0);
 
-    verify_renewal(
-        &row.get::<Vec<u8>, _>(2),
-        account,
-        &row.get::<Vec<u8>, _>(1),
-        &input,
-        device,
-    )?;
+    verify_renewal(&identity, account, &cert, &input, device)?;
     let token = issue_session(&mut tx, account, device).await?;
 
     tx.commit().await?;
