@@ -41,6 +41,7 @@ import {
 
 const FLUSH_EVERY = 50;
 const MAX_COLUMNS = 100;
+const PAGE_FILE = /\.(md|csv)$/i;
 
 export interface NotionOptions {
   root: string | null;
@@ -87,6 +88,7 @@ interface Run {
   options: NotionOptions;
   result: NotionResult;
   roots: string[];
+  used: Set<string>;
 }
 
 function bookTranslator(book: Notebook) {
@@ -352,8 +354,16 @@ function attachmentPath(run: Run, node: PlanNode, link: MarkdownLink) {
   return run.files.has(path) && !exportName(path) ? path : "";
 }
 
+function unusedFiles(run: Run) {
+  return [...run.files.keys()].filter(
+    (path) => !exportName(path) && !run.used.has(path),
+  );
+}
+
 async function uploadLocal(run: Run, entry: Entry, path: string) {
   const file = asFile(run.files.get(path)!);
+
+  run.used.add(path);
 
   try {
     const url = await saveFile(run.book, entry, file);
@@ -531,6 +541,7 @@ export async function importNotion(
     options,
     result,
     roots: [],
+    used: new Set(),
   };
 
   try {
@@ -544,13 +555,17 @@ export async function importNotion(
   }
 
   result.first = run.roots[0] ?? "";
+  result.skipped.push(...unusedFiles(run));
 
   return result;
 }
 
 export function looksLikeNotion(list: File[]) {
-  return list.some(
-    (file) =>
-      /\.zip$/i.test(file.name) || exportName(file.name)?.extension === "md",
+  const pages = list.filter((file) => PAGE_FILE.test(file.name));
+  const exported = pages.filter((file) => exportName(file.name));
+
+  return (
+    exported.some((file) => /\.md$/i.test(file.name)) &&
+    exported.length * 2 > pages.length
   );
 }

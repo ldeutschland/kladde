@@ -6,6 +6,7 @@ import { importCsv } from "../database/csv";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { importNotion, looksLikeNotion } from "../notionImport/notionImport";
+import { isZip } from "../notionImport/notionFiles";
 
 const IMPORTABLE = /\.(md|csv)$/i;
 
@@ -132,32 +133,60 @@ async function importEach(
   return first;
 }
 
-export async function importFiles(
+async function importExport(
+  book: Notebook,
+  files: File[],
+  root: string | null,
+  skipped: string[],
+) {
+  const result = await importNotion(book, files, { root, remoteImages: false });
+
+  skipped.push(...result.skipped);
+
+  return result.first;
+}
+
+async function importPlain(
   book: Notebook,
   list: File[],
-  root: string | null = null,
-  skipped: string[] = [],
+  root: string | null,
+  skipped: string[],
 ) {
-  if (looksLikeNotion(list)) {
-    const result = await importNotion(book, list, {
-      root,
-      remoteImages: false,
-    });
-
-    skipped.push(...result.skipped);
-
-    return result.first;
-  }
-
   if (list.length > COUNT_LIMIT) throw Error("Import limit");
   const unsupported = list.filter(
     (file) => !importable(file) && !HIDDEN_FILE.test(file.name),
   );
 
   skipped.push(...unsupported.map((file) => file.name));
-  const first = await importEach(book, list.filter(importable), root, skipped);
+  const files = list.filter(importable);
+  const first = await importEach(book, files, root, skipped);
 
   await book.flush();
 
   return first;
+}
+
+export async function importFiles(
+  book: Notebook,
+  list: File[],
+  root: string | null = null,
+  skipped: string[] = [],
+) {
+  const zips = list.filter(isZip);
+  const loose = list.filter((file) => !isZip(file));
+
+  if (!loose.length || looksLikeNotion(loose))
+    return importExport(book, list, root, skipped);
+  const first = await importPlain(book, loose, root, skipped);
+
+  if (!zips.length) return first;
+
+  try {
+    return (await importExport(book, zips, root, skipped)) || first;
+  } catch (error) {
+    if (!first) throw error;
+    skipped.push(...zips.map((file) => file.name));
+
+    return first;
+  }
 }
