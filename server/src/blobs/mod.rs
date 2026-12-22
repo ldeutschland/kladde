@@ -496,6 +496,20 @@ mod tests {
         format!("/v1/spaces/{space}/blobs/{id}")
     }
 
+    #[test]
+    fn only_a_refused_upload_answers_like_a_bad_request() {
+        use std::io::ErrorKind;
+
+        for (kind, status) in [
+            (ErrorKind::FileTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
+            (ErrorKind::TimedOut, StatusCode::REQUEST_TIMEOUT),
+            (ErrorKind::ConnectionAborted, StatusCode::BAD_REQUEST),
+            (ErrorKind::StorageFull, StatusCode::INTERNAL_SERVER_ERROR),
+        ] {
+            assert_eq!(failed_stage(kind).0, status);
+        }
+    }
+
     async fn erase(relay: &Relay, member: &Member, space: Uuid, id: Uuid) -> u16 {
         let mut headers = member.headers();
 

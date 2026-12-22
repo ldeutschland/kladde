@@ -315,6 +315,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stalled_upload_is_told_apart_from_a_broken_one() {
+        let (_dir, volume) = volume();
+
+        for (arrival, reported) in [
+            (io::ErrorKind::TimedOut, io::ErrorKind::TimedOut),
+            (
+                io::ErrorKind::UnexpectedEof,
+                io::ErrorKind::ConnectionAborted,
+            ),
+        ] {
+            let broken = futures_util::stream::iter([Err::<Vec<u8>, _>(io::Error::from(arrival))]);
+            let staged = volume.stage(Uuid::new_v4(), Body::from_stream(broken), 1);
+
+            assert_eq!(staged.await.err().unwrap().kind(), reported);
+        }
+    }
+
+    #[tokio::test]
     async fn a_kept_upload_lands_under_its_id_and_reads_back() {
         let (_dir, volume) = volume();
         let (account, id) = (Uuid::new_v4(), Uuid::new_v4());
