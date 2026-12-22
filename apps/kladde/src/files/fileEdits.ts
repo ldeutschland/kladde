@@ -85,11 +85,11 @@ function lineage(entry: Entry, start: string) {
   return chain;
 }
 
-function isElement(node: unknown): node is Y.XmlElement {
+export function isElement(node: unknown): node is Y.XmlElement {
   return node instanceof Y.XmlElement;
 }
 
-function blockElement(entry: Entry, id: string) {
+export function blockElement(entry: Entry, id: string) {
   const pending = entry.doc
     .getXmlFragment("blocks")
     .toArray()
@@ -127,10 +127,10 @@ function displaced(entry: Entry, edit: Edit, current: string) {
   return !!branch && !branch.known.includes(edit.id);
 }
 
-function locate(list: Blocks, id: string): [Blocks, number] | null {
+export function locateBlock(list: Blocks, id: string): [Blocks, number] | null {
   for (const [index, block] of list.entries()) {
     if (block.id === id) return [list, index];
-    const inner = locate(block.children as Blocks, id);
+    const inner = locateBlock(block.children as Blocks, id);
 
     if (inner) return inner;
   }
@@ -140,7 +140,7 @@ function locate(list: Blocks, id: string): [Blocks, number] | null {
 
 function rescue(entry: Entry, edit: Edit) {
   const live = blocks(entry);
-  const found = locate(live, edit.block);
+  const found = locateBlock(live, edit.block);
 
   if (!found) return false;
   const [siblings, index] = found;

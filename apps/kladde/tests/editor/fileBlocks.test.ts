@@ -78,6 +78,23 @@ describe("file blocks", () => {
     expect(editor.insertBlocks).toHaveBeenCalledTimes(1);
   });
 
+  it("shows every file at once before the first one is stored", async () => {
+    const document: Block[] = [{ id: "p", type: "paragraph", content: [] }];
+    const seen: number[] = [];
+    const { asEditor } = fakeEditor(document, async () => {
+      seen.push(document.length);
+
+      return "u";
+    });
+
+    await appendFiles(asEditor, [
+      file("a.png", "image/png"),
+      file("b.png", "image/png"),
+      file("c.png", "image/png"),
+    ]);
+    expect(seen).toEqual([3, 3, 3]);
+  });
+
   it("keeps the block without an address when the upload fails", async () => {
     const document: Block[] = [{ id: "t", type: "paragraph", content: ["x"] }];
     const { asEditor } = fakeEditor(document, async () => {

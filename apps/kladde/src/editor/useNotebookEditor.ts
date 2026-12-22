@@ -8,6 +8,7 @@ import type { Entry, Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { localFile, saveFile, streamedFile } from "../files/attachments";
 import { isValidLink } from "../notebook/links";
+import { keepFileUrl } from "./keptBlocks";
 import { schema } from "./schema";
 import { usePageLinkMigration } from "./usePageLinkMigration";
 
@@ -57,7 +58,11 @@ export function useNotebookEditor(options: EditorOptions) {
       links: { isValidLink, onClick: clickedLink },
       uploadFile: async (file: File, blockId?: string) => {
         try {
-          return await saveFile(book, entry, file);
+          const url = await saveFile(book, entry, file);
+
+          if (blockId) setTimeout(() => keepFileUrl(entry, blockId, url));
+
+          return url;
         } catch (problem) {
           if (blockId && editor.getBlock(blockId))
             editor.removeBlocks([blockId]);

@@ -236,3 +236,37 @@ test("opens a PDF hit on its page with the words marked", async ({ page }) => {
   await expect(sheets.nth(1).locator(".foundmarks rect")).toHaveCount(1);
   await expect(viewer.locator(".foundmarks rect")).toHaveCount(1);
 });
+
+test("keeps files that are still being stored when the page is left", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name.includes("iphone"), "Leaves by the sidebar");
+  const title = page.getByRole("textbox", { name: "Titel", exact: true });
+
+  await title.fill("Unterlagen");
+  const leave = page.getByRole("button", { name: "Neue Seite" }).first();
+
+  await leave.evaluate((button) => {
+    const files = new DataTransfer();
+
+    for (const name of ["Eins.txt", "Zwei.txt", "Drei.txt"])
+      files.items.add(new File([name], name, { type: "text/plain" }));
+    document.querySelector("section.writing")!.dispatchEvent(
+      new DragEvent("drop", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: files,
+      }),
+    );
+    (button as HTMLButtonElement).click();
+  });
+  await expect(title).toHaveValue("");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
+  await page.getByRole("button", { name: "Unterlagen", exact: true }).click();
+  await expect(title).toHaveValue("Unterlagen");
+  await expect(
+    page.locator("[data-content-type=file][data-url^='kladde-file:']"),
+  ).toHaveCount(3);
+});

@@ -1,6 +1,7 @@
 import type { BlockNoteEditor } from "@blocknote/core";
 import type { Entry, Notebook } from "../notebook/notebook";
 import { blockTypeFor, copyFile } from "../files/attachments";
+import { insertKeptBlocks, type EditedPage } from "./keptBlocks";
 import { insertPageParagraph } from "./pageLinks";
 
 export const MAX_DROPPED_LINKS = 50;
@@ -55,8 +56,8 @@ export async function copyDriveFile(
     : null;
 }
 
-export function insertCopiedFile(
-  editor: BlockNoteEditor,
+function insertCopiedFile(
+  target: EditedPage,
   copied: CopiedFile,
   reference: string,
   place: Place,
@@ -66,13 +67,11 @@ export function insertCopiedFile(
     props: { name: copied.name, url: copied.url },
   };
 
-  return editor.insertBlocks([block], reference, place)[0].id;
+  return insertKeptBlocks(target, [block], reference, place)[0].id;
 }
 
-export interface CopyTarget {
-  editor: BlockNoteEditor;
+export interface CopyTarget extends EditedPage {
   book: Notebook;
-  entry: Entry;
 }
 
 export async function insertDriveCopies(
@@ -88,7 +87,7 @@ export async function insertDriveCopies(
     const copied = await copyDriveFile(target.book, target.entry, id);
 
     if (!copied) continue;
-    anchor = insertCopiedFile(target.editor, copied, anchor, where);
+    anchor = insertCopiedFile(target, copied, anchor, where);
     where = "after";
   }
 }

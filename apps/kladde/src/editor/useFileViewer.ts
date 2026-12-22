@@ -9,6 +9,7 @@ import {
   transcribeStored,
   transcriptBlocks,
 } from "../capture/audio";
+import { insertKeptBlocks } from "./keptBlocks";
 import { BLOCK_SELECTOR } from "./selectionDom";
 
 const IMAGE_SELECTOR = "[data-content-type='image'] img.bn-visual-media";
@@ -48,7 +49,7 @@ async function transcribeFile(options: FileViewerOptions, file: StoredFile) {
       return;
     }
 
-    editor.insertBlocks(blocks, file.block, "after");
+    insertKeptBlocks(options, blocks, file.block, "after");
     notify(t("transcribed"));
   } catch (problem) {
     notify(t("recordFailed").replace("{error}", String(problem)));

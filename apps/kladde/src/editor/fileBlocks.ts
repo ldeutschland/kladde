@@ -11,11 +11,26 @@ export function isEmptyParagraph(block: { type: string; content?: unknown }) {
 
 type Anchor = BlockNoteEditor["document"][number];
 
-async function placeFile(editor: BlockNoteEditor, file: File, anchor: Anchor) {
+interface PlacedFile {
+  file: File;
+  id: string;
+}
+
+function placeFile(
+  editor: BlockNoteEditor,
+  file: File,
+  anchor: Anchor,
+): PlacedFile {
   const block = { type: fileBlockType(file), props: { name: file.name } };
-  const id = isEmptyParagraph(anchor)
-    ? editor.updateBlock(anchor, block).id
-    : editor.insertBlocks([block], anchor, "after")[0].id;
+  const { id } = isEmptyParagraph(anchor)
+    ? editor.updateBlock(anchor, block)
+    : editor.insertBlocks([block], anchor, "after")[0];
+
+  return { file, id };
+}
+
+async function storeFile(editor: BlockNoteEditor, { file, id }: PlacedFile) {
+  if (!editor.getBlock(id)) return;
   const url = await editor.uploadFile?.(file, id).catch(() => undefined);
 
   if (typeof url === "string" && editor.getBlock(id))
@@ -23,14 +38,17 @@ async function placeFile(editor: BlockNoteEditor, file: File, anchor: Anchor) {
 }
 
 export async function appendFiles(editor: BlockNoteEditor, files: File[]) {
-  for (const file of files) {
+  const placed = files.flatMap((file) => {
     const last = editor.document.at(-1);
 
-    if (!last) return;
-    await placeFile(editor, file, last);
-  }
+    return last ? [placeFile(editor, file, last)] : [];
+  });
+
+  for (const file of placed) await storeFile(editor, file);
 }
 
 export function insertFileAtCursor(editor: BlockNoteEditor, file: File) {
-  return placeFile(editor, file, editor.getTextCursorPosition().block);
+  const { block } = editor.getTextCursorPosition();
+
+  return storeFile(editor, placeFile(editor, file, block));
 }
