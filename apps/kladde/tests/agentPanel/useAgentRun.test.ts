@@ -211,7 +211,11 @@ describe("The chat before a question", () => {
       { role: "assistant", text: "Erledigt", carried: [], changes: [change] },
     ];
 
+    const [asked, reply] = written;
+    const undone = [asked, { ...reply, undone: true }];
+
     expect((await sentHistory(written, true)).sent).toEqual([]);
+    expect((await sentHistory(undone, true)).sent).toEqual([]);
     expect((await sentHistory(written, false)).sent).toEqual(written);
   });
 
@@ -222,7 +226,12 @@ describe("The chat before a question", () => {
       { role: "assistant", text: "Viel", shared, carried: [] },
     ];
 
-    expect((await sentHistory(wide, true)).sent).toEqual([]);
+    const older: Item[] = [
+      { role: "user", text: "Und kürzer?" },
+      { role: "assistant", text: "Wenig", shared: [] },
+    ];
+
+    expect((await sentHistory([...wide, ...older], true)).sent).toEqual([]);
     expect((await sentHistory(wide, false)).sent).toEqual(wide);
   });
 

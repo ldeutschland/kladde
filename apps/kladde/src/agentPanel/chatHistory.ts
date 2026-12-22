@@ -2,22 +2,16 @@ import type { AgentRun } from "../ai/AgentRun";
 import { SHARED_PAGES } from "./chatStore";
 import type { Item } from "./types";
 
-function changedPages(item: Item) {
-  return item.undone ? [] : (item.changes ?? []).map((change) => change.id);
-}
-
 function pagesBehind(item: Item) {
   return [
     ...(item.shared ?? []),
     ...(item.carried ?? []),
-    ...changedPages(item),
+    ...(item.changes ?? []).map((change) => change.id),
   ];
 }
 
-function knownPages(history: Item[], index: number) {
-  return history[index].carried
-    ? pagesBehind(history[index])
-    : history.slice(0, index + 1).flatMap(pagesBehind);
+function answersBehind(history: Item[], index: number) {
+  return history.slice(history[index].carried ? index : 0, index + 1);
 }
 
 function listIsFull(item: Item) {
@@ -40,12 +34,13 @@ export function sendableHistory(
 ) {
   const excluded = task.exclusions();
   const excludes = excludesAnything(task);
+  const usesExcluded = (item: Item) =>
+    (excludes && listIsFull(item)) || pagesBehind(item).some(excluded);
   const withheld = history.map(
     (item, index) =>
       item.role === "assistant" &&
       ((!!item.local && !onDevice) ||
-        (excludes && listIsFull(item)) ||
-        knownPages(history, index).some(excluded)),
+        answersBehind(history, index).some(usesExcluded)),
   );
 
   return history.filter(
