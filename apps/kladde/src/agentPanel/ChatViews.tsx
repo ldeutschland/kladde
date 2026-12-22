@@ -124,6 +124,7 @@ export function ChatHistory({
   book,
   chats,
   chat,
+  busy,
   lang,
   t,
   show,
@@ -132,6 +133,7 @@ export function ChatHistory({
   book: Notebook;
   chats: Page[];
   chat: string | null;
+  busy: boolean;
   lang: string;
   t: T;
   show: (id: string) => void;
@@ -146,7 +148,7 @@ export function ChatHistory({
           key={p.id}
           data-current={p.id === chat || undefined}
         >
-          <button className="grow" onClick={() => show(p.id)}>
+          <button className="grow" disabled={busy} onClick={() => show(p.id)}>
             <MessageSquare />
             <span className="grow">{p.title || t("untitled")}</span>
             <small>{new Date(book.editedAt(p)).toLocaleDateString(lang)}</small>
@@ -155,6 +157,7 @@ export function ChatHistory({
             className="aitrash"
             aria-label={t("toTrash")}
             title={t("toTrash")}
+            disabled={busy && p.id === chat}
             onClick={async () => {
               await book.trashBranch(p.id, Date.now());
               if (p.id === chat) newChat();

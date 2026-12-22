@@ -30,6 +30,7 @@ export function useChatNavigation(options: NavigationOptions) {
   }, [book]);
 
   async function showChat(id: string) {
+    if (agent.busy) return;
     const saved = await chat.show(id);
 
     if (!saved) return;

@@ -205,6 +205,7 @@ export function AgentPanel(props: AgentPanelProps) {
           book={book}
           chats={recentChats(book)}
           chat={state.chat.chat}
+          busy={agent.busy}
           lang={props.lang}
           t={t}
           show={(id) => void navigation.showChat(id)}
