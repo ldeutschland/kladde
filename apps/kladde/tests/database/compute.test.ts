@@ -91,7 +91,29 @@ describe("calculations", () => {
     const long = ["x".repeat(LIST_LIMIT), "y"];
 
     expect(calculate("showValues", long)).toHaveLength(LIST_LIMIT);
-    expect(calculate("showUnique", ["b, a", "a", ""])).toBe("b, a");
+    expect(
+      calculate("showUnique", ["b, a", "a", ""], field("tags", "multi")),
+    ).toBe("b, a");
+  });
+});
+
+describe("unique values", () => {
+  const names = ["Meier, Anna", "Meier, Bernd", "Meier, Anna"];
+
+  it("keeps a text with a comma in one piece", () => {
+    for (const property of [undefined, field("note", "text")]) {
+      expect(calculate("countUnique", names, property)).toBe(2);
+      expect(calculate("showUnique", names, property)).toBe(
+        "Meier, Anna, Meier, Bernd",
+      );
+    }
+  });
+
+  it("takes lists apart", () => {
+    const chosen = ["a, b", "b", ""];
+
+    for (const type of ["multi", "relation", "rollup"] as const)
+      expect(calculate("countUnique", chosen, field("f", type))).toBe(2);
   });
 });
 

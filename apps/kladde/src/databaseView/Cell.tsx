@@ -40,7 +40,7 @@ export function calcText(
   const values = rows.map((r) =>
     field ? (r.values[field.id] ?? "") : r.title,
   );
-  const result = calculate(calc, values);
+  const result = calculate(calc, values, field);
 
   if (result === null || result === "") return "—";
   if (isPercent(calc))

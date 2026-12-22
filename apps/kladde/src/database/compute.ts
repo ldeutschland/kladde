@@ -66,6 +66,7 @@ const PERCENTS: Calculation[] = [
 const NUMERIC_TYPES: FieldType[] = ["number", "autoId"];
 const COMPUTED_TYPES: FieldType[] = ["formula", "rollup"];
 const DATE_TYPES: FieldType[] = ["date", "created", "edited"];
+const LIST_TYPES: FieldType[] = ["multi", "relation", ...COMPUTED_TYPES];
 const DAY_MS = 86400000;
 const BOOLEAN_TEXT = ["true", "false"];
 const CURRENCIES: Partial<Record<NumberFormat, string>> = {
@@ -188,7 +189,17 @@ function dateCalculation(calc: Calculation, values: string[]): Value {
   );
 }
 
-export function calculate(calc: Calculation, values: string[]): Value {
+function uniqueValues(values: string[], field: Field | undefined) {
+  const lists = !!field && LIST_TYPES.includes(field.type);
+
+  return new Set(lists ? values.flatMap(splitList) : values);
+}
+
+export function calculate(
+  calc: Calculation,
+  values: string[],
+  field?: Field,
+): Value {
   const filled = values.filter((v) => v.trim() !== "");
   const checked = values.filter((v) => v === "true").length;
 
@@ -200,7 +211,7 @@ export function calculate(calc: Calculation, values: string[]): Value {
     case "countEmpty":
       return values.length - filled.length;
     case "countUnique":
-      return new Set(filled.flatMap(splitList)).size;
+      return uniqueValues(filled, field).size;
     case "percentEmpty":
       return percent(values.length - filled.length, values.length);
     case "percentFilled":
@@ -214,7 +225,7 @@ export function calculate(calc: Calculation, values: string[]): Value {
     case "showValues":
       return filled.join(", ").slice(0, 8192);
     case "showUnique":
-      return [...new Set(filled.flatMap(splitList))].join(", ").slice(0, 8192);
+      return [...uniqueValues(filled, field)].join(", ").slice(0, 8192);
   }
 
   if (NUMERIC.includes(calc))
@@ -264,7 +275,7 @@ function rollupValue(
     : "showValues";
 
   try {
-    return storedValue(calculate(calc, values));
+    return storedValue(calculate(calc, values, property));
   } catch {
     return "";
   }
