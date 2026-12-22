@@ -147,7 +147,7 @@ fn legacy_asset(store: &Store, space: Uuid, id: Uuid) -> Result<Option<Local>, S
 
     decode_attachment(&Zeroizing::new(bytes))
         .map(Some)
-        .map_err(|_| "Invalid local file".into())
+        .map_err(|_| part_files::INVALID_LOCAL_FILE.into())
 }
 
 pub(crate) fn local_in(

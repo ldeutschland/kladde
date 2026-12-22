@@ -27,6 +27,7 @@ const PRIVATE_FOLDER: u32 = 0o700;
 const GRACE: Duration = Duration::from_secs(60 * 60);
 const UNAVAILABLE: &str = "Attachment storage unavailable";
 const WRITE_FAILED: &str = "Attachment could not be saved";
+pub const INVALID_LOCAL_FILE: &str = "Invalid local file";
 const READ_FAILED: &str = "Attachment could not be read";
 const NO_ROOM: &str = "Not enough space on this device";
 const NEW_FILE_RESERVE: u64 = 256 * 1024 * 1024;
@@ -225,7 +226,7 @@ pub fn read(dir: &Path, id: Uuid) -> Result<Option<EncryptedFile>, String> {
 
     decode_attachment(&bytes)
         .map(Some)
-        .map_err(|_| READ_FAILED.into())
+        .map_err(|_| INVALID_LOCAL_FILE.into())
 }
 
 fn is_stale(path: &Path, now: SystemTime) -> bool {

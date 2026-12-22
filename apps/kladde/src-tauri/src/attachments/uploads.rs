@@ -5,7 +5,7 @@ use super::{
     downloads,
     encrypted_files::{Local, read_local, seal_for_upload},
     network::{self, Hold, Network, Rules},
-    part_files,
+    part_files::{self, INVALID_LOCAL_FILE},
     relay_blobs::{endpoint, fetch_blob},
     shared_texts, transfer_gate,
     transfers::{self, Direction, Planned, Watched},
@@ -44,7 +44,6 @@ const UPLOAD_DENIED: &str = "Upload denied";
 const UPLOAD_CHECK_FAILED: &str = "Upload check failed";
 const UPLOAD_REFUSED: &str = "Upload refused";
 const UPLOAD_FAILED: &str = "Upload failed";
-const INVALID_LOCAL_FILE: &str = "Invalid local file";
 const BLOB_CONFLICT: &str = "Blob conflict";
 pub const ACCESS_CHANGED: &str = "Sync access changed";
 const UPLOADS_UNAVAILABLE: &str = "Uploads unavailable";

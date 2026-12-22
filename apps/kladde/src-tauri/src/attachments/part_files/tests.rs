@@ -3,7 +3,7 @@ use super::{
     write,
 };
 
-use crate::attachments::scratch::Scratch;
+use crate::attachments::{scratch::Scratch, uploads::fails_one_file};
 use kladde_crypto::{
     self as c,
     files::{CHUNK, File as EncryptedFile, LAYOUT_HEAD, Layout},
@@ -108,6 +108,17 @@ fn damaged_oversized_and_linked_parts_are_refused() {
     }
 
     assert!(!exists(dir.path(), linked));
+}
+
+#[test]
+fn a_damaged_part_holds_up_only_its_own_file() {
+    let dir = Scratch::new();
+    let (damaged, _) = written(&dir);
+
+    fs::write(path_of(dir.path(), damaged), b"not a part").unwrap();
+    let problem = read(dir.path(), damaged).err().unwrap();
+
+    assert!(fails_one_file(&problem));
 }
 
 #[test]
