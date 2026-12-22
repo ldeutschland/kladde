@@ -35,6 +35,7 @@ export function useSyncAccount(props: SyncPanelProps) {
     try {
       const report = await syncBook(book, space);
 
+      if (space === book.id) props.received(report);
       setStatus((status) => statusFromReport(report, status));
     } catch (problem) {
       setStatus((status) => statusFromError(problem, status));

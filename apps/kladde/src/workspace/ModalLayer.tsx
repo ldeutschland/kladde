@@ -200,6 +200,7 @@ function SettingsPageContent(props: SettingsPageProps) {
         t={state.t}
         status={state.sync.seen}
         setStatus={state.sync.setStatus}
+        received={state.sync.received}
         changeBook={actions.changeBook}
         reloadBooks={actions.reloadBooks}
       />

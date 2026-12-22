@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
-import { SYNC_OFF, withFiles, type SyncStatus } from "../sync/sync";
+import {
+  SYNC_OFF,
+  withFiles,
+  type SyncResult,
+  type SyncStatus,
+} from "../sync/sync";
 import { startSyncLoop } from "../sync/syncLoop";
 import { settleAiTree } from "../ai/aiPages";
 
@@ -26,25 +31,31 @@ export function useSyncStatus(
 
   onRemoved.current = removed;
   onArrived.current = arrived;
+  const received = useCallback(
+    (report: SyncResult) => {
+      if (report.recovered.length) notify(recoveredText(report.recovered, t));
+      if (report.changed.length) void settleAiTree(book, t).catch(() => {});
+    },
+    [book, t, notify],
+  );
+
   useEffect(
     () =>
       startSyncLoop(book, {
         status: setStatus,
         slow: setSlow,
         result: (report) => {
-          if (report.recovered.length)
-            notify(recoveredText(report.recovered, t));
-          if (report.changed.length) void settleAiTree(book, t).catch(() => {});
+          received(report);
           onRemoved.current(report.removed);
         },
         arrived: () => void onArrived.current().catch(() => {}),
       }),
-    [book, t, notify],
+    [book, received],
   );
   const seen = withFiles(status);
   const shown: SyncStatus = slow ? { ...seen, phase: "syncing" } : seen;
 
-  return { seen, shown, setStatus };
+  return { seen, shown, setStatus, received };
 }
 
 export type Sync = ReturnType<typeof useSyncStatus>;

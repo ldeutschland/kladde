@@ -6,6 +6,7 @@ import {
   SYNC_OFF,
   statusFromError,
   syncDetails,
+  type SyncResult,
   type SyncStatus,
 } from "./sync";
 
@@ -42,6 +43,7 @@ export interface SyncPanelProps {
   t: T;
   status: SyncStatus;
   setStatus: Dispatch<SetStateAction<SyncStatus>>;
+  received: (report: SyncResult) => void;
   changeBook: (id?: string) => Promise<void>;
   reloadBooks: () => Promise<void>;
 }
