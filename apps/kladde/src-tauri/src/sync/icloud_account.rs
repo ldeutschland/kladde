@@ -33,6 +33,8 @@ const SIGNED_OUT: &str = "sync:icloud_signed_out";
 
 const SAME_PASSWORD: &str = "sync:icloud_same_password";
 
+const ALREADY_CHANGED: &str = "sync:icloud_changed";
+
 #[derive(serde::Serialize)]
 pub struct IcloudState {
     offered: bool,
@@ -67,6 +69,10 @@ pub fn cloud_error(error: Error) -> String {
         Error::Stale => "sync:icloud_busy_keys".into(),
         other => sync_error(&other),
     }
+}
+
+fn changes_keys(action: &str) -> bool {
+    matches!(action, "recover" | "change" | "revoke")
 }
 
 #[tauri::command]
@@ -134,7 +140,7 @@ async fn rotated(
 
     join_cloud_account(remote, &password, None)
         .await
-        .map_err(cloud_error)
+        .map_err(|_| ALREADY_CHANGED.into())
 }
 
 async fn signed_in(
@@ -208,6 +214,7 @@ pub async fn icloud_connect(
     let (remote, identity) = ready_icloud(&app).await?;
     let _guard = sync.hold().await;
     let previous = previous_cloud_access(&vault, &app)?;
+    let changed = changes_keys(&input.action);
     let auth = signed_in(&remote, &sync, space, input, previous.as_ref()).await?;
     let known = match previous.filter(|previous| previous.account == auth.account) {
         Some(previous) => stored_keysets(&vault, &app, &previous)?,
@@ -216,7 +223,10 @@ pub async fn icloud_connect(
 
     let spaces = cloud_space_list(&remote, &auth, &known)
         .await
-        .map_err(cloud_error)?;
+        .map_err(|error| match changed {
+            true => ALREADY_CHANGED.into(),
+            false => cloud_error(error),
+        })?;
     let confirms_expected = confirms_expected_keys(&vault, &app, &auth)?;
 
     crate::attachments::uploads::change_access(&app, || {

@@ -10,7 +10,7 @@ use crate::{
     closing_lists::{current_devices, rotation_heads},
     cloud::{
         CloudDb, CloudRemote, Scope,
-        account_zone::{self, AccountRecord},
+        account_zone::{self, AccountRecord, Rewrapped},
         closings, rotation,
     },
 };
@@ -212,18 +212,19 @@ fn rotated_record(
     })
 }
 
-async fn rewrap_spaces<D: CloudDb>(
-    remote: &CloudRemote<D>,
-    fresh: &Fresh,
-    opened: &[Opened],
-) -> Result<(), Error> {
-    for entry in opened {
-        let (_, next) = fresh.rewrap_space(entry.space, &entry.set)?;
+fn rewrapped(fresh: &Fresh, opened: Vec<Opened>) -> Result<Vec<Rewrapped>, Error> {
+    opened
+        .into_iter()
+        .map(|entry| {
+            let (space, next) = fresh.rewrap_space(entry.space, &entry.set)?;
 
-        account_zone::swap_space_keys(remote.shared(), entry.space, &entry.raw, &next).await?;
-    }
-
-    Ok(())
+            Ok(Rewrapped {
+                space,
+                opened: entry.raw,
+                next,
+            })
+        })
+        .collect()
 }
 
 pub async fn rotate_cloud_keys<D: CloudDb>(
@@ -249,7 +250,6 @@ pub async fn rotate_cloud_keys<D: CloudDb>(
     let fresh = Fresh::new();
     let workspace = extend_keyset(&primary, &fresh.public())?;
 
-    write_closings(remote, &fresh, &identity.verifying_key(), &bundle, &opened).await?;
     let rotated = Rotated {
         fresh: &fresh,
         record: &record,
@@ -258,14 +258,16 @@ pub async fn rotate_cloud_keys<D: CloudDb>(
         workspace: &workspace,
     };
 
-    account_zone::replace_account_record(
-        remote.shared(),
-        &rotated_record(rotated, password, recovery)?,
-    )
-    .await?;
-    rewrap_spaces(remote, &fresh, &opened).await?;
+    let next = rotated_record(rotated, password, recovery)?;
 
-    account_zone::revoke_devices(remote.shared()).await
+    write_closings(remote, &fresh, &identity.verifying_key(), &bundle, &opened).await?;
+    let spaces = rewrapped(&fresh, opened)?;
+
+    account_zone::replace_account(remote.shared(), &next, &spaces).await?;
+    let current = VerifyingKey::from_bytes(&fresh.public()).map_err(|_| Error::Auth)?;
+    let _ = account_zone::revoke_uncertified(remote.shared(), bundle.account, &current).await;
+
+    Ok(())
 }
 
 pub async fn repaired_space<D: CloudDb>(

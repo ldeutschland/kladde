@@ -2457,6 +2457,10 @@ const copy = {
     "Wähle ein neues Kladde-Passwort, das sich vom bisherigen unterscheidet. Nur so kommt ein entferntes Gerät nicht wieder hinein.",
     "Choose a new Kladde password that differs from the current one. Only then can a removed device not get back in.",
   ],
+  syncIcloudChangedDetail: [
+    "Passwort und Wiederherstellungsschlüssel sind schon geändert, nur die Anmeldung danach hat nicht geklappt. Verbinde dich mit dem neuen Passwort.",
+    "The password and recovery key are already changed, only signing in afterwards failed. Connect with the new password.",
+  ],
   syncRelayConnectedDetail: [
     "Trenne zuerst die Verbindung zum Kladde-Server.",
     "Disconnect from the Kladde server first.",

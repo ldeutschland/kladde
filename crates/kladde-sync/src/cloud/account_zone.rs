@@ -5,9 +5,11 @@ use super::names::{
     optional_bytes, optional_int, text_of,
 };
 
-use super::shared::Shared;
+use super::{BATCH_RECORDS, shared::Shared};
 use crate::Error;
-use kladde_protocol::{self as p, Certificate};
+use ed25519_dalek::VerifyingKey;
+use kladde_crypto as c;
+use kladde_protocol::{self as p, Certificate, account::AccountBundle};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -24,6 +26,8 @@ const SALT_BYTES: usize = 16;
 const RECENT_SECONDS: i64 = 30 * 24 * 3600;
 
 const DEVICE_KEYS: [&str; 4] = [CERT, FORMAT, SEEN, REVOKED];
+
+const TOUCH_KEYS: [&str; 5] = [CERT, FORMAT, SEEN, REVOKED, BUNDLE];
 
 const SPACE_KEYS: [&str; 2] = [KEYS, FORMAT];
 
@@ -52,7 +56,17 @@ pub struct AccountRecord {
     pub tag: Option<Vec<u8>>,
 }
 
+pub struct Rewrapped {
+    pub space: Uuid,
+    pub opened: Vec<u8>,
+    pub next: Vec<u8>,
+}
+
 const RETIRED_LIMIT: usize = 512 * 1024;
+
+const ROTATED_AT_ONCE: usize = BATCH_RECORDS / 2 - 1;
+
+const REPLACE_TRIES: usize = 3;
 
 pub fn now_seconds() -> i64 {
     SystemTime::now()
@@ -254,7 +268,7 @@ pub async fn delete_quietly<D: CloudDb>(
     zone: &str,
     names: Vec<String>,
 ) -> Result<(), Error> {
-    for chunk in names.chunks(super::BATCH_RECORDS) {
+    for chunk in names.chunks(BATCH_RECORDS) {
         let modify = Modify {
             zone: zone.into(),
             delete: chunk.to_vec(),
@@ -360,30 +374,110 @@ fn account_fields(account: &AccountRecord) -> Record {
     record
 }
 
-pub async fn replace_account_record<D: CloudDb>(
+fn is_active_device(record: &Record) -> bool {
+    let revoked = optional_int(record, REVOKED).ok().flatten().unwrap_or(0);
+
+    record.kind == DEVICE && revoked == 0
+}
+
+fn revoked(mut record: Record) -> Record {
+    record.set(REVOKED, Value::Int(1));
+
+    record
+}
+
+fn rewrapped_record(records: &[Record], entry: &Rewrapped) -> Option<Record> {
+    let name = names::space(entry.space);
+    let mut record = records.iter().find(|record| record.name == name)?.clone();
+
+    if optional_bytes(&record, KEYS, KEYS_LIMIT).ok()? != Some(entry.opened.as_slice()) {
+        return None;
+    }
+
+    record.set(KEYS, Value::Bytes(entry.next.clone()));
+
+    Some(record)
+}
+
+async fn replace_once<D: CloudDb>(
     shared: &Shared<D>,
     account: &AccountRecord,
+    spaces: &[Rewrapped],
+) -> Result<(), Error> {
+    let records = account_records(shared).await?;
+    let devices = records
+        .iter()
+        .filter(|record| is_active_device(record))
+        .take(ROTATED_AT_ONCE)
+        .map(|record| revoked(record.clone()));
+    let spaces = spaces
+        .iter()
+        .filter_map(|entry| rewrapped_record(&records, entry));
+    let modify = Modify {
+        zone: ACCOUNT_ZONE.into(),
+        save: devices
+            .chain(spaces)
+            .chain([account_fields(account)])
+            .collect(),
+        atomic: true,
+        ..Modify::default()
+    };
+
+    shared
+        .modify(modify)
+        .await
+        .map_err(|failure| match failure.only_lost_races() {
+            true => Error::Stale,
+            false => shared.lost(failure),
+        })
+}
+
+pub async fn replace_account<D: CloudDb>(
+    shared: &Shared<D>,
+    account: &AccountRecord,
+    spaces: &[Rewrapped],
 ) -> Result<(), Error> {
     if account.tag.is_none() {
         return Err(Error::Stale);
     }
 
-    save_one(shared, ACCOUNT_ZONE, account_fields(account), false).await
+    let (together, later) = spaces.split_at(spaces.len().min(ROTATED_AT_ONCE));
+    let mut outcome = Err(Error::Stale);
+
+    for _ in 0..REPLACE_TRIES {
+        outcome = replace_once(shared, account, together).await;
+
+        if !matches!(outcome, Err(Error::Stale)) {
+            break;
+        }
+    }
+
+    outcome?;
+
+    for entry in later {
+        swap_space_keys(shared, entry.space, &entry.opened, &entry.next).await?;
+    }
+
+    Ok(())
 }
 
-pub async fn revoke_devices<D: CloudDb>(shared: &Shared<D>) -> Result<(), Error> {
-    let revoked: Vec<Record> = account_records(shared)
+fn is_certified(record: &Record, account: Uuid, identity: &VerifyingKey) -> bool {
+    device_entry(record).is_ok_and(|entry| c::device_key(identity, account, &entry.cert).is_ok())
+}
+
+pub async fn revoke_uncertified<D: CloudDb>(
+    shared: &Shared<D>,
+    account: Uuid,
+    identity: &VerifyingKey,
+) -> Result<(), Error> {
+    let left: Vec<Record> = account_records(shared)
         .await?
         .into_iter()
-        .filter(|record| record.kind == DEVICE)
-        .map(|mut record| {
-            record.set(REVOKED, Value::Int(1));
-
-            record
-        })
+        .filter(|record| is_active_device(record) && !is_certified(record, account, identity))
+        .map(revoked)
         .collect();
 
-    for chunk in revoked.chunks(super::BATCH_RECORDS) {
+    for chunk in left.chunks(BATCH_RECORDS) {
         let modify = Modify {
             zone: ACCOUNT_ZONE.into(),
             save: chunk.to_vec(),
@@ -406,23 +500,31 @@ fn touched_key(access: &crate::account::Access) -> String {
     format!("cloud:{}:{}:touched", access.account, access.cert.device)
 }
 
+async fn check_membership<D: CloudDb>(
+    shared: &Shared<D>,
+    access: &crate::account::Access,
+) -> Result<(), Error> {
+    let names = [names::device(access.cert.device), ACCOUNT_RECORD.into()];
+    let found = shared
+        .fetch(ACCOUNT_ZONE, &names, Some(&TOUCH_KEYS))
+        .await?;
+    let [Some(own), Some(account)] = found.as_slice() else {
+        return Err(Error::Auth);
+    };
+
+    let bundle: AccountBundle = p::decode(bytes(account, BUNDLE, BUNDLE_LIMIT)?)?;
+
+    match device_entry(own)?.revoked || bundle.identity != access.identity {
+        true => Err(Error::Auth),
+        false => Ok(()),
+    }
+}
+
 pub async fn touch<D: CloudDb>(
     shared: &Shared<D>,
     access: &crate::account::Access,
 ) -> Result<(), Error> {
-    let own = shared
-        .fetch_one(
-            ACCOUNT_ZONE,
-            names::device(access.cert.device),
-            Some(&DEVICE_KEYS),
-        )
-        .await?
-        .ok_or(Error::Auth)?;
-
-    if device_entry(&own)?.revoked {
-        return Err(Error::Auth);
-    }
-
+    check_membership(shared, access).await?;
     let key = touched_key(access);
     let last = shared
         .memo
