@@ -524,7 +524,7 @@ pub async fn restore_snapshot(app: AppHandle, id: String) -> Result<(), String> 
 #[tauri::command]
 pub fn resume_storage(vault: State<Vault>) {
     vault.resume();
-    crate::drive::finder::recheck();
+    crate::drive::finder::window_started();
     crate::attachments::search_index::wake();
     crate::attachments::part_migration::wake();
 }

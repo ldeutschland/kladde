@@ -71,6 +71,11 @@ pub fn changed(space: Uuid) {
     }
 }
 
+pub fn window_started() {
+    requests::give_up_claimed();
+    recheck();
+}
+
 pub fn recheck() {
     if keeps_running() {
         CHANGED.notify_one();

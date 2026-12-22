@@ -79,6 +79,18 @@ struct Desk {
     callers: HashMap<u64, oneshot::Sender<Outcome>>,
 }
 
+impl Desk {
+    fn claimed(&self) -> Vec<u64> {
+        let is_waiting = |id: u64| self.waiting.iter().any(|waiting| waiting.request == id);
+
+        self.callers
+            .keys()
+            .copied()
+            .filter(|id| !is_waiting(*id))
+            .collect()
+    }
+}
+
 fn queued(change: Change) -> Option<(u64, oneshot::Receiver<Outcome>)> {
     let mut desk = DESK.lock().ok()?;
 
@@ -109,6 +121,14 @@ fn finish(id: u64, outcome: Outcome) {
 
     if let Some(caller) = caller {
         let _ = caller.send(outcome);
+    }
+}
+
+pub fn give_up_claimed() {
+    let claimed = DESK.lock().map(|desk| desk.claimed()).unwrap_or_default();
+
+    for id in claimed {
+        finish(id, Err(NOT_READY.into()));
     }
 }
 
@@ -160,3 +180,6 @@ pub fn drive_finder_reply(request: u64, reply: Reply) {
 
     finish(request, outcome);
 }
+
+#[cfg(test)]
+mod tests;
