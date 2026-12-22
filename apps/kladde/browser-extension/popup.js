@@ -4,6 +4,7 @@ const text = (key) => chrome.i18n.getMessage(key) || key;
 const status = document.getElementById("status");
 const note = document.getElementById("note");
 const buttons = Array.from(document.querySelectorAll("button[data-kind]"));
+let clipping = false;
 
 function localize() {
   document.documentElement.lang = chrome.i18n.getUILanguage();
@@ -19,21 +20,23 @@ function show(message, state) {
 }
 
 function busy(active) {
+  clipping = active;
   for (const button of buttons) button.disabled = active;
 }
 
 async function clip(kind) {
+  if (clipping) return;
   busy(true);
   show(text("saving"), "");
   const code = await chrome.runtime
     .sendMessage({ kind, note: note.value })
     .catch(() => "unsupported");
-  busy(false);
   if (code === "ok") {
     show(text("saved"), "ok");
     setTimeout(() => window.close(), CLOSE_AFTER_MS);
     return;
   }
+  busy(false);
   show(text("error_" + code) || text("error_unsupported"), "fail");
 }
 
