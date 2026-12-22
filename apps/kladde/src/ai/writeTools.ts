@@ -100,6 +100,8 @@ function movePage({ args, draft, pages, id }: ExistingWrite) {
     (parent && pages.get(parent)?.kind === "chat")
   )
     throw Error("Invalid parent");
+  if (draft.page.kind === "row" && parent !== draft.page.parent)
+    throw Error("A row can't leave its database");
   draft.page.parent = parent;
 }
 
