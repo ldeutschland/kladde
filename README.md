@@ -273,7 +273,7 @@ Changing the password, recovering with the phrase or removing a device triggers 
 1. A new master key, identity key and recovery phrase are generated.
 2. Every workspace key set gets a new epoch with a fresh key.
 3. For every notebook, the device signs a **closing list** with the new identity key. For devices whose certificate it verifies against the current identity, it takes the last entry of their chain as the relay reports it. For older chains, it takes over exactly the entries of the closing lists that are valid now, never more, so the relay cannot slip in what a device removed earlier wrote after its removal.
-4. The new key material and the closing lists are uploaded in a single request, signed with the old identity key, or with the recovery proof key when you recover with the phrase. The relay refuses it if a notebook changed after the chains were read; the device then starts over.
+4. The new key material and the closing lists are uploaded in a single request, signed with the old identity key, or with the recovery proof key when you recover with the phrase. The relay refuses it if a notebook changed after the chains were read; the device then starts over. Meanwhile the relay accepts no changes to the account for up to three minutes, so a device that is being removed cannot keep getting in the way.
 5. The server marks all devices as revoked and deletes all sessions.
 
 The old phrase stops working and every device has to sign in again. When a device that already knows the account signs in again, it checks that the new key sets continue the old ones. A server that tries to swap in keys of its own is rejected. Until the server has confirmed a rotation, sync stays paused.
