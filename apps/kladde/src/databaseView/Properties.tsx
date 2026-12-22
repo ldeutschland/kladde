@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Play, X } from "lucide-react";
 import {
   createdAt,
@@ -192,6 +192,12 @@ function useTypedText(value: string, save: ValueProps["save"]) {
 
     if (saved || unchanged) setTyped(null);
   };
+  const pending = useRef(commit);
+
+  useEffect(() => {
+    pending.current = commit;
+  });
+  useEffect(() => () => pending.current(), []);
 
   return { shown: typed?.text ?? value, type, commit };
 }
