@@ -6,6 +6,7 @@ import { applyAutomations, automations } from "../database/rules";
 import { splitList, type ComputeScope } from "../database/compute";
 import { sharedScope } from "../database/sharedRows";
 import { listArg, objectArg, textArg, type ToolArgs } from "./toolArguments";
+import type { AgentRun } from "./AgentRun";
 import type { ExistingWrite } from "./writeTools";
 
 const NAME_LENGTH = 200;
@@ -44,20 +45,29 @@ async function rowEntry(write: ExistingWrite, spec: ToolArgs) {
   return run.entry(textArg(spec.id), true);
 }
 
+function writableRelation(run: AgentRun, next: string, stored: string) {
+  const linked = splitList(next);
+
+  if (linked.some((id) => run.excluded(id))) throw Error("Invalid relation");
+  const unseen = splitList(stored).filter(
+    (id) => run.excluded(id) && run.book.pages.has(id),
+  );
+
+  return [...linked, ...unseen].join(",");
+}
+
 function setValues(write: ExistingWrite, row: Entry, values: ToolArgs) {
   const { run, entry } = write;
   const changed = new Set<string>();
 
   for (const [key, value] of Object.entries(values)) {
     const field = propertyOf(entry, key);
-    const next = validValue(field, rawValue(value), run.book);
-
-    if (
-      field.type === "relation" &&
-      splitList(next).some((linked) => run.excluded(linked))
-    )
-      throw Error("Invalid relation");
     const props = row.doc.getMap<string>("properties");
+    const valid = validValue(field, rawValue(value), run.book);
+    const next =
+      field.type === "relation"
+        ? writableRelation(run, valid, props.get(field.id) ?? "")
+        : valid;
 
     if (props.get(field.id) !== next) {
       changed.add(field.id);
