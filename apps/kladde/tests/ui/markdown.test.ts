@@ -8,6 +8,17 @@ function html(text: string) {
 }
 
 describe("Text of an AI answer", () => {
+  it("shows a long line of brackets without freezing", () => {
+    const hostile = ["[".repeat(150_000), "[a](b".repeat(30_000)];
+
+    for (const line of hostile) {
+      const started = performance.now();
+
+      expect(html(line)).toContain(line);
+      expect(performance.now() - started).toBeLessThan(2000);
+    }
+  });
+
   it("keeps the numbers of a list that is interrupted", () => {
     const shown = html("1. Eins\n   Mehr dazu\n2. Zwei\n3. Drei");
 
