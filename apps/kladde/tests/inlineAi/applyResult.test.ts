@@ -22,6 +22,10 @@ function fakeEditor(document: FakeBlock[]) {
       actions.push(["inline", content]),
     replaceBlocks: (old: unknown[], blocks: unknown[]) =>
       actions.push(["replace", old, blocks]),
+    blocksToFullHTML: (blocks: FakeBlock[]) =>
+      blocks.map((block) => `<p>${block.id}</p>`).join(""),
+    pasteHTML: (html: string, raw: boolean) =>
+      actions.push(["paste", html, raw]),
     insertBlocks: (blocks: unknown[], anchor: FakeBlock, place: string) =>
       actions.push(["insert", blocks, anchor.id, place]),
   };
@@ -56,6 +60,18 @@ describe("Replacing the selection", () => {
     expect(actions).toEqual([
       ["replace", ["a", "b"], [heading]],
       ["replace", ["a", "b"], [paragraph, paragraph]],
+    ]);
+  });
+
+  it("only replaces the selected text when the blocks hold more than that", () => {
+    const { editor, actions } = fakeEditor([]);
+    const partial = start({ partial: true });
+
+    replaceSelection(editor, partial, result(heading, paragraph));
+    replaceSelection(editor, partial, result(paragraph));
+    expect(actions).toEqual([
+      ["paste", "<p>h</p><p>n</p>", true],
+      ["inline", paragraph.content],
     ]);
   });
 });

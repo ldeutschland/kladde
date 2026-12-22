@@ -127,6 +127,32 @@ describe("restoring a single block", () => {
     expect(restore(old, current, "n").lines).toEqual(["a:A"]);
   });
 
+  it("keeps earlier blocks that were moved below the block it removes", () => {
+    const old = entry([
+      ["a", "A"],
+      ["b", "B", [["d", "D"]]],
+      ["c", "C"],
+    ]);
+    const current = entry([
+      ["a", "A"],
+      [
+        "n",
+        "neu",
+        [
+          ["b", "B", [["d", "D"]]],
+          ["m", "auch neu", [["c", "C"]]],
+        ],
+      ],
+    ]);
+
+    expect(restore(old, current, "n").lines).toEqual([
+      "a:A",
+      "b:B",
+      "  d:D",
+      "c:C",
+    ]);
+  });
+
   it("moves a block back to its former place", () => {
     const old = entry([
       ["a", "A"],

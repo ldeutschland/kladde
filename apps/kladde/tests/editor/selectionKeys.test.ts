@@ -137,6 +137,18 @@ describe("block selection keys", () => {
     expect(selection.editor.removeBlocks).toHaveBeenCalled();
   });
 
+  it("copies and duplicates blocks picked upwards in the order of the page", async () => {
+    const selection = setup(["c", "b", "a"]);
+
+    key("c", { metaKey: true });
+    await vi.waitFor(() => expect(copied).toEqual(["a\nb\nc"]));
+    key("d", { metaKey: true });
+    const [inserted, anchor] = selection.editor.insertBlocks.mock.calls[0];
+
+    expect(anchor).toBe("c");
+    expect(inserted[1]).toHaveProperty("children.0.children");
+  });
+
   it("duplicates blocks without their ids, nested children included", () => {
     const selection = setup(["a", "b"]);
 
@@ -194,6 +206,22 @@ describe("block selection keys", () => {
 
     expect(selection.context.picked).toEqual([]);
     expect(typed.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("leaves shortcuts with Shift or Option to others", () => {
+    const selection = setup(["a"]);
+
+    for (const name of ["x", "c", "d"])
+      for (const extra of [{ shiftKey: true }, { altKey: true }]) {
+        const event = key(name, { metaKey: true, ...extra });
+
+        expect(event.preventDefault).not.toHaveBeenCalled();
+      }
+
+    expect(selection.editor.removeBlocks).not.toHaveBeenCalled();
+    expect(selection.editor.insertBlocks).not.toHaveBeenCalled();
+    expect(copied).toEqual([]);
+    expect(selection.context.picked).toEqual(["a"]);
   });
 
   it("ignores keys while a text field or dialog has focus", () => {
