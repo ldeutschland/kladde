@@ -589,6 +589,63 @@ async fn a_password_change_happens_as_a_whole_wherever_it_is_interrupted() {
 }
 
 #[tokio::test]
+async fn a_password_change_succeeds_when_only_its_reply_is_lost() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let space = Uuid::new_v4();
+
+    link_cloud_space(&remote, &access, space, compat::NOTEBOOK_FORMAT)
+        .await
+        .unwrap();
+    let mut lost = 0;
+
+    loop {
+        cloud.db.lose_reply_after(lost);
+
+        if change_password(&remote).await.is_ok() {
+            break;
+        }
+
+        assert!(!opens(&cloud, NEW_PASSWORD, space).await);
+        assert!(keeps_everything(&cloud, &access, space).await);
+        lost += 1;
+    }
+
+    cloud.db.clear_faults();
+    assert!(!opens(&cloud, PASSWORD, space).await);
+    assert!(opens(&cloud, NEW_PASSWORD, space).await);
+}
+
+#[tokio::test]
+async fn an_interrupted_setup_leaves_either_nothing_or_the_first_notebook_too() {
+    let mut interrupted = 0;
+
+    loop {
+        let cloud = cloud();
+        let (remote, space) = (device_remote(&cloud), Uuid::new_v4());
+
+        cloud
+            .db
+            .fail_after(interrupted, Op::Modify, Failure::Network);
+        let created = create_cloud_account(&remote, PASSWORD, &c::key(), space).await;
+
+        cloud.db.clear_faults();
+        let stored = cloud.db.names(names::ACCOUNT_ZONE);
+        let has = |name: &str| stored.iter().any(|kept| kept == name);
+
+        assert_eq!(has(names::ACCOUNT_RECORD), has(&names::space(space)));
+
+        if created.is_ok() {
+            break;
+        }
+
+        interrupted += 1;
+    }
+
+    assert!(interrupted > 0);
+}
+
+#[tokio::test]
 async fn a_device_that_a_password_change_missed_is_signed_out_all_the_same() {
     let cloud = cloud();
     let (remote, missed, _) = account(&cloud).await;

@@ -48,6 +48,12 @@ struct Fault {
     failure: Failure,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reply {
+    Sent,
+    Lost,
+}
+
 #[derive(Default)]
 struct State {
     zones: HashMap<String, Zone>,
@@ -55,6 +61,7 @@ struct State {
     faults: VecDeque<Fault>,
     calls: Vec<Op>,
     quota: Option<usize>,
+    replies: VecDeque<Reply>,
 }
 
 #[derive(Clone)]
@@ -87,8 +94,18 @@ impl FakeCloudDb {
         });
     }
 
+    pub fn lose_reply_after(&self, passed: usize) {
+        let mut state = self.lock();
+
+        state.replies = vec![Reply::Sent; passed].into();
+        state.replies.push_back(Reply::Lost);
+    }
+
     pub fn clear_faults(&self) {
-        self.lock().faults.clear();
+        let mut state = self.lock();
+
+        state.faults.clear();
+        state.replies.clear();
     }
 
     pub fn purge_zone(&self, zone: &str) {
@@ -435,7 +452,12 @@ impl CloudDb for FakeCloudDb {
         let found = failures(zone, &modify);
 
         if found.is_empty() {
-            return apply(&mut state, &modify, &found);
+            apply(&mut state, &modify, &found)?;
+
+            return match state.replies.pop_front() {
+                Some(Reply::Lost) => Err(Failure::Network),
+                _ => Ok(()),
+            };
         }
 
         if !modify.atomic {

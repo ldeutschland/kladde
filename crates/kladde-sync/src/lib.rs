@@ -232,3 +232,6 @@ pub async fn json_limited<T: DeserializeOwned>(
 
     serde_json::from_slice(&bytes).map_err(|_| Error::Protocol(p::Invalid))
 }
+
+#[cfg(test)]
+mod tests;
