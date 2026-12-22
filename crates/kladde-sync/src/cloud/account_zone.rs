@@ -17,7 +17,7 @@ const CERT_LIMIT: usize = 4096;
 
 const KEYS_LIMIT: usize = 256 * 1024;
 
-const BUNDLE_LIMIT: usize = 64 * 1024;
+pub(super) const BUNDLE_LIMIT: usize = 64 * 1024;
 
 const COST_LIMIT: usize = 64;
 

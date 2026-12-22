@@ -1,7 +1,8 @@
 use super::db::{Changes, CloudDb, Failure, Modify, Record, Watcher};
-use super::names::{self, ACCOUNT_ZONE, invalid};
+use super::names::{self, ACCOUNT_RECORD, ACCOUNT_ZONE, BUNDLE, bytes, invalid};
+use super::{Scope, account_zone::BUNDLE_LIMIT};
 use crate::Error;
-use kladde_protocol::Certificate;
+use kladde_protocol::{self as p, Certificate, account::AccountBundle};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
@@ -79,6 +80,12 @@ fn worst<'a>(failures: impl Iterator<Item = &'a Failure>) -> Error {
     };
 
     found.into_iter().min_by_key(rank).unwrap_or(Error::Denied)
+}
+
+fn holds_account(record: &Record, account: Uuid) -> Result<bool, Error> {
+    let bundle: AccountBundle = p::decode(bytes(record, BUNDLE, BUNDLE_LIMIT)?)?;
+
+    Ok(bundle.account == account)
 }
 
 impl<D: CloudDb> Shared<D> {
@@ -270,22 +277,21 @@ impl<D: CloudDb> Shared<D> {
         self.ensure_zone(ACCOUNT_ZONE).await
     }
 
-    pub async fn ensure_space_zone(&self, zone: &str, space: Uuid) -> Result<(), Error> {
+    pub async fn ensure_space_zone(&self, zone: &str, scope: &Scope) -> Result<(), Error> {
         if locked(&self.zones).contains(zone) {
             return Ok(());
         }
 
-        let removal = names::removal(space);
+        let names = [ACCOUNT_RECORD.into(), names::removal(scope.space)];
+        let found = self.fetch(ACCOUNT_ZONE, &names, Some(&[BUNDLE])).await?;
 
-        if self
-            .fetch_one(ACCOUNT_ZONE, removal, Some(&[]))
-            .await?
-            .is_some()
-        {
-            return Err(Error::Denied);
+        match found.as_slice() {
+            [_, Some(_)] => Err(Error::Denied),
+            [Some(stored), None] if holds_account(stored, scope.account)? => {
+                self.ensure_zone(zone).await
+            }
+            _ => Err(Error::Auth),
         }
-
-        self.ensure_zone(zone).await
     }
 
     async fn ensure_zone(&self, zone: &str) -> Result<(), Error> {

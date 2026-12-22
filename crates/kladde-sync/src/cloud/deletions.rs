@@ -89,7 +89,7 @@ async fn purge<D: CloudDb>(
         return Ok(());
     }
 
-    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+    shared.ensure_space_zone(&scope.zone(), scope).await?;
     write_tombstones(shared, scope, docs).await?;
     let ids: Vec<Uuid> = docs.iter().map(|(doc, _)| *doc).collect();
     let doomed = doc_records(shared, &scope.zone(), &ids).await?;

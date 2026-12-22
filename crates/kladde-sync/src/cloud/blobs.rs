@@ -135,9 +135,7 @@ pub async fn put_blob<D: CloudDb>(
     body: &[u8],
     watcher: Option<Watcher>,
 ) -> Result<BlobPut, Error> {
-    shared
-        .ensure_space_zone(&scope.parts(), scope.space)
-        .await?;
+    shared.ensure_space_zone(&scope.parts(), scope).await?;
     let file = outgoing(&shared.folder, body).await?;
     let record = blob_record(id, body.len(), c::digest(body), file.path());
     let modify = Modify {

@@ -28,7 +28,7 @@ pub async fn put_closing<D: CloudDb>(
         return Err(Error::Denied);
     }
 
-    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+    shared.ensure_space_zone(&scope.zone(), scope).await?;
     let record = Record::new(names::closing(scope.device), CLOSING)
         .with(AUTHOR, text_of(scope.device))
         .with(PROOF, Value::Bytes(closing.proof.clone()));
@@ -42,7 +42,7 @@ pub async fn put_rotation<D: CloudDb>(
     identity: &[u8; 32],
     (heads, proof): (&[u8], &[u8]),
 ) -> Result<(), Error> {
-    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+    shared.ensure_space_zone(&scope.zone(), scope).await?;
     let record = Record::new(names::rotation_closing(identity), CLOSING)
         .with(PROOF, Value::Bytes(proof.to_vec()));
 

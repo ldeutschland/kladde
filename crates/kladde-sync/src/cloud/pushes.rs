@@ -107,7 +107,7 @@ pub async fn push<D: CloudDb>(
     let Wired { wire, digest } = wire_of(scope, &push)?;
 
     for _ in 0..CAS_ATTEMPTS {
-        shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+        shared.ensure_space_zone(&scope.zone(), scope).await?;
 
         if let Some(reply) = attempt(shared, scope, &push, &wire, digest).await? {
             return Ok(reply);
@@ -267,7 +267,7 @@ async fn judge_all<D: CloudDb>(
         return Ok(Vec::new());
     }
 
-    shared.ensure_space_zone(&scope.zone(), scope.space).await?;
+    shared.ensure_space_zone(&scope.zone(), scope).await?;
     let names: Vec<String> = pushes[..wired.len()]
         .iter()
         .flat_map(|push| look_names(&push.envelope.header))
