@@ -163,7 +163,7 @@ pub async fn create_file(app: &AppHandle, new: NewFile) -> Result<Item, String> 
     Ok(created)
 }
 
-fn content_of(edit: &Edit, item: &Item) -> Result<Option<Picked>, String> {
+fn content_of(edit: &Edit, item: &Item, name: &str) -> Result<Option<Picked>, String> {
     let Some(file) = edit.file else {
         return Ok(None);
     };
@@ -174,7 +174,7 @@ fn content_of(edit: &Edit, item: &Item) -> Result<Option<Picked>, String> {
         return Err(INVALID.into());
     }
 
-    picked(file, &item.name, edit.modified).map(Some)
+    picked(file, name, edit.modified).map(Some)
 }
 
 fn discard_content(edit: &Edit) {
@@ -184,7 +184,7 @@ fn discard_content(edit: &Edit) {
 }
 
 async fn store_content(app: &AppHandle, edit: &Edit, item: &Item) -> Result<Item, String> {
-    let picked = content_of(edit, item)?;
+    let picked = content_of(edit, item, &item.name)?;
     let change = Change::Update {
         id: edit.id,
         name: None,
@@ -248,7 +248,7 @@ pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
         folder_exists(edit.parent).inspect_err(|_| discard_content(&edit))?;
     }
 
-    let picked = content_of(&edit, &item)?;
+    let picked = content_of(&edit, &item, name.as_deref().unwrap_or(&item.name))?;
 
     if edit.used || picked.is_some() {
         note_use(app, edit.id);
