@@ -37,17 +37,22 @@ pub fn read_secret(service: &str, name: &str) -> Result<Option<Zeroizing<Vec<u8>
 
 #[cfg(all(target_os = "macos", feature = "distribution"))]
 fn move_legacy_secret(service: &str, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-    use security_framework::passwords::delete_generic_password_options;
+    use security_framework::os::macos::passwords::find_generic_password;
 
-    let legacy = || PasswordOptions::new_generic_password(service, name);
-    let bytes = match generic_password(legacy()) {
-        Ok(bytes) => Zeroizing::new(bytes),
+    let (secret, legacy) = match find_generic_password(None, service, name) {
+        Ok(found) => found,
         Err(e) if e.code() == ITEM_NOT_FOUND => return Ok(None),
         Err(e) => return Err(keychain_error(e)),
     };
 
+    let bytes = Zeroizing::new(secret.to_vec());
+
     write_secret(service, name, &bytes)?;
-    delete_generic_password_options(legacy()).map_err(keychain_error)?;
+    let moved = generic_password(options(service, name)).map_err(keychain_error)?;
+
+    if *Zeroizing::new(moved) == *bytes {
+        legacy.delete();
+    }
 
     Ok(Some(bytes))
 }
