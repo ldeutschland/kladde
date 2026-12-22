@@ -138,7 +138,10 @@ async function answered(run: LocalRun, prepared: LocalRequest) {
   }
 }
 
-async function preparedRun(request: LocalLoopRequest, context: number) {
+async function preparedRun(
+  request: LocalLoopRequest,
+  context: number,
+): Promise<LocalRun> {
   const prompt = await request.context();
 
   return {
@@ -167,14 +170,17 @@ export async function runLocalAgentLoop(
   if (!status.available)
     return { ...outcome, failure: failureText(status.reason, request.t) };
 
+  let run: LocalRun | undefined;
+
   try {
-    const run = await preparedRun(request, status.context);
+    run = await preparedRun(request, status.context);
     const prepared = await agentRequest(run);
 
     request.active.current = await startLocal(request.bookId);
     outcome.answer = checkedLinks(await answered(run, prepared), run);
     outcome.complete = !!outcome.answer.trim();
   } catch (error) {
+    if (run) outcome.answer = checkedLinks(run.text, run);
     outcome.failure = failureText(error, request.t);
   } finally {
     await stopLocal(request.active.current);

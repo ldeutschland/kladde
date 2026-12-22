@@ -60,6 +60,7 @@ export interface LoopOutcome {
 
 interface LoopProgress {
   answer: string;
+  streamed: string;
   cost: number;
   failure: string;
   complete: boolean;
@@ -159,7 +160,10 @@ async function streamOneTurn(
     request.active.current,
     conversation.messages,
     conversation.tools,
-    (content) => request.show(progress.answer + content),
+    (content) => {
+      progress.streamed = content;
+      request.show(progress.answer + content);
+    },
     () => task.stopped,
     web.streaming.current,
   );
@@ -176,6 +180,7 @@ function recordTurn(task: AgentRun, turn: Turn, progress: LoopProgress) {
     if (progress.sources.size < WEB_SOURCES)
       progress.sources.set(source.url, source);
   progress.answer += turn.content;
+  progress.streamed = "";
 }
 
 function nudgedToAnswer(
@@ -267,6 +272,7 @@ export async function runAgentLoop(request: LoopRequest): Promise<LoopOutcome> {
   const { web, active } = request;
   const progress: LoopProgress = {
     answer: "",
+    streamed: "",
     cost: 0,
     failure: "",
     complete: false,
@@ -280,6 +286,7 @@ export async function runAgentLoop(request: LoopRequest): Promise<LoopOutcome> {
     active.current = await startRun(request.bookId);
     await takeTurns(request, conversation, progress);
   } catch (error) {
+    progress.answer += progress.streamed;
     progress.failure = String(error);
   } finally {
     web.streaming.current = false;
@@ -287,5 +294,7 @@ export async function runAgentLoop(request: LoopRequest): Promise<LoopOutcome> {
     active.current = "";
   }
 
-  return { ...progress, sources: [...progress.sources.values()] };
+  const { answer, cost, failure, complete, sources } = progress;
+
+  return { answer, cost, failure, complete, sources: [...sources.values()] };
 }
