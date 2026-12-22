@@ -19,7 +19,7 @@ import { readOnlyTypes, type Field, type Row } from "../database/types";
 import { calculations, type Calculation } from "../database/compute";
 import { Cell, calcText, pageLanguage } from "./Cell";
 import { FieldIcon } from "./icons";
-import { itemKey, type Arranged, type RowSpan } from "./arrange";
+import { groupLabel, itemKey, type Arranged, type RowSpan } from "./arrange";
 import type { ChangeView, OpenMenu, RowActions, ViewContext } from "./types";
 
 const COLUMN_WIDTH = 180;
@@ -239,7 +239,7 @@ function GroupRow({
         className="tag"
         data-color={(groupField?.options.indexOf(label) ?? -1) % 9}
       >
-        {label || context.t("emptyGroup")}
+        {groupLabel(label, groupField, context.book, context.t)}
       </span>
       <span className="count">{grouped.get(label)?.length ?? 0}</span>
     </h4>

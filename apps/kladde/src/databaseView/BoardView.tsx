@@ -17,7 +17,7 @@ import {
 } from "./cardDrag";
 import { type Row } from "../database/types";
 import { Cell } from "./Cell";
-import { boardColumns, type Arranged } from "./arrange";
+import { boardColumns, groupLabel, groupValue, type Arranged } from "./arrange";
 import { cardMove, type CardMove } from "./boardMoves";
 import type { RowActions, ViewContext } from "./types";
 import { useSlide } from "./useSlide";
@@ -106,11 +106,15 @@ function FloatingCard({ board }: { board: BoardScope }) {
 }
 
 function ColumnTag({ label, board }: { label: string; board: BoardScope }) {
-  const options = board.arranged.groupField?.options ?? [];
+  const { groupField } = board.arranged;
+  const { book, t } = board.context;
 
   return (
-    <span className="tag" data-color={options.indexOf(label) % 9}>
-      {label || board.context.t("emptyGroup")}
+    <span
+      className="tag"
+      data-color={(groupField?.options.indexOf(label) ?? -1) % 9}
+    >
+      {groupLabel(label, groupField, book, t)}
     </span>
   );
 }
@@ -301,7 +305,7 @@ function boardMoves(
   const columnOf = (id: string) => {
     const row = result.find((candidate) => candidate.id === id);
 
-    return row ? (row.values[arranged.group] ?? "") : null;
+    return row ? groupValue(row, arranged.groupField) : null;
   };
   const moved = (id: string, column: string, index: number) => {
     const from = columnOf(id);

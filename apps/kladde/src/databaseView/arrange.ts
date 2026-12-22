@@ -1,4 +1,6 @@
-import type { Entry } from "../notebook/notebook";
+import type { Entry, Notebook } from "../notebook/notebook";
+import type { T } from "../locale/locale";
+import { splitList } from "../database/compute";
 import { fields, groupFieldId } from "../database/fields";
 import { type Field, type Row, type View } from "../database/types";
 
@@ -29,6 +31,34 @@ function listsGroups(active: View) {
   );
 }
 
+export function groupValue(row: Row, field: Field | undefined) {
+  const value = (field && row.values[field.id]) ?? "";
+
+  return field?.type === "checkbox" ? String(value === "true") : value;
+}
+
+function groupValues(field: Field | undefined) {
+  return field?.type === "checkbox"
+    ? ["false", "true"]
+    : ["", ...(field?.options ?? [])];
+}
+
+export function groupLabel(
+  value: string,
+  field: Field | undefined,
+  book: Notebook,
+  t: T,
+) {
+  if (field?.type === "checkbox")
+    return t(value === "true" ? "checked" : "unchecked");
+  if (!value) return t("emptyGroup");
+  if (field?.type !== "relation") return value;
+
+  return splitList(value)
+    .map((id) => book.pages.get(id)?.title || "…")
+    .join(", ");
+}
+
 export function arrangeRows(
   db: Entry,
   active: View,
@@ -38,8 +68,9 @@ export function arrangeRows(
 ) {
   const visible = visibleFields(db, active, schema);
   const group = groupFieldId(active, schema);
+  const groupField = fields(db).get(group);
   const grouped = Map.groupBy(result, (r) => {
-    const value = r.values[group] ?? "";
+    const value = groupValue(r, groupField);
 
     return active.type === "calendar" ? value.split("/")[0] : value;
   });
@@ -53,7 +84,7 @@ export function arrangeRows(
     visible,
     shown: visible.map((f) => f.id),
     group,
-    groupField: fields(db).get(group),
+    groupField,
     grouped,
     gallery,
     columns,
@@ -65,8 +96,7 @@ export type Arranged = ReturnType<typeof arrangeRows>;
 
 export function boardColumns(arranged: Arranged, saved: unknown) {
   const labels = new Set([
-    "",
-    ...(arranged.groupField?.options ?? []),
+    ...groupValues(arranged.groupField),
     ...arranged.grouped.keys(),
   ]);
   const chosen = Array.isArray(saved)
