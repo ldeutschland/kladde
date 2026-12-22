@@ -10,7 +10,7 @@ import {
 } from "../ai/assistant";
 import {
   completeLocally,
-  localFailure,
+  failureText,
   localTextLimit,
   stopAnyRun,
   useLocalStatus,
@@ -84,8 +84,7 @@ export function useInlineRun(
     try {
       await stream(messages);
     } catch (problem) {
-      if (alive.current && !stopped.current)
-        setError(local ? localFailure(problem, t) : String(problem));
+      if (alive.current && !stopped.current) setError(failureText(problem, t));
     } finally {
       await stopRun(active.current);
       active.current = "";

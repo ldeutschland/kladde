@@ -4,7 +4,7 @@ import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
 import { SwitchItem } from "../ui/SwitchItem";
-import { localFailure } from "../ai/localModel";
+import { failureText } from "../ai/localModel";
 import {
   modelName,
   useLocalModels,
@@ -248,7 +248,7 @@ export function SemanticSettings({
       />
       <p className="settinghint">{t("semanticHint")}</p>
       {status.enabled && <EnabledParts controls={controls} actions={actions} />}
-      {models.failure && <p role="alert">{localFailure(models.failure, t)}</p>}
+      {models.failure && <p role="alert">{failureText(models.failure, t)}</p>}
     </div>
   );
 }

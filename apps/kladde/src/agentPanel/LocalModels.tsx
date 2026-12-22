@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { Policy } from "../ai/assistant";
-import { localFailure, type LocalStatus } from "../ai/localModel";
+import { failureText, type LocalStatus } from "../ai/localModel";
 import {
   cancelDownload,
   deleteModel,
@@ -192,7 +192,7 @@ export function LocalModels({
     <div className="localmodels">
       <p className="settinghint">{t("localHint")}</p>
       {local && !local.available && (
-        <p role="status">{localFailure(local.reason, t)}</p>
+        <p role="status">{failureText(local.reason, t)}</p>
       )}
       {chat.map((model) => (
         <ModelRow
@@ -203,7 +203,7 @@ export function LocalModels({
           actions={actions}
         />
       ))}
-      {failure && <p role="alert">{localFailure(failure, t)}</p>}
+      {failure && <p role="alert">{failureText(failure, t)}</p>}
     </div>
   );
 }

@@ -71,6 +71,7 @@ const FAILURE_WORDS: Record<string, Word> = {
   space: "localSpace",
   checksum: "localChecksum",
   cancelled: "runStopped",
+  "Run already active": "aiBusy",
 };
 
 export async function localStatus(): Promise<LocalStatus> {
@@ -105,7 +106,7 @@ export function useLocalStatus() {
   return status;
 }
 
-export function localFailure(problem: unknown, t: T) {
+export function failureText(problem: unknown, t: T) {
   const code = String(problem).replace(/^Error: /, "");
   const word = FAILURE_WORDS[code];
 

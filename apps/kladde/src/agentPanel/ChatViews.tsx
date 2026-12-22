@@ -19,7 +19,7 @@ import type { Notebook, Page } from "../notebook/notebook";
 import type { T, Word } from "../locale/locale";
 import type { AiView } from "./types";
 import { useAiOn } from "../ai/aiSwitch";
-import { localFailure, localOffered, type LocalStatus } from "../ai/localModel";
+import { failureText, localOffered, type LocalStatus } from "../ai/localModel";
 
 const SUGGESTED_TEMPLATES = 6;
 
@@ -111,7 +111,7 @@ export function AiIntro({
       <h2>{t("aiTitle")}</h2>
       <p>{t(offered ? "aiIntroLocal" : "aiIntro")}</p>
       {offered && local && !local.available && (
-        <p role="status">{localFailure(local.reason, t)}</p>
+        <p role="status">{failureText(local.reason, t)}</p>
       )}
       <button className="primary" onClick={enable}>
         {t("aiEnable")}

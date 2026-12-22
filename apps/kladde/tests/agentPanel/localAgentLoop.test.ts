@@ -14,7 +14,7 @@ vi.mock("../../src/ai/localModel", () => ({
     reason: "",
     context: 8192,
   })),
-  localFailure: vi.fn((problem: unknown) => String(problem)),
+  failureText: vi.fn((problem: unknown) => String(problem)),
   startLocal: vi.fn(async () => "run-1"),
   stopLocal: vi.fn(async () => {}),
   generateLocal: vi.fn(async (_run: string, request: LocalRequest) => {

@@ -3,7 +3,7 @@ import type { AgentRun } from "../ai/AgentRun";
 import { LocalHandles } from "../ai/localHandles";
 import {
   generateLocal,
-  localFailure,
+  failureText,
   localStatus,
   startLocal,
   stopLocal,
@@ -165,7 +165,7 @@ export async function runLocalAgentLoop(
   const status = await localStatus();
 
   if (!status.available)
-    return { ...outcome, failure: localFailure(status.reason, request.t) };
+    return { ...outcome, failure: failureText(status.reason, request.t) };
 
   try {
     const run = await preparedRun(request, status.context);
@@ -175,7 +175,7 @@ export async function runLocalAgentLoop(
     outcome.answer = checkedLinks(await answered(run, prepared), run);
     outcome.complete = !!outcome.answer.trim();
   } catch (error) {
-    outcome.failure = localFailure(error, request.t);
+    outcome.failure = failureText(error, request.t);
   } finally {
     await stopLocal(request.active.current);
     request.active.current = "";

@@ -1,7 +1,7 @@
 import { writeMarkdown } from "../notebook/content";
 import { markdownForAi, memoryPage, sharingChecker } from "./aiPages";
 import { startRun, stopRun, streamTurn } from "./assistant";
-import { completeLocally, localFailure } from "./localModel";
+import { completeLocally, failureText } from "./localModel";
 import {
   MEMORY_SYSTEM,
   cleanMemory,
@@ -72,7 +72,7 @@ async function localMemory(
   try {
     return await completeLocally(book.id, messages, () => {});
   } catch (error) {
-    throw Error(localFailure(error, t), { cause: error });
+    throw Error(failureText(error, t), { cause: error });
   }
 }
 

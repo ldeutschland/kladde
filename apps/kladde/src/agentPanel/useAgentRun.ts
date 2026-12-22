@@ -9,7 +9,7 @@ import { AgentRun } from "../ai/AgentRun";
 import { memoryAuto, pageText, roleContext, ROLE_BUDGETS } from "../ai/aiPages";
 import { localDate } from "../database/rules";
 import { aiReady, onDevice, type Policy } from "../ai/assistant";
-import { stopAnyRun } from "../ai/localModel";
+import { failureText, stopAnyRun } from "../ai/localModel";
 import { runAgentLoop, type LoopOutcome } from "./agentLoop";
 import { runLocalAgentLoop } from "./localAgentLoop";
 import { effectiveMode } from "./modes";
@@ -73,7 +73,7 @@ function runFailure(task: AgentRun, outcome: LoopOutcome, t: T) {
   if (task.stopped) return t("runStopped");
   if (!outcome.complete && !outcome.failure) return t("runIncomplete");
 
-  return outcome.failure;
+  return failureText(outcome.failure, t);
 }
 
 function finalReply(task: AgentRun, outcome: LoopOutcome, t: T): Item {

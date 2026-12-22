@@ -618,6 +618,10 @@ const copy = {
     "Das lokale Modell ist gerade beschäftigt. Versuch es gleich noch einmal.",
     "The local model is busy right now. Try again shortly.",
   ],
+  aiBusy: [
+    "Die KI ist in diesem Notizbuch gerade beschäftigt. Versuch es gleich noch einmal.",
+    "The AI is busy in this notebook right now. Try again shortly.",
+  ],
   localFailed: [
     "Das lokale Modell konnte nicht antworten.",
     "The local model couldn't answer.",

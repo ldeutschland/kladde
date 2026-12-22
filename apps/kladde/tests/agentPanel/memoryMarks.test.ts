@@ -68,10 +68,18 @@ describe("Memory marks on replies", () => {
   });
 
   it("turns errors into a failed mark instead of throwing", async () => {
+    memory.failure = Error("Choose a model");
+    expect(await rememberReply(book, t, "q", "a")).toMatchObject({
+      state: "failed",
+      error: "Choose a model",
+    });
+  });
+
+  it("says in the user's language that another answer is still running", async () => {
     memory.failure = Error("Run already active");
     expect(await rememberReply(book, t, "q", "a")).toMatchObject({
       state: "failed",
-      error: "Error: Run already active",
+      error: "aiBusy",
     });
   });
 });

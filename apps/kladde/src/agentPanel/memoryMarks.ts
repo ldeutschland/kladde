@@ -1,5 +1,6 @@
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
+import { failureText } from "../ai/localModel";
 import { rememberExchange, type MemoryResult } from "../ai/memory";
 import type { Item, MemoryMark } from "./types";
 
@@ -45,6 +46,6 @@ export async function rememberReply(
 
     return result.changed ? savedMark(result) : undefined;
   } catch (error) {
-    return { ...savingMark(), state: "failed", error: String(error) };
+    return { ...savingMark(), state: "failed", error: failureText(error, t) };
   }
 }
