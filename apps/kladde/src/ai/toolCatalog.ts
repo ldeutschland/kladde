@@ -108,7 +108,7 @@ const descriptions: Record<string, string> = {
   search:
     "Full-text search over page titles, page text, file names, PDFs, OCR and Office files. Use a few distinctive keywords, not a sentence. Returns excerpts with page IDs and file IDs. parent or database limits the search to direct children; since is a Unix time in milliseconds. scope is notebook, drive or all; Drive matches carry their folder path in drive, and a Drive folder ID as parent searches inside it.",
   read_page:
-    "Read a page or database row as Markdown blocks with block IDs, 40 blocks at a time. Continue with next_offset when present.",
+    "Read a page or database row as Markdown blocks with block IDs, 40 blocks at a time. When 40 blocks come back or the text is cut off, continue with offset raised by the number of blocks received.",
   list_attachments:
     "List the files attached to a page with their extraction status, 50 at a time from offset. For a Drive file it shows the file's text status and recognized image labels.",
   read_attachment:
