@@ -184,6 +184,16 @@ pub(super) fn take(token: Uuid) -> Result<Source, String> {
     Ok(source)
 }
 
+fn renew_waiting() {
+    let Ok(mut picked) = PICKED.lock() else {
+        return;
+    };
+
+    for source in picked.values_mut() {
+        source.picked = Instant::now();
+    }
+}
+
 pub(super) fn opened(source: &Source) -> Result<File, String> {
     let before = std::fs::symlink_metadata(&source.path).map_err(|_| CHANGED)?;
     let same =
@@ -339,6 +349,7 @@ fn import(
     let outcome = import_from(app, &vault, &source, (space, doc), base);
 
     discard(&source);
+    renew_waiting();
 
     outcome
 }
