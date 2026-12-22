@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Notebook } from "../notebook/notebook";
 import { command } from "../platform/native";
-import { saveClip, saveNote } from "./saveNote";
+import { captureKey, saveClip, saveNote } from "./saveNote";
 import type { CaptureProps, Draft, RecorderControls } from "./types";
 import type { CaptureDraft } from "./useCaptureDraft";
 import type { SharedItemState } from "./useSharedItem";
@@ -21,6 +21,7 @@ export function useCaptureSave(options: SaveOptions) {
     [busy, setBusy] = useState(false),
     [draftId] = useState(() => crypto.randomUUID());
   const submitting = useRef(false);
+  const usedKeys = useRef(new Map<string, string>());
 
   async function write(target: Notebook, key: string, note: Draft) {
     if (draft.clips(note)) {
@@ -49,7 +50,7 @@ export function useCaptureSave(options: SaveOptions) {
     try {
       const { item } = options.shared;
       const target = space === book.id ? book : await Notebook.open(space);
-      const key = item || draftId;
+      const key = captureKey(usedKeys.current, item || draftId, space);
 
       await write(target, key, note);
       await target.flush();

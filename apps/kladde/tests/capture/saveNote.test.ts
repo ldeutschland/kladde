@@ -25,7 +25,7 @@ vi.mock("../../src/notebook/content", async (original) => ({
 }));
 
 const { Notebook: Book } = await import("../../src/notebook/notebook");
-const { saveNote } = await import("../../src/capture/saveNote");
+const { captureKey, saveNote } = await import("../../src/capture/saveNote");
 const { destination, QUICK_NOTES } =
   await import("../../src/capture/destinations");
 
@@ -62,6 +62,17 @@ beforeEach(() => {
 });
 
 describe("saving a quick note", () => {
+  it("never reuses the id of one notebook in another", () => {
+    const used = new Map<string, string>();
+    const first = captureKey(used, "draft", "a");
+    const second = captureKey(used, "draft", "b");
+
+    expect(first).toBe("draft");
+    expect(second).not.toBe("draft");
+    expect(captureKey(used, "draft", "a")).toBe(first);
+    expect(captureKey(used, "draft", "b")).toBe(second);
+  });
+
   it("files a new note as a row of the quick notes database titled by its first line", async () => {
     const book = await Book.create("Notizbuch");
 

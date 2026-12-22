@@ -19,6 +19,20 @@ export interface NoteToSave {
   lang: string;
 }
 
+export function captureKey(
+  used: Map<string, string>,
+  source: string,
+  space: string,
+) {
+  const place = space + source;
+  const taken = [...used.values()].includes(source);
+  const key = used.get(place) ?? (taken ? crypto.randomUUID() : source);
+
+  used.set(place, key);
+
+  return key;
+}
+
 async function noteEntry(note: NoteToSave, title: string) {
   const { target, key, t } = note;
   const existing = target.pages.get(key);
