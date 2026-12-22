@@ -344,10 +344,12 @@ function useViewDrop(receive: (transfer: DataTransfer) => void) {
         allowDrop(e, "copy");
         setDropping(true);
       },
-      onDragLeave: (e: DragEvent) =>
-        e.currentTarget === e.target && setDropping(false),
+      onDragLeave: (e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setDropping(false);
+      },
+      onDropCapture: () => setDropping(false),
       onDrop: (e: DragEvent) => {
-        setDropping(false);
         if (!carriesFiles(e)) return;
         e.preventDefault();
         receive(e.dataTransfer);

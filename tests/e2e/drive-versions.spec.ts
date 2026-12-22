@@ -65,15 +65,19 @@ test("a file dropped on a file row becomes its next version", async ({
     const transfer = new DataTransfer();
 
     transfer.items.add(new File(["neu"], "Notiz.txt", { type: "text/plain" }));
-    for (const type of ["dragenter", "dragover", "drop"])
-      element.dispatchEvent(
+    const send = (type: string, target: Element) =>
+      target.dispatchEvent(
         new DragEvent(type, {
           bubbles: true,
           cancelable: true,
           dataTransfer: transfer,
         }),
       );
+
+    send("dragover", element.closest("[role=listbox]")!);
+    for (const type of ["dragenter", "dragover", "drop"]) send(type, element);
   });
+  await expect(page.locator("[data-drop]")).toHaveCount(0);
 
   await expect(await versions(page, "Notiz.txt")).toContainText("Versionen2");
   await expect(rows(page)).toHaveText([/Notiz\.txt/]);
