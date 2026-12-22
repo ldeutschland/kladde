@@ -1,6 +1,6 @@
 import { type Notebook } from "../notebook/notebook";
 import Papa from "papaparse";
-import { isNumeric, numericField, splitList } from "./compute";
+import { isNumberIn, splitList } from "./compute";
 import { type Field, type Row } from "./types";
 import { addView, newField, validFieldName } from "./fields";
 
@@ -13,7 +13,7 @@ function exportedValue(
 ) {
   const value = row.values[field.id] ?? "";
 
-  if (numericField(field) && isNumeric(value)) return Number(value);
+  if (isNumberIn(field, value)) return Number(value);
   if (field.type !== "relation") return value;
 
   return splitList(value).map(titleOf).filter(Boolean).join(", ");

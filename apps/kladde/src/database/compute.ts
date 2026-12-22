@@ -69,6 +69,7 @@ const DATE_TYPES: FieldType[] = ["date", "created", "edited"];
 const LIST_TYPES: FieldType[] = ["multi", "relation", ...COMPUTED_TYPES];
 const DAY_MS = 86400000;
 const BOOLEAN_TEXT = ["true", "false"];
+const DIGIT_CODE = /^(?:\+|-?0[0-9a-z])/i;
 const CURRENCIES: Partial<Record<NumberFormat, string>> = {
   euro: "EUR",
   dollar: "USD",
@@ -105,6 +106,12 @@ export function numericField(field: Field | undefined) {
     !!field &&
     (NUMERIC_TYPES.includes(field.type) || COMPUTED_TYPES.includes(field.type))
   );
+}
+
+export function isNumberIn(field: Field, raw: string) {
+  if (!numericField(field) || !isNumeric(raw)) return false;
+
+  return !COMPUTED_TYPES.includes(field.type) || !DIGIT_CODE.test(raw.trim());
 }
 
 export function compareValues(
@@ -283,7 +290,7 @@ function rollupValue(
 
 function plainValue(field: Field, raw: string, scope: ComputeScope): Value {
   if (field.type === "checkbox") return raw === "true";
-  if (numericField(field) && isNumeric(raw)) return Number(raw);
+  if (isNumberIn(field, raw)) return Number(raw);
   if (field.type === "formula" && BOOLEAN_TEXT.includes(raw))
     return raw === "true";
   if (field.type === "multi") return splitList(raw);
@@ -522,7 +529,7 @@ export function displayValue(
       lang,
       today,
     );
-  if (numericField(field) && isNumeric(raw))
+  if (isNumberIn(field, raw))
     return formatNumber(Number(raw), field.format, lang);
   if (field.type === "rollup" && /^\d{4}-\d{2}-\d{2}$/.test(raw))
     return formatDate(raw, field.dateFormat, lang, today);
