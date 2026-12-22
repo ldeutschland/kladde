@@ -147,6 +147,12 @@ impl Drive {
         }
     }
 
+    fn used_at(&self, part: Uuid) -> i64 {
+        let cached = self.store.cached_parts(self.space).unwrap();
+
+        cached.iter().find(|kept| kept.id == part).unwrap().used_at
+    }
+
     fn sorted_pinned(&self) -> Vec<Uuid> {
         self.store.pinned_files(self.space).unwrap()
     }
@@ -331,26 +337,19 @@ fn cached_parts_are_ordered_by_last_use() {
 fn keeping_a_part_stamps_its_use_and_touching_is_throttled() {
     let mut drive = Drive::open();
     let file = drive.file(None);
+    let part = file.parts[0];
 
     drive.keep(&file);
 
-    let stamped = drive.store.cached_parts(drive.space).unwrap()[0].used_at;
+    let stamped = drive.used_at(part);
 
     assert!(stamped > NOW_MS / 1000);
 
-    let later = stamped + 30;
+    drive.store.touch_parts(&[part], stamped + 30).unwrap();
+    assert_eq!(drive.used_at(part), stamped);
 
-    drive.store.touch_parts(&file.parts, later).unwrap();
-    assert_eq!(
-        drive.store.cached_parts(drive.space).unwrap()[0].used_at,
-        stamped
-    );
-
-    drive.store.touch_parts(&file.parts, stamped + 61).unwrap();
-    assert_eq!(
-        drive.store.cached_parts(drive.space).unwrap()[0].used_at,
-        stamped + 61
-    );
+    drive.store.touch_parts(&[part], stamped + 61).unwrap();
+    assert_eq!(drive.used_at(part), stamped + 61);
 }
 
 #[test]
