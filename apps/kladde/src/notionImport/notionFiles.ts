@@ -14,6 +14,8 @@ const MAX_TEXT_BYTES = 8_000_000;
 const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 const MAX_NESTED_ZIPS = 2;
 const EMPTY = new Uint8Array(0);
+const PICKED_PART_DEPTH = 2;
+const EXPORT_PART = /^[^/]+\.zip$/i;
 const IGNORED =
   /(^|\/)(\.DS_Store|DEVONtech_storage|__MACOSX(\/.*)?|index\.html|\._[^/]*)$/;
 const MIME_TYPES: Record<string, string> = {
@@ -58,6 +60,12 @@ export function isZip(file: File) {
   return /\.zip$/i.test(file.name);
 }
 
+function isExportPart(file: File) {
+  const path = file.webkitRelativePath || file.name;
+
+  return isZip(file) && path.split("/").length <= PICKED_PART_DEPTH;
+}
+
 export function utf8Name(name: string) {
   const codes = Array.from(name, (char) => char.charCodeAt(0));
 
@@ -99,7 +107,7 @@ async function zipEntries(file: File) {
   for (let i = 0; i < pending.length; i++) {
     const { path, data, depth } = pending[i];
 
-    if (/\.zip$/i.test(path) && depth < MAX_NESTED_ZIPS)
+    if (EXPORT_PART.test(path) && depth < MAX_NESTED_ZIPS)
       pending.push(...unpack(data, budget, depth + 1));
     else
       result.push({ path, blob: new Blob([data as Uint8Array<ArrayBuffer>]) });
@@ -118,8 +126,8 @@ function folderEntries(list: File[]) {
 }
 
 export async function exportFiles(list: File[]) {
-  const zips = list.filter(isZip);
-  const raw = [...folderEntries(list.filter((f) => !isZip(f)))];
+  const zips = list.filter(isExportPart);
+  const raw = [...folderEntries(list.filter((f) => !isExportPart(f)))];
 
   for (const zip of zips) raw.push(...(await zipEntries(zip)));
   const kept = raw.filter((f) => !IGNORED.test(f.path));

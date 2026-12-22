@@ -41,7 +41,6 @@ import {
 
 const FLUSH_EVERY = 50;
 const MAX_COLUMNS = 100;
-const ATTACHMENT_PAGES = /\.(md|csv)$/i;
 
 export interface NotionOptions {
   root: string | null;
@@ -350,7 +349,7 @@ function attachmentPath(run: Run, node: PlanNode, link: MarkdownLink) {
   if (isWebHref(link.href)) return "";
   const path = resolveHref(node.path, link.href);
 
-  return run.files.has(path) && !ATTACHMENT_PAGES.test(path) ? path : "";
+  return run.files.has(path) && !exportName(path) ? path : "";
 }
 
 async function uploadLocal(run: Run, entry: Entry, path: string) {
