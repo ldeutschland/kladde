@@ -75,11 +75,13 @@ pub async fn recovery_keys(
         verify_signature(&row.get::<Vec<u8>, _>(column), &message, &input.proof).is_ok()
     };
 
-    if !holds(0) && !holds(1) {
+    let holds_phrase = holds(0);
+
+    if !holds_phrase && !holds(1) {
         return Err(denied());
     }
 
-    let spaces = query("SELECT k.space,k.key_blob FROM workspace_keys k JOIN workspaces w ON w.id=k.space WHERE w.owner=$1 ORDER BY k.space")
+    let spaces: Vec<(Uuid, Vec<u8>)> = query("SELECT k.space,k.key_blob FROM workspace_keys k JOIN workspaces w ON w.id=k.space WHERE w.owner=$1 ORDER BY k.space")
         .bind(account)
         .fetch_all(&relay.pool)
         .await?
@@ -87,9 +89,13 @@ pub async fn recovery_keys(
         .map(|r| (r.get(0), r.get(1)))
         .collect();
     let state = rotation_state(&relay, account).await?;
+    let challenge = match holds_phrase {
+        true => Challenge::Repair(account, spaces.iter().map(|(id, _)| *id).collect()),
+        false => Challenge::Rekey(account),
+    };
 
     Ok(Json(RecoveryInfo {
-        nonce: open_challenge(&relay, Challenge::Rekey(account))?,
+        nonce: open_challenge(&relay, challenge)?,
         bundle: decode(&row.get::<Vec<u8>, _>(2))?,
         spaces,
         heads: state.heads,
@@ -132,7 +138,7 @@ async fn replace_space_keys(
     tx: &mut sqlx_postgres::PgConnection,
     account: Uuid,
     spaces: &[(Uuid, Vec<u8>)],
-    repairs: bool,
+    droppable: &[Uuid],
 ) -> Result<Vec<Uuid>> {
     let owned: Vec<Uuid> = query("SELECT k.space FROM workspace_keys k JOIN workspaces w ON w.id=k.space WHERE w.owner=$1 ORDER BY k.space FOR UPDATE")
         .bind(account)
@@ -149,12 +155,15 @@ async fn replace_space_keys(
         .collect();
     if !provided.windows(2).all(|w| w[0] < w[1])
         || provided.iter().any(|id| !owned.contains(id))
-        || (!repairs && !dropped.is_empty())
         || spaces
             .iter()
             .any(|(_, k)| !(48..=MAX_WRAPPED_KEYS).contains(&k.len()))
     {
         return Err(Fault(StatusCode::CONFLICT));
+    }
+
+    if dropped.iter().any(|id| !droppable.contains(id)) {
+        return Err(Fault(StatusCode::PRECONDITION_FAILED));
     }
 
     for (space, key) in spaces {
@@ -218,8 +227,10 @@ pub async fn recovery_finish(
     State(relay): State<App>,
     Json(input): Json<Reset>,
 ) -> Result<Json<bool>> {
-    let Challenge::Rekey(account) = take_challenge(&relay, input.nonce)? else {
-        return Err(denied());
+    let (account, listed) = match take_challenge(&relay, input.nonce)? {
+        Challenge::Repair(account, listed) if input.login_ticket.is_none() => (account, listed),
+        Challenge::Repair(account, _) | Challenge::Rekey(account) => (account, Vec::new()),
+        _ => return Err(denied()),
     };
 
     check_bundle(&input.bundle)?;
@@ -245,8 +256,7 @@ pub async fn recovery_finish(
     );
 
     close_spaces(&mut tx, account, &input.bundle.identity, &input.closings).await?;
-    let repairs = input.login_ticket.is_none();
-    let dropped = replace_space_keys(&mut tx, account, &input.spaces, repairs).await?;
+    let dropped = replace_space_keys(&mut tx, account, &input.spaces, &listed).await?;
     let files = drop_spaces(&mut tx, account, &dropped).await?;
 
     query("UPDATE accounts SET record=$1,identity=$2,recovery=$3 WHERE id=$4")

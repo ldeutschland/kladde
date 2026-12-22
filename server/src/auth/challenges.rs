@@ -10,6 +10,7 @@ pub enum Challenge {
     Ticket(Uuid, [u8; 32]),
     Recovery(Uuid),
     Rekey(Uuid),
+    Repair(Uuid, Vec<Uuid>),
     Renew(Uuid),
 }
 
@@ -19,7 +20,7 @@ impl Challenge {
             Self::Login(..) => 0,
             Self::Ticket(..) => 1,
             Self::Recovery(_) => 2,
-            Self::Rekey(_) => 3,
+            Self::Rekey(_) | Self::Repair(..) => 3,
             Self::Renew(_) => 4,
         }
     }
