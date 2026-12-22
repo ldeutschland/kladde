@@ -589,6 +589,7 @@ function simulatedLink(link: unknown) {
 
 const OPENED_SPACE = "kladde-test-opened-space";
 const SCRIPTED_CALLS = "kladde-test-ai-calls";
+const SCRIPTED_ANSWER = "kladde-test-ai-answer";
 const ROW_PAGE = 5000;
 const VERSIONS = "kladde-test-versions";
 const STEADY_INTERVAL = "kladde-test-version-interval";
@@ -1958,7 +1959,8 @@ async function simulatedTurn(args: Record<string, unknown>) {
 
     answer = remembered
       ? "- " + remembered[1].slice(0, 200)
-      : "Simulierter Text: " + String(request?.instruction ?? "");
+      : (localStorage.getItem(SCRIPTED_ANSWER) ??
+        "Simulierter Text: " + String(request?.instruction ?? ""));
   }
 
   for (const part of answer.match(/[\s\S]{1,12}/g) ?? []) {

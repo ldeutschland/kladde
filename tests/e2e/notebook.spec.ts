@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 
+const UPLOAD_FAILED = "Datei konnte nicht hinzugefügt werden.";
+
 test.beforeEach(async ({ page }, info) => {
   await page.goto(info.project.name.includes("iphone") ? "/?iphone" : "/");
   await page.getByRole("button", { name: "Lokal starten" }).click();
@@ -324,6 +326,55 @@ test("simulated AI answers in the panel and rewrites a selection inline", async 
   await expect(page.locator(".bn-editor")).not.toContainText(
     "Ein sehr langer erster Absatz.",
   );
+});
+
+test("sees links in the selection and replaces only the selected words", async ({
+  page,
+}) => {
+  await page.evaluate(async () => {
+    const { Notebook } = await import("/src/notebook/notebook.ts");
+    const { writeMarkdown } = await import("/src/notebook/content.ts");
+    const { command } = await import("/src/platform/native.ts");
+    const [[space]] = await command("spaces");
+    const book = await Notebook.open(space);
+
+    writeMarkdown(
+      book.add("Plan"),
+      "Vorher [Angebot](https://example.org/angebot) ab\n\nZweiter Absatz nachher",
+    );
+    await book.flush();
+  });
+  await page.reload();
+  const panel = await enableSimulatedAi(page);
+  const editor = page.locator(".bn-editor[contenteditable=true]");
+  const menu = page.locator(".inlinemenu");
+
+  await panel
+    .locator("header")
+    .getByRole("button", { name: "Schließen" })
+    .click();
+  await page.locator(".recents").getByRole("button", { name: "Plan" }).click();
+  await editor.getByText("nachher").click();
+  await page.keyboard.press("Meta+ArrowDown");
+
+  for (let letter = 0; letter < " nachher".length; letter++)
+    await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("Shift+Meta+ArrowLeft");
+  for (let letter = 0; letter < "Vorher ".length; letter++)
+    await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Meta+j");
+  await scriptAiAnswer(page, "Kürzer\n\n- Erstens\n- Zweitens");
+  await menu.getByRole("menuitem", { name: "Kürzer fassen" }).click();
+  await menu.getByRole("menuitem", { name: "Auswahl ersetzen" }).click();
+  await expect(editor).toContainText("Zweitens");
+  await expect(editor).toContainText("Vorher");
+  await expect(editor).toContainText("nachher");
+  await expect(editor).not.toContainText("Angebot");
+  await expect(editor).not.toContainText("Zweiter");
+  const { messages } = await lastAiRequest(page);
+
+  expect(messages.at(-1)!.content).toContain("https://example.org/angebot");
 });
 
 test("changes the cover of a page that also has an icon", async ({
@@ -848,6 +899,7 @@ test("undoes AI changes from the version kept before them", async ({
       parent: note.id,
       markdown: "Neu",
     });
+
     await run.call("archive_page", { id: folder.id });
     const stored = JSON.parse(JSON.stringify(run.appliedChanges()));
     const changes = savedChanges(stored);
@@ -1056,6 +1108,16 @@ const DRAFT_PAGE = {
     markdown: "> [!TIP] Probe\n\n- [ ] Aufgabe",
   },
 };
+
+async function scriptAiAnswer(
+  page: import("@playwright/test").Page,
+  answer: string,
+) {
+  await page.evaluate(
+    (text) => localStorage.setItem("kladde-test-ai-answer", text),
+    answer,
+  );
+}
 
 async function scriptAiCalls(
   page: import("@playwright/test").Page,
@@ -1335,4 +1397,225 @@ test("empties the trash only after asking and then offers nothing more to empty"
     "Gelöschte Seiten landen hier und lassen sich wiederherstellen.",
   );
   await expect(emptyButton).toHaveCount(0);
+});
+
+test("empties a property of several rows at once", async ({ page }, info) => {
+  test.skip(info.project.name.includes("iphone"), "Rows are chosen on the Mac");
+  await page.evaluate(async () => {
+    const { Notebook } = await import("/src/notebook/notebook.ts");
+    const { addView, fields } = await import("/src/database/fields.ts");
+    const { command } = await import("/src/platform/native.ts");
+    const [[space]] = await command("spaces");
+    const book = await Notebook.open(space);
+    const db = book.add("Aufgaben", "database");
+
+    fields(db).set("state", {
+      id: "state",
+      name: "Stand",
+      type: "select",
+      options: ["Offen"],
+    });
+    addView(db, "Tabelle", "table");
+    for (const title of ["Brief", "Anruf"])
+      book
+        .add(title, "row", db.id)
+        .doc.getMap("properties")
+        .set("state", "Offen");
+    await book.flush();
+  });
+  await page.reload();
+  await page
+    .locator(".recents")
+    .getByRole("button", { name: "Aufgaben" })
+    .click();
+  const rows = page.locator(".rowviewport");
+
+  await expect(rows.getByText("Offen")).toHaveCount(2);
+  await page.getByRole("checkbox", { name: /Brief/ }).check({ force: true });
+  await page.getByRole("checkbox", { name: /Anruf/ }).check({ force: true });
+  await page
+    .getByRole("toolbar", { name: "ausgewählt" })
+    .getByRole("button", { name: "Eigenschaft setzen" })
+    .click();
+  await page.getByRole("menuitem", { name: "Stand" }).click();
+  await page.getByRole("option", { name: "Leer" }).click();
+  await expect(rows.getByText("Offen")).toHaveCount(0);
+});
+
+async function pageWithDatabase(page: import("@playwright/test").Page) {
+  await page.evaluate(async () => {
+    const { Notebook } = await import("/src/notebook/notebook.ts");
+    const { addView } = await import("/src/database/fields.ts");
+    const { command } = await import("/src/platform/native.ts");
+    const [[space]] = await command("spaces");
+    const book = await Notebook.open(space);
+    const project = book.add("Projekt");
+    const db = book.add("Aufgaben", "database", project.id);
+
+    addView(db, "Tabelle", "table");
+    book.add("Notizen", "page", project.id);
+    await book.flush();
+  });
+}
+
+async function withholdNote(
+  page: import("@playwright/test").Page,
+  title: string,
+) {
+  await page.evaluate((wanted) => {
+    const notes: Record<string, { title: string }> = JSON.parse(
+      localStorage.getItem("kladde-test-notes")!,
+    );
+    const [id] = Object.keys(notes).filter(
+      (key) => notes[key].title === wanted,
+    );
+
+    localStorage.setItem("kladde-test-held", JSON.stringify(notes[id]));
+    delete notes[id];
+    localStorage.setItem("kladde-test-notes", JSON.stringify(notes));
+  }, title);
+}
+
+async function deliverNote(page: import("@playwright/test").Page) {
+  await page.evaluate(() => {
+    const notes = JSON.parse(localStorage.getItem("kladde-test-notes")!);
+    const held = JSON.parse(localStorage.getItem("kladde-test-held")!);
+
+    notes[held.id] = held;
+    localStorage.setItem("kladde-test-notes", JSON.stringify(notes));
+  });
+}
+
+test("shows a database inside a page as soon as it has arrived", async ({
+  page,
+}) => {
+  const title = page.getByRole("textbox", { name: "Titel", exact: true });
+  const database = page.locator(".inlinetitle");
+
+  await pageWithDatabase(page);
+  await withholdNote(page, "Aufgaben");
+  await page.reload();
+  await page
+    .locator(".recents")
+    .getByRole("button", { name: "Projekt" })
+    .click();
+  await page.locator(".bn-editor[contenteditable=true]").click();
+  await page.keyboard.type("Übersicht");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
+  await expect(database).toHaveCount(0);
+  await deliverNote(page);
+  await title.fill("Projekt Nord");
+  await expect(database).toHaveText("Aufgaben");
+  await expect(page.getByRole("dialog", { name: "Fehler" })).toHaveCount(0);
+});
+
+test("opens a page whose parent page is gone without an error", async ({
+  page,
+}) => {
+  await pageWithDatabase(page);
+  await withholdNote(page, "Projekt");
+  await page.reload();
+  await page
+    .locator(".recents")
+    .getByRole("button", { name: "Notizen" })
+    .click();
+  await page.locator(".bn-editor[contenteditable=true]").click();
+  await page.keyboard.type("Weiter geht es");
+  await expect(page.locator("header.top").getByRole("status")).toHaveText(
+    "Gespeichert",
+  );
+  await expect(page.getByRole("dialog", { name: "Fehler" })).toHaveCount(0);
+});
+
+test("keeps an image when replacing it fails", async ({ page }, info) => {
+  test.skip(info.project.name.includes("iphone"), "Uses the desktop toolbar");
+  const image = page.locator("[data-content-type='image'] img.bn-visual-media");
+  const picture = {
+    name: "Foto.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  };
+
+  await page
+    .locator(".quick")
+    .getByRole("button", { name: "Neue Seite" })
+    .click();
+  await page.locator(".bn-editor[contenteditable=true]").click();
+  await page.keyboard.type("/bild");
+  await page.keyboard.press("Enter");
+  await page.locator(".bn-panel input[type=file]").setInputFiles(picture);
+  await expect(image).toBeVisible();
+  await page.evaluate(() => {
+    window.atob = () => {
+      throw Error("Storage is full");
+    };
+  });
+  await image.click();
+  await page
+    .locator(".bn-formatting-toolbar")
+    .getByRole("button", { name: "Bild ersetzen" })
+    .click();
+  await expect(async () => {
+    await page
+      .locator(".bn-panel input[type=file]")
+      .setInputFiles({ ...picture, name: "Neu.png" });
+    await expect(page.getByText(UPLOAD_FAILED)).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await expect(image).toHaveCount(1);
+});
+
+test("saves what was typed when trying again after a failed save", async ({
+  page,
+}) => {
+  const failure = page.getByRole("dialog", { name: "Fehler" });
+  const saved = page.locator("header.top").getByRole("status");
+  const editor = page.locator(".bn-editor[contenteditable=true]");
+
+  await page
+    .locator(".quick")
+    .getByRole("button", { name: "Neue Seite" })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Titel", exact: true })
+    .fill("Einkauf");
+  await expect(saved).toHaveText("Gespeichert");
+  await page.evaluate(() => {
+    const store = Storage.prototype.setItem;
+
+    Storage.prototype.setItem = () => {
+      throw Error("Storage is full");
+    };
+
+    Object.assign(window, {
+      freeStorage: () => {
+        Storage.prototype.setItem = store;
+      },
+    });
+  });
+  await editor.click();
+  await page.keyboard.type("Milch und Brot");
+  await expect(saved).toHaveText("Nicht gespeichert");
+  await page
+    .locator("header.top")
+    .getByRole("button", { name: "Erneut versuchen" })
+    .click();
+  await expect(failure).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { freeStorage: () => void }).freeStorage(),
+  );
+  await failure.getByRole("button", { name: "Erneut versuchen" }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(editor).toContainText("Milch und Brot");
+  await expect(saved).toHaveText("Gespeichert");
+  await page.reload();
+  await page
+    .locator(".recents")
+    .getByRole("button", { name: "Einkauf" })
+    .click();
+  await expect(editor).toContainText("Milch und Brot");
 });
