@@ -48,6 +48,19 @@ fn with_running<T>(work: impl FnOnce(&mut Running) -> T) -> Option<T> {
     RUNNING.lock().ok()?.as_mut().map(work)
 }
 
+fn with_journal<T>(work: impl FnOnce(&Journal) -> T) -> Option<T> {
+    with_running(|running| {
+        if !running.journal.is_read() {
+            CHANGED.notify_one();
+
+            return None;
+        }
+
+        Some(work(&running.journal))
+    })
+    .flatten()
+}
+
 pub fn keeps_running() -> bool {
     with_running(|_| ()).is_some()
 }

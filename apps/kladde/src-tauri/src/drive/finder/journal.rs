@@ -52,6 +52,7 @@ pub struct Journal {
     floor: u64,
     items: HashMap<Uuid, (Item, u64)>,
     removed: BTreeMap<u64, Uuid>,
+    read: bool,
 }
 
 enum Step {
@@ -194,6 +195,7 @@ impl Default for Journal {
             floor: 0,
             items: HashMap::new(),
             removed: BTreeMap::new(),
+            read: false,
         }
     }
 }
@@ -201,6 +203,10 @@ impl Default for Journal {
 impl Journal {
     pub fn anchor(&self) -> String {
         format!("{}:{}", self.epoch, self.seq)
+    }
+
+    pub fn is_read(&self) -> bool {
+        self.read
     }
 
     pub fn item(&self, id: Uuid) -> Option<&Item> {
@@ -244,6 +250,7 @@ impl Journal {
         }
 
         self.trim();
+        self.read = true;
 
         self.seq != before
     }

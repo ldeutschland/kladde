@@ -4,7 +4,7 @@ use super::{
     journal::Item,
     refresh,
     requests::{self, Change},
-    with_running,
+    with_journal, with_running,
 };
 
 use crate::{
@@ -59,13 +59,13 @@ fn root() -> Result<PathBuf, String> {
 }
 
 fn known(id: Uuid) -> Result<Item, String> {
-    with_running(|running| running.journal.item(id).cloned())
-        .flatten()
+    with_journal(|journal| journal.item(id).cloned())
+        .ok_or(UNAVAILABLE)?
         .ok_or_else(|| NOT_FOUND.into())
 }
 
 fn folder_exists(place: Option<Uuid>) -> Result<(), String> {
-    match with_running(|running| running.journal.is_folder(place)) {
+    match with_journal(|journal| journal.is_folder(place)) {
         Some(true) => Ok(()),
         Some(false) => Err(NOT_FOUND.into()),
         None => Err(UNAVAILABLE.into()),
@@ -73,7 +73,7 @@ fn folder_exists(place: Option<Uuid>) -> Result<(), String> {
 }
 
 fn twin(parent: Option<Uuid>, name: &str, folder: bool) -> Option<Item> {
-    with_running(|running| running.journal.child_named(parent, name, folder).cloned()).flatten()
+    with_journal(|journal| journal.child_named(parent, name, folder).cloned()).flatten()
 }
 
 fn settled(app: &AppHandle, id: Option<Uuid>) -> Result<Item, String> {
@@ -262,8 +262,9 @@ pub async fn update(app: &AppHandle, edit: Edit) -> Result<Item, String> {
 }
 
 pub async fn delete(app: &AppHandle, id: Uuid) -> Result<(), String> {
-    let Ok(item) = known(id) else {
-        return Ok(());
+    let item = match known(id) {
+        Err(problem) if problem == NOT_FOUND => return Ok(()),
+        found => found?,
     };
 
     let change = match item.trashed {

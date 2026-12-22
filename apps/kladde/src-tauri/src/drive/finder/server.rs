@@ -1,6 +1,6 @@
 use super::{
     changes::{self, Edit, INVALID, NOT_FOUND, NewFile, UNAVAILABLE},
-    native, with_running,
+    native, with_journal,
 };
 
 use serde::Deserialize;
@@ -95,25 +95,17 @@ fn answered<T: serde::Serialize>(key: &str, outcome: Result<T, String>) -> Value
 }
 
 fn listed(ask: &Ask) -> Option<Value> {
-    with_running(|running| {
-        let journal = &running.journal;
-
-        match ask {
-            Ask::Item { id } => {
-                answered("item", journal.item(*id).cloned().ok_or(NOT_FOUND.into()))
-            }
-            Ask::Children { parent, after } => {
-                answered("page", Ok(journal.children(*parent, *after)))
-            }
-            Ask::Everything { after } => answered("page", Ok(journal.everything(*after))),
-            Ask::Trash { after } => answered("page", Ok(journal.trash(*after))),
-            Ask::Anchor => answered("anchor", Ok(journal.anchor())),
-            Ask::Changes { anchor } => answered(
-                "changes",
-                journal.changes(anchor).map_err(|_| EXPIRED.to_string()),
-            ),
-            _ => failure(INVALID),
-        }
+    with_journal(|journal| match ask {
+        Ask::Item { id } => answered("item", journal.item(*id).cloned().ok_or(NOT_FOUND.into())),
+        Ask::Children { parent, after } => answered("page", Ok(journal.children(*parent, *after))),
+        Ask::Everything { after } => answered("page", Ok(journal.everything(*after))),
+        Ask::Trash { after } => answered("page", Ok(journal.trash(*after))),
+        Ask::Anchor => answered("anchor", Ok(journal.anchor())),
+        Ask::Changes { anchor } => answered(
+            "changes",
+            journal.changes(anchor).map_err(|_| EXPIRED.to_string()),
+        ),
+        _ => failure(INVALID),
     })
 }
 
