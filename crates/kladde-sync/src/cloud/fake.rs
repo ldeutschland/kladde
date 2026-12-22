@@ -42,11 +42,17 @@ struct Zone {
     purged: bool,
 }
 
+struct Fault {
+    op: Op,
+    passed: usize,
+    failure: Failure,
+}
+
 #[derive(Default)]
 struct State {
     zones: HashMap<String, Zone>,
     clock: u64,
-    faults: VecDeque<(Op, Failure)>,
+    faults: VecDeque<Fault>,
     calls: Vec<Op>,
     quota: Option<usize>,
 }
@@ -70,7 +76,19 @@ impl FakeCloudDb {
     }
 
     pub fn fail_next(&self, op: Op, failure: Failure) {
-        self.lock().faults.push_back((op, failure));
+        self.fail_after(0, op, failure);
+    }
+
+    pub fn fail_after(&self, passed: usize, op: Op, failure: Failure) {
+        self.lock().faults.push_back(Fault {
+            op,
+            passed,
+            failure,
+        });
+    }
+
+    pub fn clear_faults(&self) {
+        self.lock().faults.clear();
     }
 
     pub fn purge_zone(&self, zone: &str) {
@@ -169,9 +187,15 @@ impl State {
 
     fn fault(&mut self, op: Op) -> Option<Failure> {
         self.calls.push(op);
-        let position = self.faults.iter().position(|(planned, _)| *planned == op)?;
+        let position = self.faults.iter().position(|fault| fault.op == op)?;
 
-        self.faults.remove(position).map(|(_, failure)| failure)
+        if self.faults[position].passed > 0 {
+            self.faults[position].passed -= 1;
+
+            return None;
+        }
+
+        self.faults.remove(position).map(|fault| fault.failure)
     }
 
     fn zone(&mut self, name: &str) -> Result<&mut Zone, Failure> {

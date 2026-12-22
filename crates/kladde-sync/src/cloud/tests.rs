@@ -3,12 +3,13 @@ use super::deletions::proof_bytes;
 use super::fake::{FakeCloudDb, MemoryMemo, Op};
 use super::names::{self, Name};
 use super::pushes::update_names;
-use super::{CloudRemote, Scope, closings, rotation};
+use super::{CloudRemote, Scope, account_zone, closings, rotation};
 use crate::{
     Cursor, Error, Writing,
     account::{
-        Access, CloudProof, KnownKeyset, cloud_space_list, create_cloud_account, has_cloud_account,
-        join_cloud_account, link_cloud_space, open_space, recover_cloud_account, rotate_cloud_keys,
+        Access, CloudProof, KnownKeyset, cloud_devices, cloud_space_list, create_cloud_account,
+        has_cloud_account, join_cloud_account, link_cloud_space, open_space, recover_cloud_account,
+        rotate_cloud_keys,
     },
     engine,
     remote::{Channel, Erased, Remote},
@@ -16,9 +17,12 @@ use crate::{
 
 use kladde_crypto as c;
 use kladde_protocol::{Client, Envelope, Server, compat};
+use std::time::Duration;
 use uuid::Uuid;
 
 const PASSWORD: &str = "a long enough test password";
+
+const NEW_PASSWORD: &str = "another long enough test password";
 
 const WRITING: Writing = Writing {
     checkpoints: true,
@@ -370,6 +374,16 @@ async fn a_throttled_cloud_pauses_further_requests() {
 }
 
 #[tokio::test]
+async fn a_shorter_pause_never_cuts_a_longer_one_short() {
+    let remote = device_remote(&cloud());
+
+    remote.shared().lost(Failure::Busy(30));
+    remote.shared().lost(Failure::Busy(1));
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(matches!(remote.shared().check_ready(), Err(Error::Busy)));
+}
+
+#[tokio::test]
 async fn data_deleted_in_icloud_settings_is_refused_not_recreated() {
     let cloud = cloud();
     let (remote, access, _) = account(&cloud).await;
@@ -503,6 +517,101 @@ async fn a_space_left_on_the_old_key_is_repaired_only_onto_keys_the_device_holds
         join_cloud_account(&device_remote(&cloud), "a long enough test password!", None).await,
         Err(Error::Auth)
     ));
+}
+
+async fn change_password(remote: &CloudRemote<FakeCloudDb>) -> Result<(), Error> {
+    rotate_cloud_keys(
+        remote,
+        CloudProof::Password(PASSWORD),
+        NEW_PASSWORD,
+        &c::key(),
+    )
+    .await
+}
+
+async fn opens(cloud: &Cloud, password: &str, space: Uuid) -> bool {
+    let remote = device_remote(cloud);
+    let Ok(access) = join_cloud_account(&remote, password, None).await else {
+        return false;
+    };
+
+    let raw = listed_keys(&remote, &access, &[], space).await.unwrap();
+
+    open_space(&access.master, &access.identity, space, &raw).is_ok()
+}
+
+async fn stays_signed_in(cloud: &Cloud, access: &Access) -> bool {
+    match account_zone::touch(device_remote(cloud).shared(), access).await {
+        Ok(()) => true,
+        Err(Error::Auth) => false,
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
+async fn keeps_everything(cloud: &Cloud, access: &Access, space: Uuid) -> bool {
+    let raw = listed_keys(&device_remote(cloud), access, &[], space).await;
+    let readable =
+        raw.is_some_and(|raw| open_space(&access.master, &access.identity, space, &raw).is_ok());
+
+    readable && stays_signed_in(cloud, access).await
+}
+
+#[tokio::test]
+async fn a_password_change_happens_as_a_whole_wherever_it_is_interrupted() {
+    let cloud = cloud();
+    let (remote, access, _) = account(&cloud).await;
+    let space = Uuid::new_v4();
+
+    link_cloud_space(&remote, &access, space, compat::NOTEBOOK_FORMAT)
+        .await
+        .unwrap();
+    let mut interrupted = 0;
+
+    loop {
+        cloud
+            .db
+            .fail_after(interrupted, Op::Modify, Failure::Network);
+
+        match change_password(&remote).await {
+            Ok(()) => break,
+            Err(Error::Auth | Error::Denied) => panic!("the old password no longer opens"),
+            Err(_) => interrupted += 1,
+        }
+
+        assert!(keeps_everything(&cloud, &access, space).await);
+    }
+
+    assert!(interrupted > 0);
+    assert!(!stays_signed_in(&cloud, &access).await);
+    cloud.db.clear_faults();
+    assert!(!opens(&cloud, PASSWORD, space).await);
+    assert!(opens(&cloud, NEW_PASSWORD, space).await);
+}
+
+#[tokio::test]
+async fn a_device_that_a_password_change_missed_is_signed_out_all_the_same() {
+    let cloud = cloud();
+    let (remote, missed, _) = account(&cloud).await;
+
+    change_password(&remote).await.unwrap();
+    cloud.db.tamper(
+        names::ACCOUNT_ZONE,
+        &names::device(missed.cert.device),
+        names::REVOKED,
+        Value::Int(0),
+    );
+    assert!(!stays_signed_in(&cloud, &missed).await);
+    let current = join_cloud_account(&device_remote(&cloud), NEW_PASSWORD, None)
+        .await
+        .unwrap();
+    let identity = ed25519_dalek::VerifyingKey::from_bytes(&current.identity).unwrap();
+
+    assert_eq!(cloud_devices(&remote).await.unwrap().len(), 2);
+    account_zone::revoke_uncertified(remote.shared(), current.account, &identity)
+        .await
+        .unwrap();
+    assert_eq!(cloud_devices(&remote).await.unwrap(), [current.cert.device]);
+    assert!(stays_signed_in(&cloud, &current).await);
 }
 
 #[tokio::test]
