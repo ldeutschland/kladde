@@ -45,10 +45,14 @@ pub async fn erase(
         return Err(denied());
     }
 
+    let mut tx = relay.pool.begin().await?;
+
+    hold_spaces(&mut tx, account).await?;
     query("DELETE FROM accounts WHERE id=$1")
         .bind(account)
-        .execute(&relay.pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     let _ = relay.blobs.erase_account(account).await;
 
     Ok(StatusCode::NO_CONTENT)
