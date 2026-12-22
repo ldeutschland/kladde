@@ -1,5 +1,4 @@
-import { blocks, blockEditor } from "../notebook/content";
-import { blocksToYXmlFragment } from "@blocknote/core/yjs";
+import { blocks, blockEditor, replaceBlocks } from "../notebook/content";
 import type { Entry } from "../notebook/notebook";
 
 export function blockReview(original: Entry | null, draft: Entry) {
@@ -65,10 +64,7 @@ export function keepOriginalBlocks(
   }
 
   draft.doc.transact(() => {
-    const fragment = draft.doc.getXmlFragment("blocks");
-
-    fragment.delete(0, fragment.length);
-    blocksToYXmlFragment(blockEditor(), merged, fragment);
+    replaceBlocks(draft, merged);
     draft.doc
       .getMap("meta")
       .set("text", blockEditor().blocksToMarkdownLossy(merged));

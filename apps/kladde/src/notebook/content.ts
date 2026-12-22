@@ -52,10 +52,10 @@ function addMissing(current: Y.Map<unknown>, saved: Y.Map<unknown>) {
     if (!current.has(key)) current.set(key, value);
 }
 
-function restoreBlocks(target: Entry, saved: ReturnType<typeof blocks>) {
+export function replaceBlocks(target: Entry, next: ReturnType<typeof blocks>) {
   const fragment = target.doc.getXmlFragment("blocks");
 
-  if (saved.length) blocksToYXmlFragment(blockEditor(), saved, fragment);
+  if (next.length) blocksToYXmlFragment(blockEditor(), next, fragment);
   else fragment.delete(0, fragment.length);
 }
 
@@ -66,7 +66,7 @@ export function restoreContent(target: Entry, previous: Entry) {
     for (const name of RESTORED_MAPS)
       restoreMap(target.doc.getMap(name), previous.doc.getMap(name));
     addMissing(target.doc.getMap("files"), previous.doc.getMap("files"));
-    restoreBlocks(target, saved);
+    replaceBlocks(target, saved);
   });
 }
 
@@ -77,16 +77,10 @@ export function writeMarkdown(
   text: string,
   adjust: (blocks: Parsed) => Parsed = (blocks) => blocks,
 ) {
-  const editor = blockEditor(),
-    fragment = e.doc.getXmlFragment("blocks");
+  const parsed = adjust(blockEditor().tryParseMarkdownToBlocks(text));
 
   e.doc.transact(() => {
-    fragment.delete(0, fragment.length);
-    blocksToYXmlFragment(
-      editor,
-      adjust(editor.tryParseMarkdownToBlocks(text)),
-      fragment,
-    );
+    replaceBlocks(e, parsed);
     e.doc.getMap("meta").set("text", text);
   });
 }

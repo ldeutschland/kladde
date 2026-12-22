@@ -1,9 +1,8 @@
-import { blocksToYXmlFragment } from "@blocknote/core/yjs";
 import { mayMove, type Entry, type Page } from "../notebook/notebook";
 import {
-  blockEditor,
   blocks,
   markdown,
+  replaceBlocks,
   writeMarkdown,
 } from "../notebook/content";
 import { emojiIcon, pageBlocks, styleCallouts } from "../notebook/pageMarkdown";
@@ -106,8 +105,7 @@ function movePage({ args, draft, pages, id }: ExistingWrite) {
 function editBlocks({ entry, name, args }: ExistingWrite) {
   if (entry.kind !== "page" && entry.kind !== "row")
     throw Error("Expected a page or row");
-  const editor = blockEditor(),
-    all = blocks(entry);
+  const all = blocks(entry);
 
   if (name === "append_to_page") {
     const text = textArg(args.markdown, MARKDOWN_LENGTH).trim();
@@ -117,10 +115,7 @@ function editBlocks({ entry, name, args }: ExistingWrite) {
   }
 
   applyBlockOperations(all, listArg(args.operations ?? []));
-  const fragment = entry.doc.getXmlFragment("blocks");
-
-  fragment.delete(0, fragment.length);
-  blocksToYXmlFragment(editor, all, fragment);
+  replaceBlocks(entry, all);
   entry.doc.getMap("meta").set("text", markdown(entry));
 }
 
