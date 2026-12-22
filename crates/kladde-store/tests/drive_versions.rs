@@ -360,6 +360,27 @@ fn max_keeps_the_newest_versions_within_the_period() {
 }
 
 #[test]
+fn a_replaced_version_is_kept_for_the_period_after_its_replacement() {
+    const DAY_MS: i64 = 86_400_000;
+
+    let [old, replacing] = ids();
+    let now = NOW * 1000;
+    let month = Retention { days: 30, max: 50 };
+    let removed_after = |days: i64| {
+        let revisions = [
+            plain(old, None, now - 400 * DAY_MS),
+            plain(replacing, Some(old), now - days * DAY_MS),
+        ];
+
+        prunable(&revisions, month, &BTreeSet::new(), now, KEPT)
+    };
+
+    assert!(removed_after(0).is_empty());
+    assert!(removed_after(29).is_empty());
+    assert_eq!(removed_after(31), BTreeSet::from([old]));
+}
+
+#[test]
 fn limits_cap_revisions_and_parts() {
     let ids: Vec<Uuid> = (0..12).map(|_| Uuid::new_v4()).collect();
     let revisions: Vec<Revision> = ids
