@@ -135,3 +135,56 @@ pub async fn enroll(State(relay): State<App>, Json(input): Json<Enroll>) -> Resu
 
     Ok(Json(Session { token }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_relay::{Member, TEST_BLOB_LIMIT, TEST_QUOTA, start};
+    use ed25519_dalek::{Signer, SigningKey};
+
+    const SECRET: &str = "ticket";
+
+    fn enrollment(relay: &App, owner: &Member) -> Vec<u8> {
+        let signer = SigningKey::generate(&mut OsRng);
+        let public = signer.verifying_key().to_bytes();
+        let cert =
+            kladde_crypto::certify(&owner.identity, owner.account, Uuid::new_v4(), public).unwrap();
+        let digest = Sha256::digest(SECRET.as_bytes()).into();
+        let id = open_challenge(relay, Challenge::Ticket(owner.account, digest)).unwrap();
+        let ticket = format!("{id}:{SECRET}");
+        let message = encode(&(b"kladde/v1/enroll", &ticket, &cert)).unwrap();
+        let proof = signer.sign(&message).to_bytes().to_vec();
+
+        serde_json::to_vec(&Enroll {
+            ticket,
+            cert,
+            proof,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn a_device_certified_with_replaced_keys_is_not_enrolled() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let mut headers = kladde_protocol::compat::client_headers().to_vec();
+
+        headers.push(("content-type", "application/json".into()));
+        let enrolled = enrollment(&relay.app, &owner);
+        let reply = relay.call("POST", "/v1/enroll", &headers, &enrolled).await;
+
+        assert_eq!(reply.status, 200);
+        let next = SigningKey::generate(&mut OsRng).verifying_key().to_bytes();
+        let change = format!(
+            "UPDATE accounts SET identity='\\x{}' WHERE id='{}'",
+            hex::encode(next),
+            owner.account
+        );
+        let late = enrollment(&relay.app, &owner);
+        let request = relay.call("POST", "/v1/enroll", &headers, &late);
+
+        assert_eq!(relay.changed_during(&change, request).await.status, 401);
+        relay.finish().await;
+    }
+}

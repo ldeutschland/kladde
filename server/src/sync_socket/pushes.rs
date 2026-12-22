@@ -349,4 +349,25 @@ mod tests {
         assert_eq!(format_of(&relay.app, space).await, 2);
         relay.finish().await;
     }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn a_push_from_a_device_signed_out_meanwhile_is_not_stored() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let space = relay.own_space(&owner).await;
+        let late = envelope(space, owner.device, 1);
+        let push = record_push(&relay.app, owner.account, &late, Some((None, 0)));
+        let pushed = relay.signed_out_during(&owner, push).await;
+
+        assert!(pushed.is_err_and(|fault| fault.0 == axum::http::StatusCode::UNAUTHORIZED));
+        let stored = query("SELECT 1 FROM updates WHERE space=$1")
+            .bind(space)
+            .fetch_optional(&relay.app.pool)
+            .await
+            .unwrap();
+
+        assert!(stored.is_none());
+        relay.finish().await;
+    }
 }

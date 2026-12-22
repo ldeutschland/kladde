@@ -137,6 +137,111 @@ pub(crate) async fn request_signed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_relay::{Member, TEST_BLOB_LIMIT, TEST_QUOTA, start};
+    use kladde_protocol::account::{
+        DeviceClosing, Erasures, SignedErasure, closing_message, erase_blob_message, purge_message,
+    };
+
+    const BLOB: &[u8] = &[7; 64];
+
+    type Written = (&'static str, String, Option<Vec<u8>>, Vec<u8>);
+
+    fn erasure(owner: &Member, id: Uuid, message: &[u8]) -> SignedErasure {
+        SignedErasure {
+            id,
+            proof: owner.signed(message).1,
+        }
+    }
+
+    fn closing(owner: &Member, space: Uuid) -> Vec<u8> {
+        let heads = kladde_protocol::encode(&Vec::<kladde_protocol::account::ChainHead>::new());
+        let heads = heads.unwrap();
+        let digest = kladde_crypto::digest(&heads);
+        let message = closing_message(owner.account, space, &digest).unwrap();
+        let proof = hex::decode(owner.signed(&message).1).unwrap();
+
+        serde_json::to_vec(&DeviceClosing { heads, proof }).unwrap()
+    }
+
+    fn writes(owner: &Member, space: Uuid, blob: Uuid) -> Vec<Written> {
+        let base = format!("/v1/spaces/{space}");
+        let doc = Uuid::new_v4();
+        let purged = purge_message(owner.account, space, doc).unwrap();
+        let erased = erase_blob_message(owner.account, space, blob).unwrap();
+        let docs = Erasures {
+            docs: vec![erasure(owner, doc, &purged)],
+            blobs: Vec::new(),
+        };
+
+        let blobs = Erasures {
+            docs: Vec::new(),
+            blobs: vec![erasure(owner, blob, &erased)],
+        };
+
+        let batch = |erasures: &Erasures| serde_json::to_vec(erasures).unwrap();
+
+        vec![
+            (
+                "PUT",
+                format!("{base}/blobs/{}", Uuid::new_v4()),
+                None,
+                BLOB.into(),
+            ),
+            (
+                "DELETE",
+                format!("{base}/blobs/{blob}"),
+                Some(erased),
+                vec![],
+            ),
+            ("DELETE", format!("{base}/docs/{doc}"), Some(purged), vec![]),
+            ("POST", format!("{base}/erasures"), None, batch(&docs)),
+            ("POST", format!("{base}/erasures"), None, batch(&blobs)),
+            (
+                "PUT",
+                format!("{base}/closing"),
+                None,
+                closing(owner, space),
+            ),
+        ]
+    }
+
+    async fn sign_in_again(relay: &crate::test_relay::Relay, member: &Member) {
+        query("UPDATE devices SET revoked=false WHERE id=$1")
+            .bind(member.device)
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn a_device_signed_out_while_its_request_waits_changes_nothing() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let space = relay.own_space(&owner).await;
+        let blob = Uuid::new_v4();
+
+        assert_eq!(relay.upload(&owner, space, blob, BLOB).await, 201);
+
+        for (method, path, message, body) in writes(&owner, space, blob) {
+            let mut headers = owner.headers();
+
+            headers.push(("content-type", "application/json".into()));
+            headers.extend(message.map(|signed| owner.signed(&signed)));
+            let before = relay.counters(owner.account).await;
+            let late = relay.call(method, &path, &headers, &body);
+            let refused = relay.signed_out_during(&owner, late).await;
+
+            assert_eq!(refused.status, 401, "{method} {path}");
+            assert_eq!(relay.counters(owner.account).await, before);
+            sign_in_again(&relay, &owner).await;
+            let accepted = relay.call(method, &path, &headers, &body).await;
+
+            assert!((200..300).contains(&accepted.status), "{method} {path}");
+        }
+
+        relay.finish().await;
+    }
 
     fn bundle(keys: usize) -> AccountBundle {
         AccountBundle {

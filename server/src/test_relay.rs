@@ -11,9 +11,11 @@ use sha2::{Digest, Sha256};
 use sqlx_core::{query::query, raw_sql::raw_sql, row::Row, sql_str::AssertSqlSafe};
 use sqlx_postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use std::{
+    future::Future,
     net::SocketAddr,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use tokio::{
@@ -26,6 +28,8 @@ use uuid::Uuid;
 pub(crate) const TEST_QUOTA: i64 = 8 * 1024 * 1024;
 pub(crate) const TEST_BLOB_LIMIT: i64 = 1024;
 const TEST_CONNECTIONS: u32 = 4;
+const BLOCKED_CHECKS: usize = 100;
+const BLOCKED_PAUSE: Duration = Duration::from_millis(10);
 
 pub(crate) struct Relay {
     pub app: App,
@@ -38,6 +42,7 @@ pub(crate) struct Relay {
 pub(crate) struct Member {
     pub account: Uuid,
     pub device: Uuid,
+    pub identity: SigningKey,
     bearer: String,
     signer: SigningKey,
 }
@@ -233,6 +238,7 @@ impl Relay {
         Member {
             account,
             device,
+            identity,
             bearer,
             signer,
         }
@@ -261,6 +267,49 @@ impl Relay {
             .unwrap();
     }
 
+    async fn until_a_request_waits(&self) {
+        for _ in 0..BLOCKED_CHECKS {
+            let waiting = query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")
+                .fetch_optional(&self.app.pool)
+                .await
+                .unwrap();
+
+            if waiting.is_some() {
+                return;
+            }
+
+            tokio::time::sleep(BLOCKED_PAUSE).await;
+        }
+    }
+
+    pub async fn changed_during<T>(&self, change: &str, request: impl Future<Output = T>) -> T {
+        let mut tx = self.app.pool.begin().await.unwrap();
+
+        raw_sql(AssertSqlSafe(change))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let commit = async {
+            self.until_a_request_waits().await;
+            tx.commit().await.unwrap();
+        };
+
+        tokio::join!(request, commit).0
+    }
+
+    pub async fn signed_out_during<T>(
+        &self,
+        member: &Member,
+        request: impl Future<Output = T>,
+    ) -> T {
+        let account = member.account;
+        let change = format!(
+            "UPDATE accounts SET used=used WHERE id='{account}';UPDATE workspaces SET mark=mark WHERE owner='{account}';UPDATE devices SET revoked=true WHERE account='{account}'"
+        );
+
+        self.changed_during(&change, request).await
+    }
+
     pub async fn call(
         &self,
         method: &str,
@@ -280,8 +329,10 @@ impl Relay {
         request.push_str("\r\n");
         let mut stream = TcpStream::connect(self.address).await.unwrap();
 
-        stream.write_all(request.as_bytes()).await.unwrap();
-        stream.write_all(body).await.unwrap();
+        stream
+            .write_all(&[request.as_bytes(), body].concat())
+            .await
+            .unwrap();
         let mut answer = Vec::new();
 
         stream.read_to_end(&mut answer).await.unwrap();

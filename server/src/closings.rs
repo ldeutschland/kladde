@@ -291,6 +291,27 @@ pub(crate) async fn close_spaces(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_relay::{TEST_BLOB_LIMIT, TEST_QUOTA, start};
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn a_closing_list_is_only_read_from_a_signed_in_member() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let (owner, stranger) = (relay.member().await, relay.member().await);
+        let path = format!("/v1/spaces/{}/closing", relay.own_space(&owner).await);
+        let unreadable = b"no closing list";
+        let signed_out = kladde_protocol::compat::client_headers().to_vec();
+        let reply = |headers: Vec<_>| {
+            let (relay, path) = (&relay, &path);
+
+            async move { relay.call("PUT", path, &headers, unreadable).await.status }
+        };
+
+        assert_eq!(reply(signed_out).await, 401);
+        assert_eq!(reply(stranger.headers()).await, 401);
+        assert_eq!(reply(owner.headers()).await, 415);
+        relay.finish().await;
+    }
 
     fn head(counter: u64) -> ChainHead {
         (Uuid::nil(), Uuid::nil(), counter, [0; 32])

@@ -308,9 +308,10 @@ pub(super) async fn erase_unreferenced(relay: &App, account: Uuid, files: Vec<Uu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_relay::{TEST_BLOB_LIMIT, TEST_QUOTA, start};
+    use crate::test_relay::{Member, TEST_BLOB_LIMIT, TEST_QUOTA, start};
 
     const BLOB: &[u8] = &[5; 6000];
+    const KEYS: &[u8] = &[1; 64];
 
     #[tokio::test]
     #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
@@ -347,6 +348,69 @@ mod tests {
             .unwrap();
 
         assert!(survivors.is_some());
+        relay.finish().await;
+    }
+
+    async fn keyed_space(relay: &crate::test_relay::Relay, owner: &Member) -> Uuid {
+        let space = relay.own_space(owner).await;
+
+        query("INSERT INTO workspace_keys(space,key_blob) VALUES($1,$2)")
+            .bind(space)
+            .bind(KEYS)
+            .execute(&relay.app.pool)
+            .await
+            .unwrap();
+
+        space
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn recovery_only_drops_notebooks_that_it_listed() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let kept = keyed_space(&relay, &owner).await;
+        let unreadable = keyed_space(&relay, &owner).await;
+        let added = keyed_space(&relay, &owner).await;
+        let mut tx = relay.app.pool.begin().await.unwrap();
+        let mut provided = [(kept, KEYS.to_vec()), (added, KEYS.to_vec())];
+
+        provided.sort();
+        let listed = [kept, unreadable];
+        let dropped = replace_space_keys(&mut tx, owner.account, &provided, &listed).await;
+
+        assert_eq!(dropped.unwrap(), [unreadable]);
+        let without_added = [(kept, KEYS.to_vec())];
+        let refused = replace_space_keys(&mut tx, owner.account, &without_added, &listed).await;
+
+        assert_eq!(refused.unwrap_err().0, StatusCode::PRECONDITION_FAILED);
+        let without_phrase = replace_space_keys(&mut tx, owner.account, &provided, &[]).await;
+
+        assert_eq!(
+            without_phrase.unwrap_err().0,
+            StatusCode::PRECONDITION_FAILED
+        );
+        drop(tx);
+        relay.finish().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn new_keys_are_only_read_while_a_key_change_is_open() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let headers = kladde_protocol::compat::client_headers();
+        let finish = async || {
+            relay
+                .call("POST", "/v1/recovery/finish", &headers, b"no keys")
+                .await
+                .status
+        };
+
+        open_challenge(&relay.app, Challenge::Recovery(owner.account)).unwrap();
+        assert_eq!(finish().await, 401);
+        open_challenge(&relay.app, Challenge::Rekey(owner.account)).unwrap();
+        assert_eq!(finish().await, 415);
         relay.finish().await;
     }
 }
