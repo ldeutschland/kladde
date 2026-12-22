@@ -14,7 +14,7 @@ import { automations, counters, numberRows } from "../database/rules";
 import { aiProtected, markdownForAi, sharingChecker } from "./aiPages";
 import type { Ask } from "../ui/dialog";
 import { keepOriginalBlocks } from "./blockReview";
-import { keepVersion } from "../versions/versions";
+import { keepVersion, shareVersions } from "../versions/versions";
 import { placementOf, type AiChange } from "./aiUndo";
 import {
   HOLDS_LOCKED_PAGES,
@@ -345,6 +345,7 @@ export class AgentRun {
     for (const draft of changes)
       if (draft.live?.kind === "database") await this.numberNewIds(draft.live);
     await this.book.flush();
+    await this.shareOriginals(changes);
     for (const draft of changes) this.recordResult(draft);
   }
   private checkReviewable(draft: Draft, changes: Draft[]) {
@@ -504,6 +505,13 @@ export class AgentRun {
         before: draft.original && placementOf(draft.original),
       });
     }
+  }
+  private async shareOriginals(changes: Draft[]) {
+    for (const { page, live } of changes)
+      if (live && this.applied.get(page.id)?.rev)
+        await shareVersions(this.book, live).catch(() => {});
+
+    await this.book.flush();
   }
   private recordResult(draft: Draft) {
     const change = this.applied.get(draft.page.id);
