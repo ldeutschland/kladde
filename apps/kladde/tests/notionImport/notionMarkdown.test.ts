@@ -71,6 +71,34 @@ describe("rewriting links", () => {
 
     expect(rewriteLinks(text, () => "X")).toBe(text);
   });
+
+  it.each([
+    ["a code block", "```js\nlist[0](x)\n\nmap[key](y)\n```"],
+    ["a code block with tildes", "~~~\nlist[0](x)\n~~~"],
+    ["a code block in a quote", "> ```\n> list[0](x)\n> ```"],
+    ["a code block that is never closed", "```\nlist[0](x)"],
+    ["inline code", "Nutze `map[key](value)` hier"],
+    ["inline code with backticks", "Nutze ``a`b[0](x)`` hier"],
+  ])("leaves %s as it is", (_, text) => {
+    expect(rewriteLinks(text, () => "X")).toBe(text);
+    expect(markdownLinks(text)).toEqual([]);
+  });
+
+  it("goes on after code and with lone backticks", () => {
+    const text = "```\na[0](x)\n```\n[l](l.md) `b[0](x)` [m](m.md) ` [n](n.md)";
+
+    expect(rewriteLinks(text, (link) => link.href)).toBe(
+      "```\na[0](x)\n```\nl.md `b[0](x)` m.md ` n.md",
+    );
+  });
+
+  it("scans long runs of backticks in linear time", () => {
+    const started = performance.now();
+
+    for (const text of ["`", "`a", "\\`", "> ", "`["])
+      expect(markdownLinks(text.repeat(HOSTILE_LENGTH))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(TIME_BUDGET_MS);
+  });
 });
 
 describe("splitting a Notion page", () => {

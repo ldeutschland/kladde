@@ -142,6 +142,15 @@ describe("csv import", () => {
     expect(rows[1].entry.doc.getMap("properties").get(schema[1].id)).toBe("");
   });
 
+  it("reads its own export of a database without properties", async () => {
+    const { book, added } = fakeBook();
+    const text = csv([row("Milk"), row("Bread, dark")], []);
+    const db = await importCsv(book, "Shopping", text);
+
+    expect([...fields(db).values()]).toEqual([]);
+    expect(added.slice(1).map((a) => a.title)).toEqual(["Milk", "Bread, dark"]);
+  });
+
   it("skips blank lines and flushes in batches of a hundred rows", async () => {
     const { book, added, flushes } = fakeBook();
     const lines = Array.from({ length: 250 }, (_, i) => "r" + i + ",v");
