@@ -3,6 +3,7 @@ import { type ComputeScope } from "../database/compute";
 import { ruleScope } from "../database/computedRows";
 import { applyAutomations } from "../database/rules";
 import { pagesLinkedIn } from "./links";
+import { shortenedName } from "../files/download";
 import { command } from "../platform/native";
 import { Pages } from "./pageIndex";
 import { clippedText } from "./clippedText";
@@ -186,8 +187,15 @@ export function treeParent(pages: PageLookup, page: Page) {
 }
 
 export const MAX_TITLE = 200;
+const MAX_FILE_NAME = 255;
 const FORGET_BATCH = 256;
 const NOT_ERASED = "Not every page could be erased";
+
+function newTitle(title: string, kind: Kind) {
+  return kind === "file" || kind === "folder"
+    ? shortenedName(title, MAX_FILE_NAME).toWellFormed()
+    : clippedText(title, MAX_TITLE);
+}
 
 type Gone = (id: string) => void;
 type Remover = (order: string[], gone: Gone) => Promise<void>;
@@ -431,7 +439,7 @@ export class Notebook {
   ) {
     if (!mayMove(this.pages, id, parent) || this.pages.has(id))
       throw Error("Invalid parent or ID");
-    const page = freshPage(id, clippedText(title, MAX_TITLE), kind, parent);
+    const page = freshPage(id, newTitle(title, kind), kind, parent);
     const e = { id, doc: new Y.Doc(), rev: 0, kind };
 
     this.watch(e);
