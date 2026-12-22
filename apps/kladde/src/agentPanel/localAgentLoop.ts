@@ -169,6 +169,7 @@ export async function runLocalAgentLoop(
 
   if (!status.available)
     return { ...outcome, failure: failureText(status.reason, request.t) };
+  if (request.task.stopped) return outcome;
 
   let run: LocalRun | undefined;
 

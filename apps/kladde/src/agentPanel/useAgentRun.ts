@@ -161,12 +161,9 @@ function useStopOnLeave(book: Notebook, running: RunRef, active: ActiveRef) {
 
 async function settledHistory(
   { book, saving }: AgentRunOptions,
-  sending: RefObject<boolean>,
   history: Item[],
   chatId: string | null,
 ) {
-  sending.current = true;
-
   try {
     await saving.pendingMemory();
     if (!chatId || !book.pages.has(chatId)) return history;
@@ -175,8 +172,8 @@ async function settledHistory(
     return stored.length < history.length
       ? history
       : stored.slice(0, history.length);
-  } finally {
-    sending.current = false;
+  } catch {
+    return history;
   }
 }
 
@@ -192,7 +189,6 @@ export function useAgentRun(options: AgentRunOptions) {
   const [run, setRun] = useState<AgentRun | null>(null);
   const running = useRef<AgentRun | null>(null);
   const active = useRef("");
-  const sending = useRef(false);
   const ready = aiReady(policy);
 
   useStopOnLeave(book, running, active);
@@ -200,7 +196,7 @@ export function useAgentRun(options: AgentRunOptions) {
   function blocked() {
     if (busy || options.web.saving || options.undo.undoing >= 0) return true;
 
-    return !!running.current || sending.current;
+    return !!running.current;
   }
 
   function begin() {
@@ -224,7 +220,6 @@ export function useAgentRun(options: AgentRunOptions) {
     const question = clippedText(text.trim(), QUESTION_LENGTH);
 
     if (!question || blocked()) return;
-    const history = await settledHistory(options, sending, shown, chatId);
 
     if (!ready) {
       composer.setDraft(question);
@@ -234,13 +229,18 @@ export function useAgentRun(options: AgentRunOptions) {
     }
 
     const task = begin();
+    const user: Item = { role: "user", text: question };
+    const waiting: Item = { role: "assistant", text: "" };
+
+    chat.showIfAlive([...shown, user, waiting]);
+    const history = await settledHistory(options, shown, chatId);
 
     task.drive = await driveForAi();
     const sent = sendableHistory(history, task, onDevice(policy));
-    const asked: Item[] = [...history, { role: "user", text: question }];
+    const asked: Item[] = [...history, user];
     const showReply = (reply: Item) => chat.showIfAlive([...asked, reply]);
 
-    showReply({ role: "assistant", text: "" });
+    showReply(waiting);
     const request = {
       ...loopSettings(options, task),
       question,
