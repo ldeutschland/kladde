@@ -147,6 +147,7 @@ fn shared(pool: PgPool, blobs: PathBuf, quota: i64, max_blobs: i64) -> App {
         max_blobs,
         registration: false,
         counts: crate::reports::Counts::default(),
+        pauses: crate::write_pause::WritePauses::default(),
         closing: tokio::sync::watch::Sender::new(false),
     })
 }

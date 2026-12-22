@@ -71,6 +71,7 @@ pub async fn add_space(
     let mut tx = relay.pool.begin().await?;
 
     lock_session(&mut tx, account, &hash).await?;
+    relay.pauses.check(account)?;
     let count: i64 = query("SELECT COUNT(*) FROM workspaces WHERE owner=$1")
         .bind(account)
         .fetch_one(&mut *tx)
@@ -149,6 +150,7 @@ pub async fn remove_space(
 
     hold_spaces(&mut tx, account).await?;
     lock_session(&mut tx, account, &hash).await?;
+    relay.pauses.check(account)?;
 
     if space == primary_space(&mut tx, account).await? {
         return Err(Fault(StatusCode::CONFLICT));

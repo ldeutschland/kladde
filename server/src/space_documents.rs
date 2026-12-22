@@ -25,14 +25,19 @@ use sqlx_core::{query::query, row::Row};
 use std::collections::{BTreeMap, btree_map::Entry};
 use uuid::Uuid;
 
-pub(crate) async fn next_mark(tx: &mut sqlx_postgres::PgConnection, space: Uuid) -> Result<i64> {
-    Ok(
-        query("UPDATE workspaces SET mark=mark+1 WHERE id=$1 RETURNING mark")
-            .bind(space)
-            .fetch_one(tx)
-            .await?
-            .get(0),
-    )
+pub(crate) async fn next_mark(
+    tx: &mut sqlx_postgres::PgConnection,
+    relay: &Shared,
+    space: Uuid,
+) -> Result<i64> {
+    let row = query("UPDATE workspaces SET mark=mark+1 WHERE id=$1 RETURNING mark,owner")
+        .bind(space)
+        .fetch_one(tx)
+        .await?;
+
+    relay.pauses.check(row.get(1))?;
+
+    Ok(row.get(0))
 }
 
 pub async fn documents(
@@ -201,7 +206,7 @@ pub async fn purge(
     )
     .await?;
     let mut tx = relay.pool.begin().await?;
-    let mark = next_mark(&mut tx, space).await?;
+    let mark = next_mark(&mut tx, &relay, space).await?;
 
     require_active_device(&mut tx, account, device).await?;
 
@@ -240,7 +245,7 @@ pub(crate) async fn purge_signed(
 
     let (ids, proofs): (Vec<Uuid>, Vec<Vec<u8>>) = docs.into_iter().unzip();
     let mut tx = relay.pool.begin().await?;
-    let mark = next_mark(&mut tx, space).await?;
+    let mark = next_mark(&mut tx, relay, space).await?;
 
     require_active_device(&mut tx, account, device).await?;
     let marked = query("INSERT INTO deletions(space,id,mark,device,proof) SELECT $1,d.id,$2,$3,d.proof FROM UNNEST($4::uuid[],$5::bytea[]) AS d(id,proof) ON CONFLICT DO NOTHING")
@@ -306,7 +311,7 @@ pub async fn discard(
     .await?;
     let mut tx = relay.pool.begin().await?;
 
-    next_mark(&mut tx, space).await?;
+    next_mark(&mut tx, &relay, space).await?;
     require_active_device(&mut tx, account, device).await?;
     query("SELECT 1 FROM deletions WHERE space=$1 AND id=$2")
         .bind(space)

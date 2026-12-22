@@ -82,7 +82,7 @@ async fn record_push(
 ) -> Result<Recorded> {
     let header = &envelope.header;
     let mut tx = relay.pool.begin().await?;
-    let mark = next_mark(&mut tx, header.space).await?;
+    let mark = next_mark(&mut tx, relay, header.space).await?;
 
     require_active_device(&mut tx, account, header.device).await?;
     refuse_deleted(&mut tx, header).await?;

@@ -232,6 +232,18 @@ async fn drop_space(
     Ok(files)
 }
 
+async fn change_spaces(
+    tx: &mut sqlx_postgres::PgConnection,
+    account: Uuid,
+    input: &Reset,
+    droppable: &[Uuid],
+) -> Result<Vec<Uuid>> {
+    close_spaces(tx, account, &input.bundle.identity, &input.closings).await?;
+    let dropped = replace_space_keys(tx, account, &input.spaces, droppable).await?;
+
+    drop_spaces(tx, account, &dropped).await
+}
+
 pub async fn recovery_finish(State(relay): State<App>, request: Request) -> Result<Json<bool>> {
     admit_client(&relay, request.headers())?;
 
@@ -269,9 +281,9 @@ pub async fn recovery_finish(State(relay): State<App>, request: Request) -> Resu
         RegistrationUpload::deserialize(&input.record).map_err(|_| bad())?,
     );
 
-    close_spaces(&mut tx, account, &input.bundle.identity, &input.closings).await?;
-    let dropped = replace_space_keys(&mut tx, account, &input.spaces, &listed).await?;
-    let files = drop_spaces(&mut tx, account, &dropped).await?;
+    let files = change_spaces(&mut tx, account, &input, &listed)
+        .await
+        .inspect_err(|_| relay.pauses.begin(account))?;
 
     query("UPDATE accounts SET record=$1,identity=$2,recovery=$3 WHERE id=$4")
         .bind(record.serialize().as_slice())
@@ -294,6 +306,7 @@ pub async fn recovery_finish(State(relay): State<App>, request: Request) -> Resu
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    relay.pauses.end(account);
     erase_unreferenced(&relay, account, files).await;
 
     Ok(Json(true))
@@ -425,6 +438,7 @@ mod tests {
         phrase: &SigningKey,
         bundle: AccountBundle,
         spaces: Vec<(Uuid, Vec<u8>)>,
+        closings: Vec<ClosingProof>,
     ) -> Vec<u8> {
         let nonce = open_challenge(relay, Challenge::Rekey(bundle.account)).unwrap();
         let mut reset = Reset {
@@ -434,7 +448,7 @@ mod tests {
             bundle,
             spaces,
             proof: Vec::new(),
-            closings: Vec::new(),
+            closings,
         };
 
         let message = encode(&(
@@ -465,10 +479,80 @@ mod tests {
 
         headers.push(("content-type", "application/json".into()));
         let spaces = vec![(keyed_space(&relay, &owner).await, KEYS.to_vec())];
-        let reset = signed_reset(&relay.app, &phrase, bundle, spaces);
+        let reset = signed_reset(&relay.app, &phrase, bundle, spaces, Vec::new());
         let request = relay.call("POST", "/v1/recovery/finish", &headers, &reset);
 
         assert_eq!(relay.synced_during(&owner, request).await.status, 200);
+        relay.finish().await;
+    }
+
+    async fn mark_of(relay: &crate::test_relay::Relay, space: Uuid) -> i64 {
+        query("SELECT mark FROM workspaces WHERE id=$1")
+            .bind(space)
+            .fetch_one(&relay.app.pool)
+            .await
+            .unwrap()
+            .get(0)
+    }
+
+    fn closed(owner: &Member, space: Uuid, mark: i64) -> ClosingProof {
+        let heads = encode(&Vec::<ChainHead>::new()).unwrap();
+        let digest = kladde_crypto::digest(&heads);
+        let message = closing_message(owner.account, space, &digest).unwrap();
+
+        ClosingProof {
+            space,
+            mark,
+            heads,
+            proof: owner.identity.sign(&message).to_bytes().to_vec(),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "uses a disposable PostgreSQL; set TEST_DATABASE_URL"]
+    async fn a_device_cannot_keep_its_own_removal_from_happening() {
+        let relay = start(TEST_QUOTA, TEST_BLOB_LIMIT).await;
+        let owner = relay.member().await;
+        let phrase = SigningKey::generate(&mut OsRng);
+        let bundle = relay
+            .open_account(&owner, phrase.verifying_key().to_bytes())
+            .await;
+        let space = keyed_space(&relay, &owner).await;
+        let mut headers = kladde_protocol::compat::client_headers().to_vec();
+
+        headers.push(("content-type", "application/json".into()));
+        let write = async || {
+            let doc = Uuid::new_v4();
+            let message = purge_message(owner.account, space, doc).unwrap();
+            let mut headers = owner.headers();
+
+            headers.push(owner.signed(&message));
+            let path = format!("/v1/spaces/{space}/docs/{doc}");
+
+            relay.call("DELETE", &path, &headers, &[]).await.status
+        };
+
+        let remove = async |mark: i64| {
+            let spaces = vec![(space, KEYS.to_vec())];
+            let closings = vec![closed(&owner, space, mark)];
+            let reset = signed_reset(&relay.app, &phrase, bundle.clone(), spaces, closings);
+
+            relay
+                .call("POST", "/v1/recovery/finish", &headers, &reset)
+                .await
+                .status
+        };
+
+        let seen = mark_of(&relay, space).await;
+
+        assert_eq!(write().await, 204);
+        assert_eq!(remove(seen).await, 412);
+        let seen = mark_of(&relay, space).await;
+
+        assert_eq!(write().await, 503);
+        assert_eq!(remove(seen).await, 200);
+        assert_eq!(write().await, 401);
+        assert!(relay.app.pauses.check(owner.account).is_ok());
         relay.finish().await;
     }
 

@@ -8,6 +8,7 @@ mod space_documents;
 mod sync_socket;
 mod throttle;
 mod usage;
+mod write_pause;
 
 #[cfg(test)]
 mod test_relay;
@@ -109,6 +110,7 @@ struct Shared {
     max_blobs: i64,
     registration: bool,
     counts: reports::Counts,
+    pauses: write_pause::WritePauses,
     closing: tokio::sync::watch::Sender<bool>,
 }
 
@@ -355,6 +357,7 @@ async fn shared_state() -> Startup<App> {
         max_blobs,
         registration,
         counts: reports::Counts::default(),
+        pauses: write_pause::WritePauses::default(),
         closing: tokio::sync::watch::Sender::new(false),
     }))
 }
