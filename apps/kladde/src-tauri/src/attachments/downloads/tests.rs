@@ -1,6 +1,6 @@
 use super::{
-    Claim, JobView, Stop, backoff, cancel_running, download_problem, held, listed, retry_after,
-    without_access,
+    Claim, JobView, Stop, backoff, cancel_running, download_problem, held, keeps_going, listed,
+    retry_after, without_access,
 };
 
 use crate::{
@@ -104,6 +104,24 @@ fn low_data_mode_holds_only_large_files() {
         Some(LARGE_FILE_BYTES)
     );
     assert_eq!(largest_allowed(ONLINE, ALLOWED), Some(u64::MAX));
+}
+
+#[test]
+fn a_running_download_stops_once_it_is_dropped_or_held() {
+    let cellular = Network {
+        expensive: true,
+        ..ONLINE
+    };
+
+    let wifi_only = Rules {
+        cellular: false,
+        ..ALLOWED
+    };
+
+    assert!(keeps_going(true, ONLINE, wifi_only, u64::MAX));
+    assert!(keeps_going(true, cellular, ALLOWED, u64::MAX));
+    assert!(!keeps_going(false, ONLINE, ALLOWED, 0));
+    assert!(!keeps_going(true, cellular, wifi_only, 0));
 }
 
 #[test]

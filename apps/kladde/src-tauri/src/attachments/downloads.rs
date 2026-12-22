@@ -323,6 +323,23 @@ fn without_access(problem: String) -> Stop {
     }
 }
 
+pub(super) fn keeps_going(queued: bool, network: Network, rules: Rules, size: u64) -> bool {
+    queued && network::hold(network, rules, size).is_none()
+}
+
+fn is_still_wanted(app: &AppHandle, vault: &Vault, job: &TransferJob) -> Result<bool, Stop> {
+    let (queued, rules) = vault
+        .access(app, |store| {
+            Ok((
+                store.download_queued(job.doc)?,
+                offline::transfer_rules(store)?,
+            ))
+        })
+        .map_err(|_| Stop::Local)?;
+
+    Ok(keeps_going(queued, network::current(), rules, job.size))
+}
+
 async fn fetch_parts(
     app: &AppHandle,
     job: &TransferJob,
@@ -363,11 +380,11 @@ async fn fetch_parts(
             continue;
         }
 
-        if token.is_cancelled() || transfers::halted() {
+        after_open_reads().await;
+
+        if token.is_cancelled() || transfers::halted() || !is_still_wanted(app, &vault, job)? {
             return Err(Stop::Stopped);
         }
-
-        after_open_reads().await;
 
         if offline::make_room(app, &vault, job.space, job.doc, Need::Background) != Fit::Keep {
             return Err(Stop::Full);
@@ -410,6 +427,10 @@ async fn fetch_one(
         () = token.cancelled() => return Err(Stop::Stopped),
         fetched = download_checked(client, access, part, job.doc, listing) => fetched?,
     };
+
+    if !still_queued(app, job.doc) {
+        return Err(Stop::Stopped);
+    }
 
     keep_fetched(app, vault, access, &item).map_err(|_| Stop::Local)
 }

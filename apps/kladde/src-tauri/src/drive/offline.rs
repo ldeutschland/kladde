@@ -575,13 +575,15 @@ pub fn drive_evict(
     let access = drive_access(&app, &vault, space).ok_or(NO_DRIVE)?;
     let dir = part_files::folder(&app)?;
     let free = free_space(&dir);
-    let freed = vault.access(&app, |store| {
-        store.pin(space, &docs, false)?;
 
+    vault.access(&app, |store| store.pin(space, &docs, false))?;
+    plan(&app, &vault, space)?;
+
+    let freed = vault.access(&app, |store| {
         free_up(store, &disk(store, &dir, &access, free)?, &docs)
     })?;
 
-    reconcile(&app);
+    downloads::space_freed();
 
     Ok(freed)
 }
