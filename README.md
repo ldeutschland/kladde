@@ -468,7 +468,7 @@ It stops the relay, restores the database, `opaque.setup` and the attachments, r
 docker compose run --rm relay check-blobs
 ```
 
-Your devices keep a full copy of their data, so the relay is not your only copy. After restoring an older server state, run **Repair sync** in the app on every device. It uploads what the server is missing.
+Your devices keep a full copy of their data, so the relay is not your only copy. After restoring an older server state, run **Repair sync** in the app on every device. It uploads what the server is missing. A backup from before you removed a device still lists that device as signed in, so remove it again.
 
 Without Docker the same steps are `pg_dump --format=custom`, a copy of `opaque.setup` and `kladde-server mirror-blobs "$BLOB_DIR" <backup>/blobs`. To restore, stop the relay, then run `pg_restore --clean --if-exists --no-owner --single-transaction`, copy `opaque.setup` back, run `kladde-server mirror-blobs <backup>/blobs "$BLOB_DIR"` and `kladde-server check-blobs repair`. `scripts/test-relay.sh` runs this round trip against a disposable database.
 
