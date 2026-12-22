@@ -69,6 +69,12 @@ interface DatabasePlan {
   rows: DatabaseRow[];
 }
 
+interface RowPage {
+  node: PlanNode;
+  values: string[];
+  comparable: string[];
+}
+
 interface Attachment {
   type: "file" | "image" | "audio" | "video";
   name: string;
@@ -122,19 +128,46 @@ function rowNodes(run: Run, database: PlanNode) {
   );
 }
 
-function matchRows(table: Table, nodes: PlanNode[]) {
-  const unmatched = [...nodes];
-  const matches = table.rows.map((row) => {
-    const key = rowKey(row[0] ?? "");
-    const index = unmatched.findIndex((n) => rowKey(n.title) === key);
+function rowPages(table: Table, nodes: PlanNode[]) {
+  const byTitle = new Map<string, RowPage[]>();
 
-    return index < 0 ? undefined : unmatched.splice(index, 1)[0];
-  });
+  for (const node of nodes) {
+    const values = pageValues(table, node);
+    const key = rowKey(node.title);
+    const page = { node, values, comparable: values.map(withoutMentions) };
 
-  return { matches, leftovers: unmatched };
+    byTitle.set(key, [...(byTitle.get(key) ?? []), page]);
+  }
+
+  return byTitle;
 }
 
-function leftoverValues(table: Table, node: PlanNode) {
+function takeClosestPage(row: string[], pages: RowPage[]) {
+  const comparable = row.map(withoutMentions);
+  let closest = 0;
+  let mostEqual = -1;
+
+  for (const [index, page] of pages.entries()) {
+    const equal = comparable.filter((v, i) => v === page.comparable[i]).length;
+
+    if (equal <= mostEqual) continue;
+    closest = index;
+    mostEqual = equal;
+  }
+
+  return pages.splice(closest, 1)[0] as RowPage | undefined;
+}
+
+function matchRows(table: Table, nodes: PlanNode[]) {
+  const pages = rowPages(table, nodes);
+  const matches = table.rows.map((row) =>
+    takeClosestPage(row, pages.get(rowKey(row[0] ?? "")) ?? []),
+  );
+
+  return { matches, leftovers: [...pages.values()].flat() };
+}
+
+function pageValues(table: Table, node: PlanNode) {
   const { properties } = splitPage(node.text, new Set(table.header.slice(1)));
 
   return [
@@ -164,15 +197,12 @@ function createDatabase(run: Run, node: PlanNode) {
   const table = tableOf(run, node);
   const { matches, leftovers } = matchRows(table, rowNodes(run, node));
   const rows = table.rows.map((values, i) => ({
-    id: createRow(run, database, values[0] ?? "", matches[i]),
+    id: createRow(run, database, values[0] ?? "", matches[i]?.node),
     values,
   }));
 
-  for (const leftover of leftovers) {
-    const values = leftoverValues(table, leftover);
-
-    rows.push({ id: createRow(run, database, values[0], leftover), values });
-  }
+  for (const { node: page, values } of leftovers)
+    rows.push({ id: createRow(run, database, values[0], page), values });
 
   database.doc.getArray<string>("row_order").push(rows.map((r) => r.id));
   run.databases.push({ node, table, rows });
