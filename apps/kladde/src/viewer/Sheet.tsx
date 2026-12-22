@@ -19,6 +19,7 @@ import {
 import { useSheetGestures } from "./useSheetGestures";
 
 const MIN_TEXT_COLUMNS = 4;
+const MAX_TEXT_LENGTH = 4000;
 
 export interface SheetProps {
   width: number;
@@ -72,6 +73,7 @@ function TypingField({
       className="sheettext"
       aria-label={props.label}
       value={typed.text}
+      maxLength={MAX_TEXT_LENGTH}
       {...textareaSize(typed.text)}
       spellCheck={false}
       style={{
