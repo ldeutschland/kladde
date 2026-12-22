@@ -838,8 +838,8 @@ enum ShareStore {
         case .page(let page): try savePage(page, choice: choice, batch: batch)
         case .text(let text): try saveText(text, title: firstLine(text), place: choice.place, batch: batch)
         case .files(let files):
-            defer { LeftCopies.remove(shared) }
             try saveFiles(files, place: choice.place, batch: batch)
+            LeftCopies.remove(shared)
         }
     }
 
@@ -869,9 +869,15 @@ enum ShareStore {
 
     private static func saveFiles(_ files: [SharedFile], place: Place, batch: UUID) throws {
         let title = files.count == 1 ? files[0].name : words("\(files.count) Dateien", "\(files.count) files")
-        for (index, file) in files.enumerated() {
-            try ShareQueue.saveStreamed(source: file.copy, name: file.name, type: file.type,
-                                        share: route(.file, batch: batch, index: index, title: title, place: place))
+        var queued: [UUID] = []
+        do {
+            for (index, file) in files.enumerated() {
+                let share = route(.file, batch: batch, index: index, title: title, place: place)
+                queued.append(try ShareQueue.saveStreamed(source: file.copy, name: file.name, type: file.type, share: share))
+            }
+        } catch {
+            queued.forEach { try? ShareQueue.remove($0, from: .drive) }
+            throw error
         }
     }
 

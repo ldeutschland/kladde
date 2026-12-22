@@ -106,14 +106,14 @@ enum ShareQueue {
             }
     }
 
-    static func saveStreamed(source: URL, name: String, type: String, share: [String: Any]? = nil) throws {
+    static func saveStreamed(source: URL, name: String, type: String, share: [String: Any]? = nil) throws -> UUID {
         let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey])
         guard values.isRegularFile == true, let size = values.fileSize else { throw CocoaError(.fileReadTooLarge) }
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let modified = values.contentModificationDate ?? Date()
         let header = try streamHeader(name: name, type: type, size: size, modified: modified, share: share)
-        try enqueue(size: size, header: header) { try input.read(upToCount: $0) ?? Data() }
+        return try enqueue(size: size, header: header) { try input.read(upToCount: $0) ?? Data() }
     }
 
     static func saveData(_ data: Data, name: String, type: String, share: [String: Any]) throws {
@@ -136,7 +136,8 @@ enum ShareQueue {
         return try JSONSerialization.data(withJSONObject: header)
     }
 
-    private static func enqueue(size: Int, header: Data, read: (Int) throws -> Data) throws {
+    @discardableResult
+    private static func enqueue(size: Int, header: Data, read: (Int) throws -> Data) throws -> UUID {
         guard size > 0, Int64(size) <= DriveShare.maxBytes else { throw CocoaError(.fileReadTooLarge) }
         let folder = try directory(.drive)
         guard try items(.drive).count < DriveShare.maxItems else { throw CocoaError(.fileWriteOutOfSpace) }
@@ -149,6 +150,7 @@ enum ShareQueue {
         do {
             try seal(size: size, header: header, id: id, to: partial, read: read)
             try FileManager.default.moveItem(at: partial, to: folder.appendingPathComponent(named))
+            return id
         } catch {
             try? FileManager.default.removeItem(at: partial)
             throw error
