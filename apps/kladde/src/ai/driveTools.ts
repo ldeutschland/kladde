@@ -9,7 +9,6 @@ import {
   driveItem,
   driveName,
   drivePlace,
-  isInTrash,
   renameItem,
   type DriveItem,
 } from "../drive/drive";
@@ -62,8 +61,7 @@ export function driveItemFor(run: AgentRun, id: string): DriveItem | null {
   const page = drive?.pages.get(id);
   const item = page && driveItem(page);
 
-  if (!drive || !item || run.excluded(id) || isInTrash(drive, item))
-    return null;
+  if (!item || item.archived || run.excluded(id)) return null;
 
   return item;
 }

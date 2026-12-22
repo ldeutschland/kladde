@@ -59,6 +59,11 @@ describe("Drive items behind page links", () => {
     expect(driveTarget(folder)?.family).toBe("folder");
     expect(driveTarget(crypto.randomUUID())).toBeNull();
 
+    await drive.change(folder, { archived: Date.now() });
+    expect(driveTarget(folder)?.trashed).toBe(true);
+    expect(driveTarget(file)?.trashed).toBe(false);
+    await drive.change(folder, { archived: null });
+
     const asked: string[] = [];
     const stop = watchDriveRequests((id) => asked.push(id));
     const notify = vi.fn();

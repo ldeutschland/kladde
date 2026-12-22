@@ -2,7 +2,7 @@ import { FILE_ID } from "../files/attachments";
 import { clippedText } from "../notebook/clippedText";
 import type { Notebook } from "../notebook/notebook";
 import { command } from "../platform/native";
-import { driveItem, drivePlace, isInTrash, type DriveItem } from "./drive";
+import { driveItem, drivePlace, type DriveItem } from "./drive";
 
 export const FAMILIES = [
   "image",
@@ -165,7 +165,7 @@ export function foundIn(drive: Notebook, hits: DriveHit[], root: string) {
     const page = drive.pages.get(hit.doc);
     const item = page && driveItem(page);
 
-    if (!item || isInTrash(drive, item)) return [];
+    if (!item || item.archived) return [];
 
     return [{ item, hit, place: drivePlace(drive, item.parent, root) }];
   });

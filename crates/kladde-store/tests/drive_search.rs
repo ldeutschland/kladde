@@ -450,6 +450,7 @@ fn a_folder_search_reaches_nested_files_but_not_the_trash() {
     let (thrown, _) = drive.file(pdf("Bericht Q3.pdf"), Some(trash));
 
     drive.change(trash, |folder| folder.archived = true);
+    drive.change(thrown, |file| file.archived = true);
 
     let inside = DriveFilter {
         folder: Some(work),
@@ -466,6 +467,26 @@ fn a_folder_search_reaches_nested_files_but_not_the_trash() {
     assert_eq!(drive.found("bericht", &inside), vec![nested]);
     assert_eq!(all, expected);
     assert!(!all.contains(&thrown));
+}
+
+#[test]
+fn a_file_whose_folder_was_trashed_elsewhere_is_still_found() {
+    let mut drive = Drive::open();
+    let trash = drive.folder("Alt", None);
+    let (left, _) = drive.file(pdf("Bericht.pdf"), Some(trash));
+    let (orphan, _) = drive.file(photo("Bericht.jpg"), Some(Uuid::new_v4()));
+
+    drive.change(trash, |folder| folder.archived = true);
+
+    let mut found = drive.found("bericht", &everywhere());
+
+    found.sort();
+
+    let mut expected = vec![left, orphan];
+
+    expected.sort();
+    assert_eq!(found, expected);
+    assert!(drive.found("alt", &everywhere()).is_empty());
 }
 
 #[test]
@@ -498,7 +519,7 @@ fn a_folder_cycle_ends() {
 
     assert!(found.contains(&inside));
     assert!(found.contains(&second));
-    assert!(drive.found("kreis", &everywhere()).is_empty());
+    assert_eq!(drive.found("kreis", &everywhere()).len(), 3);
 }
 
 #[test]

@@ -18,7 +18,6 @@ import {
   createFolder,
   driveItem,
   folderName,
-  isInTrash,
   type DriveItem,
 } from "./drive";
 import { DriveOff } from "./DriveOff";
@@ -267,7 +266,7 @@ function useReveals(drive: Notebook, actions: DriveActions) {
         const page = drive.pages.get(id);
         const item = page && driveItem(page);
 
-        if (item && !isInTrash(drive, item)) actions.open(item);
+        if (item && !item.archived) actions.open(item);
       }),
     [drive, actions],
   );

@@ -123,7 +123,7 @@ describe("drive search answers", () => {
     const kept = await addFile(drive, new File(["a"], "Bericht.pdf"), work.id);
     const thrown = await addFile(drive, new File(["b"], "Alt.pdf"), old.id);
 
-    drive.change(old.id, { archived: Date.now() });
+    await drive.trashBranch(old.id, Date.now());
 
     const found = foundIn(
       drive,
@@ -133,6 +133,19 @@ describe("drive search answers", () => {
 
     expect(found.map((entry) => entry.item.id)).toEqual([kept.id]);
     expect(found[0].place).toBe("Drive / Arbeit");
+  });
+
+  it("show a file at the top when another device trashed its folder", async () => {
+    const drive = await Notebook.create("Drive", "drive");
+    const old = createFolder(drive, "Alt", null);
+    const left = await addFile(drive, new File(["a"], "Neu.pdf"), old.id);
+
+    await drive.change(old.id, { archived: Date.now() });
+
+    const found = foundIn(drive, [hit(left.id), hit(old.id)], "Drive");
+
+    expect(found.map((entry) => entry.item.id)).toEqual([left.id]);
+    expect(found[0].place).toBe("Drive");
   });
 
   it("fail when the native answer does not have the expected shape", async () => {

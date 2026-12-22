@@ -20,16 +20,14 @@ const MARK_END: char = '\u{1f}';
 
 const SCOPE: &str = "WITH RECURSIVE tree(id,depth) AS (
         SELECT id,0 FROM notes
-         WHERE space=:space AND archived=0 AND kind='folder'
-           AND CASE WHEN :folder IS NULL THEN parent IS NULL OR parent=:space ELSE parent=:folder END
+         WHERE space=:space AND archived=0 AND kind='folder' AND parent=:folder
         UNION ALL
         SELECT n.id,t.depth+1 FROM tree t CROSS JOIN notes n ON n.parent=t.id
          WHERE n.space=:space AND n.archived=0 AND n.kind='folder' AND t.depth<:depth-1
      )";
 
 const SHOWN: &str = "v.space=:space AND v.archived=0 AND v.kind IN ('folder','file')
-     AND (CASE WHEN :folder IS NULL THEN v.parent IS NULL OR v.parent=:space ELSE v.parent=:folder END
-          OR v.parent IN (SELECT id FROM tree))";
+     AND (:folder IS NULL OR v.parent=:folder OR v.parent IN (SELECT id FROM tree))";
 
 const FITS: &str = "(:mask=0 OR (:mask>>m.family)&1) AND (:since IS NULL OR m.modified>=:since)
      AND (:min IS NULL OR m.size>=:min) AND (:max IS NULL OR m.size<:max)";

@@ -65,14 +65,14 @@ export function familyOf(item: Pick<DriveItem, "kind" | "type">) {
   return FAMILIES.find(([pattern]) => pattern.test(item.type))?.[1] ?? "file";
 }
 
-export function linkTarget(item: DriveItem, trashed: boolean): DriveLinkTarget {
+export function linkTarget(item: DriveItem): DriveLinkTarget {
   return {
     id: item.id,
     kind: item.kind,
     name: item.name,
     size: item.kind === "file" ? item.size : 0,
     family: familyOf(item),
-    trashed,
+    trashed: Boolean(item.archived),
   };
 }
 
@@ -80,7 +80,5 @@ export function driveTarget(id: string): DriveLinkTarget | null {
   const page = drive?.pages.get(id);
   const item = page && tools?.driveItem(page);
 
-  if (!drive || !tools || !item) return null;
-
-  return linkTarget(item, tools.isInTrash(drive, item));
+  return item ? linkTarget(item) : null;
 }

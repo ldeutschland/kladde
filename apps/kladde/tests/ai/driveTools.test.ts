@@ -90,6 +90,28 @@ describe("Drive files for the AI", () => {
     ).rejects.toThrow("Unknown page");
   });
 
+  it("keeps a file locked when only its excluded folder was trashed", async () => {
+    const { run, drive, bills, secret, bill, hidden } = await setUp();
+    const archived = Date.now();
+
+    await drive.change(secret.id, { archived });
+    await drive.change(bills.id, { archived });
+    native.answers.set("drive_search", {
+      hits: [hit(hidden.id), hit(bill.id)],
+      pending: 0,
+    });
+
+    const found = (await run.call("search", {
+      query: "scan",
+      scope: "drive",
+    })) as { matches: { id: string }[] };
+
+    expect(run.excluded(hidden.id)).toBe(true);
+    expect(found.matches.map((item) => item.id)).toEqual([bill.id]);
+    drive.pages.delete(secret.id);
+    expect(run.excluded(hidden.id)).toBe(true);
+  });
+
   it("knows no Drive while the user has not allowed it", async () => {
     const { run, bill } = await setUp();
 

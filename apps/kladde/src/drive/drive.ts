@@ -665,7 +665,7 @@ export function folderTrail(drive: Notebook, folder: string | null) {
   const trail: Page[] = [];
   let step = folder ? drive.pages.get(folder) : undefined;
 
-  while (step && trail.length < MAX_TRAIL_DEPTH) {
+  while (step && !step.archived && trail.length < MAX_TRAIL_DEPTH) {
     trail.unshift(step);
     const parent = treeParent(drive.pages, step);
 
@@ -695,11 +695,4 @@ export function drivePlace(
   );
 
   return [root, ...trail].join(" / ");
-}
-
-export function isInTrash(drive: Notebook, item: DriveItem) {
-  return (
-    Boolean(item.archived) ||
-    folderTrail(drive, item.parent).some((page) => Boolean(page.archived))
-  );
 }
