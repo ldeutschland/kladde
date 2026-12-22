@@ -323,6 +323,7 @@ export class AgentRun {
     if (!changes.length) return;
     for (const draft of changes) this.checkReviewable(draft, changes);
     const trash = await this.checkedTrash(changes);
+
     await this.recordOriginals(changes);
     this.trackListings(changes, trash);
     changes.sort((a, b) => Number(movesToTrash(a)) - Number(movesToTrash(b)));
