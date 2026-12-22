@@ -1,4 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
+import type { T } from "../locale/locale";
 import { command, fileBase64 } from "../platform/native";
 
 export function cleanName(name: string) {
@@ -24,12 +25,20 @@ export async function download(name: string, contents: BlobPart, mime: string) {
     return;
   }
 
+  await command("save_download", {
+    name: cleanName(name),
+    data: await fileBase64(blob),
+  });
+}
+
+export async function reportedSave(
+  save: () => Promise<void>,
+  t: T,
+  notify?: (text: string) => void,
+) {
   try {
-    await command("save_download", {
-      name: cleanName(name),
-      data: await fileBase64(blob),
-    });
-  } catch {
-    downloadInBrowser(name, blob);
+    await save();
+  } catch (problem) {
+    notify?.(t("editFailed").replace("{error}", String(problem)));
   }
 }

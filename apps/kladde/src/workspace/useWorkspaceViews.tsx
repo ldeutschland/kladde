@@ -40,6 +40,7 @@ export function useWorkspaceViews(
       mobile,
       t,
       ask: model.ask,
+      notify: model.toasts.notify,
       openTab: mobile ? undefined : actions.openTab,
     },
     pagesShown: mobile && !navigation.page && navigation.tab === "pages",

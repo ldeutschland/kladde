@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { translator } from "../../src/locale/locale";
 
 const host = vi.hoisted(() => ({
   tauri: true,
@@ -18,7 +19,8 @@ vi.mock("../../src/platform/native", () => ({
     Buffer.from(await blob.arrayBuffer()).toString("base64"),
 }));
 
-const { cleanName, download } = await import("../../src/files/download");
+const { cleanName, download, reportedSave } =
+  await import("../../src/files/download");
 
 beforeEach(() => {
   host.tauri = true;
@@ -106,14 +108,16 @@ describe("saving a download", () => {
     expect(revoke).toHaveBeenCalledWith(host.links[0].href);
   });
 
-  it("falls back to the browser when the core refuses", async () => {
-    host.refuse = true;
-    await download("Notiz.md", "x", "text/markdown");
+  it("reports a refusal of the core instead of claiming success", async () => {
+    const notify = vi.fn();
+    const save = () => download("Notiz.md", "x", "text/markdown");
 
-    expect(host.calls.map((call) => call.name)).toEqual(["save_download"]);
-    expect(host.links[0]).toMatchObject({
-      download: "Notiz.md",
-      clicked: true,
-    });
+    host.refuse = true;
+    await expect(save()).rejects.toThrow("refused");
+    await reportedSave(save, translator("de"), notify);
+    expect(notify).toHaveBeenCalledWith(
+      "Speichern fehlgeschlagen: Error: refused",
+    );
+    expect(host.links).toEqual([]);
   });
 });

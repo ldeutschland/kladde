@@ -1,3 +1,4 @@
+import { reportedSave } from "../files/download";
 import { exportPage } from "./commands";
 import { printPage } from "../platform/print";
 import {
@@ -62,7 +63,7 @@ function popupActionsFor(workspace: WorkspaceScope): PopupActions {
 export function pageMenuActionsFor(
   workspace: WorkspaceModel & WorkspaceActions,
 ): PopupActions["page"] {
-  const { book, t, context, overlays } = workspace;
+  const { book, t, context, overlays, toasts } = workspace;
 
   return {
     openTab: workspace.openTab,
@@ -80,7 +81,7 @@ export function pageMenuActionsFor(
     find: workspace.findInPage,
     export: (target) => {
       overlays.setPopup(null);
-      void exportPage(book, t, target);
+      void reportedSave(() => exportPage(book, t, target), t, toasts.notify);
     },
     trash: (target) => void moveToTrash(context, target),
   };

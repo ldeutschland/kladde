@@ -27,6 +27,7 @@ export interface DatabaseProps {
   open: (id: string) => void;
   t: T;
   ask: Ask;
+  notify: (text: string) => void;
   mobile: boolean;
   openTab?: (id: string) => void;
 }

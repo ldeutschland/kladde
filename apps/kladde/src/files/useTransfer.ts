@@ -85,7 +85,7 @@ export function useTransfer(options: TransferOptions) {
     });
   const exportAll = () =>
     work(async () => {
-      download("Kladde.zip", await zipNotebook(book), "application/zip");
+      await download("Kladde.zip", await zipNotebook(book), "application/zip");
       setMessage(t("exported"));
     });
 

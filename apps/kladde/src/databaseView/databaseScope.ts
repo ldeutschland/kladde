@@ -1,4 +1,4 @@
-import { download } from "../files/download";
+import { download, reportedSave } from "../files/download";
 import { addView, fields, views } from "../database/fields";
 import { csv } from "../database/csv";
 import type { Field, View } from "../database/types";
@@ -40,12 +40,16 @@ export function openDatabase(state: DatabaseState, active: View) {
       edit: shown.setEditing,
     }),
     menuActions: menuActionsFor(shown, chosen, edits),
-    exportCsv: () =>
-      download(
-        db.doc.getMap("meta").get("title") + ".csv",
-        csv(result, schema, state.scope.pageTitle),
-        "text/csv",
-      ),
+    exportCsv: () => {
+      const name = db.doc.getMap("meta").get("title") + ".csv";
+      const table = csv(result, schema, state.scope.pageTitle);
+
+      void reportedSave(
+        () => download(name, table, "text/csv"),
+        t,
+        state.notify,
+      );
+    },
   };
 }
 

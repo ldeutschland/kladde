@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { downloadFile, isPdf } from "../files/attachments";
+import { reportedSave } from "../files/download";
 import type { Entry, Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { isLocalFile, type ViewTarget } from "../viewer/viewing";
@@ -30,11 +31,19 @@ interface FileContext {
   book: Notebook;
   entry: Entry;
   t: T;
+  notify?: (text: string) => void;
   transcribe?: (block: string, url: string, name: string) => void;
   view?: (target: ViewTarget) => void;
 }
 
 const contexts = new WeakMap<object, FileContext>();
+
+function saveFromBlock(
+  { book, entry, t, notify }: FileContext,
+  { url, name }: { url: string; name: string },
+) {
+  return reportedSave(() => downloadFile(book, entry, url, name), t, notify);
+}
 
 export function setFileContext(editor: object, context: FileContext) {
   contexts.set(editor, context);
@@ -171,7 +180,7 @@ function PdfBlock({ block, url, name, context }: PdfProps) {
           className="pdfdownload"
           title={t("downloadFile")}
           aria-label={t("downloadFile")}
-          onClick={() => downloadFile(book, entry, url, name).catch(() => {})}
+          onClick={() => void saveFromBlock(context, { url, name })}
         >
           <Download size={16} />
         </button>
@@ -251,11 +260,7 @@ export function DownloadFileButton() {
       label={label}
       mainTooltip={label}
       icon={<Download size={16} />}
-      onClick={() =>
-        downloadFile(context.book, context.entry, block.url, block.name).catch(
-          () => {},
-        )
-      }
+      onClick={() => void saveFromBlock(context, block)}
     />
   );
 }

@@ -94,7 +94,7 @@ export async function exportPage(book: Notebook, t: T, target: Page) {
   const loaded = await book.load(target.id);
   const { markdown } = await import("../notebook/content");
 
-  download(
+  await download(
     (target.title || t("untitled")) + ".md",
     markdown(loaded),
     "text/markdown",

@@ -1,4 +1,5 @@
 import { downloadFile } from "../files/attachments";
+import { reportedSave } from "../files/download";
 import type { ViewerProps } from "./viewing";
 import { EditActions, ViewActions } from "./ViewerControls";
 
@@ -55,7 +56,11 @@ export function ViewerEnd({
       edit={edit}
       find={find}
       download={() =>
-        void downloadFile(book, entry, target.url, target.name).catch(() => {})
+        void reportedSave(
+          () => downloadFile(book, entry, target.url, target.name),
+          t,
+          viewer.notify,
+        )
       }
     />
   );

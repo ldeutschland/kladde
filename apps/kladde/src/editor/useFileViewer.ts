@@ -92,13 +92,14 @@ function placeFile(
 }
 
 export function useFileViewer(options: FileViewerOptions) {
-  const { editor, book, entry, t } = options;
+  const { editor, book, entry, t, notify } = options;
   const [viewing, setViewing] = useState<ViewTarget | null>(null);
 
   setFileContext(editor, {
     book,
     entry,
     t,
+    notify,
     transcribe: (block, url, name) =>
       void transcribeFile(options, { block, url, name }),
     view: setViewing,
