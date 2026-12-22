@@ -64,7 +64,7 @@ export function FormulaEditor({
   live,
   ...options
 }: FormulaOptions & { live?: boolean }) {
-  const { field, update, t } = options;
+  const { update, t } = options;
   const formula = useFormulaDraft(options);
   const { draft, preview } = formula;
 
@@ -80,12 +80,10 @@ export function FormulaEditor({
         value={draft}
         placeholder={'prop("Preis") * prop("Menge")'}
         onChange={(event) => {
-          formula.setDraft(event.target.value);
+          formula.type(event.target.value);
           if (live) update({ formula: event.target.value });
         }}
-        onBlur={() => {
-          if (draft !== (field.formula ?? "")) update({ formula: draft });
-        }}
+        onBlur={formula.commit}
       />
       <p className="formulapreview" data-failed={preview.failed || undefined}>
         <span>{t("formulaPreview")}</span>

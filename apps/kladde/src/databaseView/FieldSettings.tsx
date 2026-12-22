@@ -3,6 +3,7 @@ import { Plus, X } from "lucide-react";
 import type { Entry, Notebook } from "../notebook/notebook";
 import type { T, Word } from "../locale/locale";
 import { Select } from "../ui/Select";
+import { useOnLeave } from "../ui/useOnLeave";
 import {
   dateFormats,
   numberFormats,
@@ -19,6 +20,7 @@ import {
 } from "../database/compute";
 import { automations } from "../database/rules";
 import { FormulaEditor } from "./FormulaEditor";
+import { TypedInput } from "./TypedInput";
 
 const OPTION_LENGTH = 200;
 const OPTION_LIMIT = 100;
@@ -71,20 +73,19 @@ function OptionsEditor({
     renameOption?.(old, name);
   };
 
+  useOnLeave(add);
+
   return (
     <div className="optioneditor">
       <h4>{t("options").split(",")[0]}</h4>
       {options.map((option, i) => (
         <div className="optionline" key={option}>
           <span className="tag swatch" data-color={i % 9} />
-          <input
+          <TypedInput
             aria-label={t("name")}
             defaultValue={option}
             maxLength={OPTION_LENGTH}
-            onBlur={(e) => rename(i, e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
+            save={(text) => rename(i, text)}
           />
           <button
             type="button"
@@ -148,15 +149,15 @@ function NumberDisplay({
       {field.bar && (
         <label className="menurow">
           <span className="grow">{t("barMax")}</span>
-          <input
+          <TypedInput
             type="number"
             className="narrow"
             aria-label={t("barMax")}
             defaultValue={
               field.barMax ?? (field.format === "percent" ? 1 : 100)
             }
-            onBlur={(e) => {
-              const max = Number(e.target.value);
+            save={(text) => {
+              const max = Number(text);
 
               if (Number.isFinite(max) && max > 0 && max < BAR_LIMIT)
                 update({ barMax: max });

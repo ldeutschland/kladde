@@ -6,6 +6,7 @@ import { evaluateFor } from "../database/compute";
 import { FormulaError } from "../database/formula/errors";
 import { FORMULA_LENGTH } from "../database/formula/parser";
 import { storedValue } from "../database/formula/values";
+import { useOnLeave } from "../ui/useOnLeave";
 import type { FieldSettingsProps } from "./FieldSettings";
 
 export type FormulaOptions = Pick<
@@ -41,7 +42,8 @@ function formulaPreview(
 
 export function useFormulaDraft(options: FormulaOptions) {
   const { field, update, db, sample, scope, t } = options;
-  const [draft, setDraft] = useState(field.formula ?? "");
+  const [typed, setTyped] = useState<string | null>(null);
+  const draft = typed ?? field.formula ?? "";
   const input = useRef<HTMLTextAreaElement>(null);
   const schema = Array.from(fields(db).values());
   const others = schema.filter((candidate) => candidate.id !== field.id);
@@ -59,7 +61,7 @@ export function useFormulaDraft(options: FormulaOptions) {
       FORMULA_LENGTH,
     );
 
-    setDraft(next);
+    setTyped(next);
     update({ formula: next });
     requestAnimationFrame(() => {
       element?.focus();
@@ -67,5 +69,13 @@ export function useFormulaDraft(options: FormulaOptions) {
     });
   }
 
-  return { draft, setDraft, input, others, preview, insert };
+  function commit() {
+    if (typed === null) return;
+    setTyped(null);
+    if (typed !== field.formula) update({ formula: typed });
+  }
+
+  useOnLeave(commit);
+
+  return { draft, type: setTyped, commit, input, others, preview, insert };
 }

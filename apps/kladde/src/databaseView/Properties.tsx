@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight, Play, X } from "lucide-react";
 import {
   createdAt,
@@ -9,6 +9,7 @@ import {
 import type { T } from "../locale/locale";
 import { TextArea } from "../ui/TextArea";
 import { Select } from "../ui/Select";
+import { useOnLeave } from "../ui/useOnLeave";
 import { inputTypes } from "./CellEditor";
 import { localDate } from "../database/rules";
 import { fields } from "../database/fields";
@@ -192,12 +193,8 @@ function useTypedText(value: string, save: ValueProps["save"]) {
 
     if (saved || unchanged) setTyped(null);
   };
-  const pending = useRef(commit);
 
-  useEffect(() => {
-    pending.current = commit;
-  });
-  useEffect(() => () => pending.current(), []);
+  useOnLeave(commit);
 
   return { shown: typed?.text ?? value, type, commit };
 }
