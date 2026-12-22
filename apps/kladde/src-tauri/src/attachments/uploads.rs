@@ -146,7 +146,6 @@ pub fn verify_again(app: &AppHandle, space: Uuid) {
     }
 }
 
-#[cfg(target_os = "ios")]
 pub fn verify_all_again(app: &AppHandle) {
     if let Some(uploads) = app.try_state::<Uploads>()
         && let Ok(mut verified) = uploads.verified.lock()

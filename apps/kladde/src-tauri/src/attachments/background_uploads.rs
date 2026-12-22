@@ -3,7 +3,7 @@ use super::{
     network, part_files,
     relay_blobs::endpoint,
     transfers,
-    uploads::{Uploads, upload_marker},
+    uploads::{self, Uploads, upload_marker},
 };
 
 use crate::{
@@ -29,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -50,6 +50,7 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static HANDED_OFF: AtomicBool = AtomicBool::new(false);
 static STORED_SINCE_HAND_OFF: AtomicBool = AtomicBool::new(false);
 static STAGING: Mutex<()> = Mutex::new(());
+static RETURNS: AtomicUsize = AtomicUsize::new(0);
 static HANDED_TO_ICLOUD: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,8 +225,19 @@ pub fn cancel() {
     native::cancel();
 }
 
+fn gone() -> bool {
+    let returned_before = RETURNS.load(Ordering::SeqCst) > 0;
+
+    away() || (!returned_before && native::in_background())
+}
+
 #[cfg(target_os = "ios")]
 pub fn take_back() {
+    RETURNS.fetch_add(1, Ordering::SeqCst);
+    reclaim();
+}
+
+fn reclaim() {
     HANDED_OFF.store(false, Ordering::SeqCst);
     native::cancel();
 
@@ -236,11 +248,10 @@ pub fn take_back() {
     }
 }
 
-#[cfg(target_os = "ios")]
 fn take_back_from_icloud(app: AppHandle) {
     let returned = std::time::SystemTime::now();
 
-    super::uploads::verify_all_again(&app);
+    uploads::verify_all_again(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let _staging = STAGING.lock();
 
@@ -252,7 +263,6 @@ fn take_back_from_icloud(app: AppHandle) {
     });
 }
 
-#[cfg(target_os = "ios")]
 fn written_before(body: &Path, moment: std::time::SystemTime) -> bool {
     fs::metadata(body)
         .and_then(|meta| meta.modified())
@@ -352,7 +362,7 @@ fn settle(app: &AppHandle, sent: &Sent, status: i32) {
         return;
     }
 
-    if STORED_SINCE_HAND_OFF.load(Ordering::SeqCst) && (away() || native::in_background()) {
+    if STORED_SINCE_HAND_OFF.load(Ordering::SeqCst) && gone() {
         return hand_off(app);
     }
 
@@ -547,6 +557,12 @@ pub fn hand_off(app: &AppHandle) {
         return;
     };
 
+    let returns = RETURNS.load(Ordering::SeqCst);
+
+    if !gone() {
+        return;
+    }
+
     let vault = app.state::<Vault>();
     let Some(space) = local_drive(app, &vault) else {
         return;
@@ -558,4 +574,9 @@ pub fn hand_off(app: &AppHandle) {
     let staged = stage_waiting(app, &vault, space).unwrap_or(0);
 
     HANDED_OFF.store(staged > 0, Ordering::SeqCst);
+
+    if RETURNS.load(Ordering::SeqCst) != returns {
+        reclaim();
+        uploads::restart(app);
+    }
 }
