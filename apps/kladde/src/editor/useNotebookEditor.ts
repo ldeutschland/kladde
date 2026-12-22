@@ -64,8 +64,10 @@ export function useNotebookEditor(options: EditorOptions) {
 
           return url;
         } catch (problem) {
-          if (blockId && editor.getBlock(blockId))
-            editor.removeBlocks([blockId]);
+          const block = blockId && editor.getBlock(blockId);
+
+          if (block && !(block.props as { url?: string }).url)
+            editor.removeBlocks([block]);
           notify(t("uploadFailed"));
           throw problem;
         }
