@@ -553,6 +553,16 @@ function runsFor(
   );
 }
 
+export function hasRunningRule(
+  db: Entry,
+  trigger: Automation["trigger"],
+  changed: Set<string>,
+) {
+  return [...automations(db).values()].some((rule) =>
+    runsFor(rule, trigger, changed),
+  );
+}
+
 function filtersMatch(
   rule: Automation,
   row: Row,

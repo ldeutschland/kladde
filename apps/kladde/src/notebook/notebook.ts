@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { type ComputeScope } from "../database/compute";
 import { ruleScope } from "../database/computedRows";
-import { applyAutomations } from "../database/rules";
+import { applyAutomations, hasRunningRule } from "../database/rules";
 import { pagesLinkedIn } from "./links";
 import { shortenedName } from "../files/download";
 import { command } from "../platform/native";
@@ -614,11 +614,10 @@ export class Notebook {
       return;
     }
 
-    const loading = scopes.get(db.id) ?? ruleScope(this, db);
-
-    scopes.set(db.id, loading);
-    const scope = await loading;
     const event = entry.rev ? "change" : "create";
+    const scope = hasRunningRule(db, event, changed)
+      ? await this.sharedScope(db, scopes)
+      : undefined;
 
     this.rowChanges.delete(entry.id);
     applyAutomations(
@@ -632,6 +631,13 @@ export class Notebook {
       undefined,
       scope,
     );
+  }
+  private sharedScope(db: Entry, scopes: Map<string, Promise<ComputeScope>>) {
+    const loading = scopes.get(db.id) ?? ruleScope(this, db);
+
+    scopes.set(db.id, loading);
+
+    return loading;
   }
   private async automate(entries: Entry[]) {
     const scopes = new Map<string, Promise<ComputeScope>>();

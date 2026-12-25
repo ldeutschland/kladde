@@ -1,5 +1,5 @@
 import { type Entry, type Notebook } from "../notebook/notebook";
-import { automations, localDate } from "./rules";
+import { localDate } from "./rules";
 import { computeRows, type ComputeScope, type Related } from "./compute";
 import { type Field, type Row } from "./types";
 import { fields } from "./fields";
@@ -70,8 +70,6 @@ export async function rowScope(book: Notebook, db: Entry) {
 }
 
 export async function ruleScope(book: Notebook, db: Entry) {
-  if (!automations(db).size) return computeScope(book);
-
   return rowScope(book, db).catch(() => computeScope(book));
 }
 export async function rowSnapshot(
