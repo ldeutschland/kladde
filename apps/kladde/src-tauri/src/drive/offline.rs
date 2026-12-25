@@ -232,7 +232,10 @@ fn is_protected(
     }
 }
 
-fn uploaded_parts(store: &Store, access: &Access) -> Result<BTreeSet<Uuid>, kladde_store::Error> {
+pub(super) fn uploaded_parts(
+    store: &Store,
+    access: &Access,
+) -> Result<BTreeSet<Uuid>, kladde_store::Error> {
     let prefix = upload_marker(access, "");
 
     Ok(store

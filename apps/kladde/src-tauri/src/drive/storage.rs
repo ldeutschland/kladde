@@ -1,6 +1,6 @@
-use super::status;
+use super::{offline::uploaded_parts, status};
 use crate::{
-    attachments::{part_files, uploads::upload_marker},
+    attachments::part_files,
     notebook::vault::Vault,
     sync::{
         icloud::{remote, uses_icloud},
@@ -75,26 +75,26 @@ pub(super) fn local_usage(
     let dir = part_files::folder(app)?;
     let access = drive_access(app, vault, drive);
 
-    vault.access(app, |store| {
-        let mut stored = 0_u64;
-        let mut waiting = 0_u64;
+    let (parts, uploaded) = vault.read(app, |store| {
+        let uploaded = access.as_ref().map(|access| uploaded_parts(store, access));
 
-        for id in store.parts_in(drive)?.keys() {
-            let size = part_files::size(&dir, *id).unwrap_or_default();
+        Ok((store.parts_in(drive)?, uploaded.transpose()?))
+    })?;
 
-            stored = stored.saturating_add(size);
+    let mut stored = 0_u64;
+    let mut waiting = 0_u64;
 
-            if let Some(access) = &access
-                && store
-                    .state(&upload_marker(access, &id.to_string()))?
-                    .is_none()
-            {
-                waiting = waiting.saturating_add(size);
-            }
+    for id in parts.keys() {
+        let size = part_files::size(&dir, *id).unwrap_or_default();
+
+        stored = stored.saturating_add(size);
+
+        if uploaded.as_ref().is_some_and(|sent| !sent.contains(id)) {
+            waiting = waiting.saturating_add(size);
         }
+    }
 
-        Ok((stored, waiting))
-    })
+    Ok((stored, waiting))
 }
 
 async fn server_usage(access: &Access, drive: Uuid) -> Option<ServerUsage> {
@@ -124,6 +124,7 @@ async fn icloud_usage(app: &AppHandle, vault: &Vault, drive: Uuid) -> Option<Ser
 pub async fn drive_storage(
     app: AppHandle,
     vault: State<'_, Vault>,
+    local_only: Option<bool>,
 ) -> Result<Option<DriveStorage>, String> {
     let Some(drive) = status(&app, &vault)?.local else {
         return Ok(None);
@@ -133,6 +134,7 @@ pub async fn drive_storage(
     let account = confirmed_access(&vault, &app)?;
     let icloud = uses_icloud(&vault, &app)?;
     let server = match &account {
+        _ if local_only.unwrap_or_default() => None,
         Some(_) if icloud => icloud_usage(&app, &vault, drive).await,
         Some(access) => server_usage(access, drive).await,
         None => None,

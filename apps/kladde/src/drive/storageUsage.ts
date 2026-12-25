@@ -53,8 +53,8 @@ export function checkedStorage(value: unknown): DriveStorage | null {
   };
 }
 
-export async function driveStorage() {
-  return checkedStorage(await command<unknown>("drive_storage"));
+export async function driveStorage(localOnly = false) {
+  return checkedStorage(await command<unknown>("drive_storage", { localOnly }));
 }
 
 export function trashedBytes(drive: Notebook) {

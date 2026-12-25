@@ -10,6 +10,7 @@ import {
   type DriveStorage,
   type ServerUsage,
 } from "./storageUsage";
+import { LoadingLine } from "../ui/LoadingLine";
 import { SwitchItem } from "../ui/SwitchItem";
 import { driveSwitchedOff } from "./drive";
 import { switchDrive, switchProblem } from "./driveSwitch";
@@ -20,6 +21,8 @@ import { DriveOfflineSettings } from "./DriveOfflineSettings";
 import { DriveSearchSettings } from "./DriveSearchSettings";
 import { DriveVersionSettings } from "./DriveVersionSettings";
 import { useDrive } from "./useDrive";
+
+const ON_THIS_DEVICE = true;
 
 interface StorageProps {
   ask: Ask;
@@ -123,27 +126,37 @@ function TrashPart({ ask, t, lang }: StorageProps) {
 
 function useStorage() {
   const [storage, setStorage] = useState<DriveStorage | null | undefined>();
+  const [asking, setAsking] = useState(true);
   const [off, setOff] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
+    const show = async () => {
+      const [switched, local] = await Promise.all([
+        driveSwitchedOff(),
+        driveStorage(ON_THIS_DEVICE),
+      ]);
 
-    Promise.all([driveSwitchedOff(), driveStorage()]).then(
-      ([switched, loaded]) => {
-        if (!live) return;
-        setOff(switched);
-        setStorage(loaded);
-      },
-      () => live && setFailed(true),
-    );
+      if (!live) return;
+      setOff(switched);
+      setStorage(local);
+      if (!local?.signedIn) return;
+      const whole = await driveStorage();
+
+      if (live) setStorage(whole);
+    };
+
+    show()
+      .catch(() => live && setFailed(true))
+      .finally(() => live && setAsking(false));
 
     return () => {
       live = false;
     };
   }, []);
 
-  return { storage, off, failed };
+  return { storage, asking, off, failed };
 }
 
 function SwitchPart({
@@ -200,9 +213,11 @@ function OffPart({ t }: { t: T }) {
 }
 
 function SearchPart({ ask, t }: StorageProps) {
-  const { drive } = useDrive();
+  const { drive, error } = useDrive();
 
-  return drive && <DriveSearchSettings drive={drive} ask={ask} t={t} />;
+  if (!drive) return error ? null : <LoadingLine t={t} />;
+
+  return <DriveSearchSettings drive={drive} ask={ask} t={t} />;
 }
 
 function VersionPart({ t }: StorageProps) {
@@ -219,12 +234,11 @@ function BackupPart({ ask, t }: StorageProps) {
 
 export function DriveStorageSettings(props: StorageProps) {
   const { t, lang } = props;
-  const { storage, off, failed } = useStorage();
+  const { storage, asking, off, failed } = useStorage();
 
   if (failed) return <p role="alert">{t("driveStorageFailed")}</p>;
   if (off) return <OffPart t={t} />;
-  if (storage === undefined)
-    return <p className="settinghint">{t("loading")}</p>;
+  if (storage === undefined) return <LoadingLine t={t} />;
   if (storage === null)
     return (
       <div className="drivestorage">
@@ -247,7 +261,11 @@ export function DriveStorageSettings(props: StorageProps) {
             : "driveStorageServer",
         )}
       </h3>
-      <ServerPart storage={storage} t={t} lang={lang} />
+      {asking ? (
+        <LoadingLine t={t} />
+      ) : (
+        <ServerPart storage={storage} t={t} lang={lang} />
+      )}
       <h3>{t("driveStorageHere")}</h3>
       <Fact
         label={t("driveStorageStored")}
