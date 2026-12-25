@@ -122,7 +122,7 @@ export function PhoneHeader({
         {saveState(book, t)}
       </span>
       {book.error && (
-        <button className="saveerror" onClick={() => book.flush()}>
+        <button className="saveerror" onClick={() => book.retry()}>
           <CloudAlert />
           <span>
             {t("unsaved")}
@@ -255,7 +255,7 @@ export function DesktopHeader({
       <span className="status" role="status" title={edited}>
         {saveState(book, t)}
       </span>
-      {book.error && <button onClick={() => book.flush()}>{t("retry")}</button>}
+      {book.error && <button onClick={() => book.retry()}>{t("retry")}</button>}
       {page && (
         <>
           <FavoriteButton book={book} page={page} t={t} />

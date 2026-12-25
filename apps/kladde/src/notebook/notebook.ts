@@ -751,6 +751,12 @@ export class Notebook {
 
     if (this.dirty.size) await this.write();
   }
+  retry() {
+    for (const id of this.refusals.keys())
+      if (this.entries.has(id)) this.dirty.add(id);
+
+    return this.flush();
+  }
   flush() {
     clearTimeout(this.timer);
     this.queue = this.queue.catch(() => {}).then(() => this.write());
