@@ -174,7 +174,8 @@ function SnapshotList({
   props: SnapshotProps;
   state: SnapshotState;
 }) {
-  const snapshots = state.overview?.snapshots ?? [];
+  if (!state.overview) return null;
+  const { snapshots } = state.overview;
 
   if (!snapshots.length)
     return <p className="muted">{props.t("snapshotNone")}</p>;

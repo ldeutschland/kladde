@@ -3,6 +3,7 @@ import { ChevronRight, ScanSearch } from "lucide-react";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
+import { LoadingLine } from "../ui/LoadingLine";
 import { SwitchItem } from "../ui/SwitchItem";
 import { failureText } from "../ai/localModel";
 import {
@@ -227,6 +228,7 @@ export function SemanticSettings({
   const models = useLocalModels(isSearchModel);
   const { status } = semantic;
 
+  if (semantic.loading) return <LoadingLine t={t} />;
   if (!status) return null;
   if (!status.supported)
     return <p className="muted">{t("semanticUnsupported")}</p>;
@@ -262,16 +264,16 @@ export function SemanticEntry({
   t: T;
   open: () => void;
 }) {
-  const { status } = useSemanticStatus(book.id);
+  const { status, loading } = useSemanticStatus(book.id);
 
-  if (!status?.supported) return null;
+  if (!loading && !status?.supported) return null;
 
   return (
     <button onClick={open}>
       <ScanSearch />
       {t("semanticSearch")}
-      <span className={"syncbadge " + status.phase}>
-        {semanticLabel(status, t)}
+      <span className={"syncbadge " + (status?.phase ?? "")}>
+        {status ? semanticLabel(status, t) : t("loading")}
       </span>
       <ChevronRight className="trail" />
     </button>

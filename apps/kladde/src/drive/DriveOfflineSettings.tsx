@@ -3,6 +3,7 @@ import { Eraser } from "lucide-react";
 import type { T } from "../locale/locale";
 import { command } from "../platform/native";
 import type { Ask } from "../ui/dialog";
+import { LoadingLine } from "../ui/LoadingLine";
 import { Select } from "../ui/Select";
 import { SwitchItem } from "../ui/SwitchItem";
 import { formatBytes } from "./driveFormat";
@@ -171,7 +172,16 @@ export function DriveOfflineSettings({ ask, t, lang }: OfflineProps) {
   const { loaded, failed, setFailed, reload } = useOffline();
 
   if (!loaded)
-    return failed ? <p role="alert">{t("driveSettingFailed")}</p> : null;
+    return (
+      <>
+        <h3>{t("driveOfflineTitle")}</h3>
+        {failed ? (
+          <p role="alert">{t("driveSettingFailed")}</p>
+        ) : (
+          <LoadingLine t={t} />
+        )}
+      </>
+    );
   const { settings, usage, phone } = loaded;
   const change = (next: Partial<OfflineSettings>) =>
     saveOfflineSettings({ ...settings, ...next }).then(

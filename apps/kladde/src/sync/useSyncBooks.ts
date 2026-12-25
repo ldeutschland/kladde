@@ -73,6 +73,7 @@ export function useSyncBooks(props: SyncPanelProps, account: SyncAccount) {
   const { book, t } = props;
   const [choices, setChoices] = useState<SyncChoice[]>([]),
     [pending, setPending] = useState<ReadonlySet<string>>(new Set()),
+    [loading, setLoading] = useState(true),
     [problem, setProblem] = useState("");
   const signedIn = Boolean(account.info);
 
@@ -125,9 +126,12 @@ export function useSyncBooks(props: SyncPanelProps, account: SyncAccount) {
 
     try {
       await showKnown();
+      setLoading(false);
       await showLatest();
     } catch (error) {
       setProblem(readableError(error, t));
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -255,7 +259,7 @@ export function useSyncBooks(props: SyncPanelProps, account: SyncAccount) {
     }
   }
 
-  return { choices, pending, problem, toggle, remove, syncAll };
+  return { choices, loading, pending, problem, toggle, remove, syncAll };
 }
 
 export type SyncBooks = ReturnType<typeof useSyncBooks>;

@@ -1,6 +1,7 @@
 import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { T } from "../locale/locale";
+import { LoadingLine } from "../ui/LoadingLine";
 import {
   usesIcloud,
   type SyncAction,
@@ -135,6 +136,8 @@ export function SyncPanel(props: SyncPanelProps) {
     info && usesIcloud(info)
       ? icloudKeyAction(account.action, props.status.problem)
       : null;
+
+  if (account.loading) return <LoadingLine t={t} />;
 
   return (
     <div className="syncpanel">

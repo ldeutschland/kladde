@@ -17,6 +17,7 @@ export function useSyncAccount(props: SyncPanelProps) {
     ),
     [phrase, setPhrase] = useState<RecoveryPhrase | null>(null),
     [busy, setBusy] = useState(false),
+    [loading, setLoading] = useState(true),
     [error, fail] = useState("");
   const form = useRef<HTMLFormElement>(null);
 
@@ -26,7 +27,8 @@ export function useSyncAccount(props: SyncPanelProps) {
       .catch((problem) => {
         setInfo(undefined);
         fail(readableError(problem, t));
-      });
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   async function syncInto(space: string) {
@@ -85,6 +87,7 @@ export function useSyncAccount(props: SyncPanelProps) {
     setPhrase,
     busy,
     setBusy,
+    loading,
     error,
     fail,
     form,

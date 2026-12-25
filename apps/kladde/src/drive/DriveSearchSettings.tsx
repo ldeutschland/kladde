@@ -9,6 +9,7 @@ import {
   type SemanticStatus,
 } from "../search/semantic";
 import type { Ask } from "../ui/dialog";
+import { LoadingLine } from "../ui/LoadingLine";
 import { SwitchItem } from "../ui/SwitchItem";
 
 async function changed(
@@ -29,9 +30,10 @@ async function changed(
 }
 
 function MeaningPart({ drive, ask, t }: { drive: Notebook; ask: Ask; t: T }) {
-  const { status, refresh } = useSemanticStatus(drive.id);
+  const { status, loading, refresh } = useSemanticStatus(drive.id);
   const [failed, setFailed] = useState(false);
 
+  if (loading) return <LoadingLine t={t} />;
   if (!status?.supported) return null;
   const toggle = () =>
     changed(drive, status, ask, t).then(
@@ -76,7 +78,7 @@ function AiPart({ drive, t }: { drive: Notebook; t: T }) {
     };
   }, [drive.id]);
 
-  if (!policy) return null;
+  if (!policy) return <LoadingLine t={t} />;
 
   const toggle = () => {
     const next = { ...policy, enabled: !policy.enabled };

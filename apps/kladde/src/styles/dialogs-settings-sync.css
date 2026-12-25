@@ -490,6 +490,25 @@ button.dangerlink svg.lucide {
     transform: rotate(360deg);
   }
 }
+.loadingline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--muted);
+  animation: loadingline-appears 0.15s ease 0.2s both;
+}
+.loadingline svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+@keyframes loadingline-appears {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   button {
     transition:

@@ -3,6 +3,7 @@ import type { Entry, Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import type { Ask, PanelBack } from "../ui/dialog";
 import { Panel } from "../ui/dialog";
+import { LoadingLine } from "../ui/LoadingLine";
 import type { NoteBlock } from "../capture/Recorder";
 import { SyncPanel } from "../sync/SyncPanel";
 import { SemanticSettings } from "../search/SemanticSettings";
@@ -227,7 +228,7 @@ function SettingsPageModal(props: SettingsPageProps) {
       back={state.back}
       className="settingspage"
     >
-      <Suspense fallback={null}>
+      <Suspense fallback={<LoadingLine t={state.t} />}>
         <SettingsPageContent {...props} />
       </Suspense>
     </Panel>

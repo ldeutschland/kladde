@@ -1,5 +1,6 @@
 import { CloudOff, HardDrive, LoaderCircle } from "lucide-react";
 import type { T } from "../locale/locale";
+import { LoadingLine } from "../ui/LoadingLine";
 import { firstLetter } from "../workspace/commands";
 import {
   percentOf,
@@ -116,6 +117,7 @@ export function SyncBookList({
     <section className="syncbooks">
       <h3>{t("syncBooks")}</h3>
       <p className="muted">{t("syncBooksHint")}</p>
+      {books.loading && <LoadingLine t={t} />}
       {books.choices.length > 0 && (
         <ul>
           {books.choices.map((choice) => (
