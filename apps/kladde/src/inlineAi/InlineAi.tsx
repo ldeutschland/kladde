@@ -2,6 +2,8 @@ import { useEffect, useRef, type RefObject } from "react";
 import type { BlockNoteEditor } from "@blocknote/core";
 import { ArrowUp, Sparkles, Square } from "lucide-react";
 import { Markdown } from "../ui/Markdown";
+import { useFollowedScroll } from "../ui/useFollowedScroll";
+import { useRevealedText } from "../ui/useRevealedText";
 import type { Policy } from "../ai/assistant";
 import type { T } from "../locale/locale";
 import { INSTRUCTION_LENGTH, type InlineStart } from "./actions";
@@ -86,15 +88,48 @@ function useResultActions(props: InlineAiProps, run: InlineRun) {
   return { replace, insertBelow };
 }
 
+function InlineResult({
+  t,
+  text,
+  writing,
+  busy,
+}: {
+  t: T;
+  text: string;
+  writing: boolean;
+  busy: boolean;
+}) {
+  const { scroller, scrollHandlers, follow, scrollToEnd } = useFollowedScroll();
+
+  useEffect(follow, [text, writing]);
+  useEffect(() => {
+    if (busy) scrollToEnd();
+  }, [busy]);
+
+  return (
+    <div className="inlineresult" ref={scroller} {...scrollHandlers}>
+      {text ? (
+        <Markdown text={text} />
+      ) : (
+        <p className="thinking">{t("thinking")}</p>
+      )}
+    </div>
+  );
+}
+
 function InlineForm({
   t,
   run,
+  writing,
+  stop,
   prompt,
   commands,
   field,
 }: {
   t: T;
   run: InlineRun;
+  writing: boolean;
+  stop: () => void;
   prompt: InlinePrompt;
   commands: InlineCommands;
   field: RefObject<HTMLInputElement | null>;
@@ -113,17 +148,17 @@ function InlineForm({
         aria-label={t("ai")}
         placeholder={run.result ? t("followUp") : t("inlinePlaceholder")}
         value={prompt.query}
-        readOnly={run.busy}
+        readOnly={writing}
         maxLength={INSTRUCTION_LENGTH}
         onChange={(event) => prompt.type(event.target.value)}
         onKeyDown={commands.moveHighlight}
       />
-      {run.busy ? (
+      {writing ? (
         <button
           type="button"
           className="send"
           aria-label={t("stop")}
-          onClick={run.stop}
+          onClick={stop}
         >
           <Square />
         </button>
@@ -148,8 +183,15 @@ export function InlineAi(props: InlineAiProps) {
   const run = useInlineRun(props.space, policy, prompt.clear, props.t);
   const commands = useInlineCommands({ ...props, prompt, run, box, field });
   const results = useResultActions(props, run);
+  const reveal = useRevealedText(run.result, run.busy, !!run.error);
+  const { writing } = reveal;
 
   useOutsideClose(box, run, close);
+
+  function stopWriting() {
+    if (run.busy) run.stop();
+    reveal.showAll();
+  }
 
   if (!run.ready)
     return (
@@ -167,35 +209,36 @@ export function InlineAi(props: InlineAiProps) {
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
-        if (run.busy) run.stop();
+        if (writing) stopWriting();
         else close();
       }}
     >
       {(run.result || run.busy) && (
-        <div className="inlineresult">
-          {run.result ? (
-            <Markdown text={run.result} />
-          ) : (
-            <p className="thinking">{t("thinking")}</p>
-          )}
-        </div>
+        <InlineResult
+          t={t}
+          text={reveal.text}
+          writing={writing}
+          busy={run.busy}
+        />
       )}
       <InlineForm
         t={t}
         run={run}
+        writing={writing}
+        stop={stopWriting}
         prompt={prompt}
         commands={commands}
         field={field}
       />
       {run.error && <p role="alert">{run.error}</p>}
-      {run.cutOff && <p role="alert">{t("inlineCutOff")}</p>}
+      {!writing && run.cutOff && <p role="alert">{t("inlineCutOff")}</p>}
       {run.result && commands.shortened && (
         <p className="ainote">{t("inlineShortened")}</p>
       )}
       <p className="ainote">
         {t("aiNote")} · {policy.model}
       </p>
-      {!run.busy && run.result && (
+      {!writing && run.result && (
         <ResultMenu
           t={t}
           canReplace={!!start.selection && !run.cutOff}
@@ -205,7 +248,7 @@ export function InlineAi(props: InlineAiProps) {
           close={close}
         />
       )}
-      {!run.busy && commands.shown.length > 0 && (
+      {!writing && commands.shown.length > 0 && (
         <ActionMenu
           t={t}
           title={start.selection ? t("editGroup") : t("writeGroup")}

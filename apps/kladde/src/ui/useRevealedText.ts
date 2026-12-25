@@ -20,10 +20,11 @@ function readableStart(text: string, length: number) {
   return clippedText(text, Math.floor(length)).replace(UNFINISHED_LINK, "");
 }
 
-export function useRevealedText(text: string, live: boolean) {
+export function useRevealedText(text: string, live: boolean, failed: boolean) {
   const [length, setLength] = useState(WHOLE_TEXT);
   const goal = useRef(0);
   const revealing = length < text.length;
+  const writing = live || (revealing && !failed);
 
   goal.current = text.length;
 
@@ -50,7 +51,8 @@ export function useRevealedText(text: string, live: boolean) {
   }, [revealing]);
 
   return {
-    text: live || revealing ? readableStart(text, length) : text,
-    revealing,
+    text: writing && !failed ? readableStart(text, length) : text,
+    writing,
+    showAll: () => setLength(WHOLE_TEXT),
   };
 }

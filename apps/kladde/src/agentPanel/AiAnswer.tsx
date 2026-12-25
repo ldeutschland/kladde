@@ -14,6 +14,7 @@ import type { WebSource } from "../ai/assistant";
 import { linkedPage } from "../notebook/links";
 import { command } from "../platform/native";
 import { Markdown } from "../ui/Markdown";
+import { useRevealedText } from "../ui/useRevealedText";
 import {
   AppliedChanges,
   DetailsSummary,
@@ -21,7 +22,6 @@ import {
   Review,
 } from "./AnswerParts";
 import type { Item } from "./types";
-import { useRevealedText } from "./useRevealedText";
 
 const stepWords: Record<string, Word> = {
   get_context: "stepContext",
@@ -309,9 +309,7 @@ function AnswerDetails({ book, item, state, t, actions }: AnswerProps) {
 export function AiAnswer(props: AnswerProps & { follow: () => void }) {
   const { item, state, t, actions, follow } = props;
   const { working } = state;
-  const reveal = useRevealedText(item.text, working);
-  const text = item.error ? item.text : reveal.text;
-  const writing = working || (reveal.revealing && !item.error);
+  const { text, writing } = useRevealedText(item.text, working, !!item.error);
 
   useEffect(follow, [text, writing]);
 

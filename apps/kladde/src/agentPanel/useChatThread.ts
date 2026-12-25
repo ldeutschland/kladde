@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Notebook } from "../notebook/notebook";
 import type { T } from "../locale/locale";
+import { useFollowedScroll } from "../ui/useFollowedScroll";
 import {
   loadChat,
   storeChat,
@@ -10,7 +11,6 @@ import {
 } from "./chatStore";
 import { withMemory } from "./memoryMarks";
 import type { Item } from "./types";
-import { useFollowedScroll } from "./useFollowedScroll";
 
 export function useChatThread(book: Notebook, t: T) {
   const [thread, setThread] = useState<Item[]>([]),
