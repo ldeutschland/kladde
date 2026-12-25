@@ -15,7 +15,7 @@ const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 const MAX_NESTED_ZIPS = 2;
 const EMPTY = new Uint8Array(0);
 const PICKED_PART_DEPTH = 2;
-const EXPORT_PART = /^[^/]+\.zip$/i;
+const EXPORT_PART = /^([^/]+\/[^/]*part-\d+|[^/]+)\.zip$/i;
 const IGNORED =
   /(^|\/)(\.DS_Store|DEVONtech_storage|__MACOSX(\/.*)?|index\.html|\._[^/]*)$/;
 const MIME_TYPES: Record<string, string> = {
