@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DRIVE_TITLE } from "../drive/drive";
+import { DRIVE_TITLE, localDriveId } from "../drive/drive";
 import {
   NO_FILTERS,
   PAGE_SIZE,
@@ -30,6 +30,7 @@ const SEARCH_DELAY_MS = 80;
 const MEANING_DELAY_MS = 250;
 const PENDING_RETRY_MS = 1200;
 const DRIVE_GROUP = 5;
+const DRIVE_RETRY_MS = 2000;
 
 export type SearchScope = "all" | "workspace" | "drive";
 
@@ -161,22 +162,35 @@ async function driveFound(
 
 function useSearchDrive(active: boolean) {
   const [drive, setDrive] = useState<Notebook | null | undefined>(undefined);
+  const [offered, setOffered] = useState(false);
+  const [failures, setFailures] = useState(0);
 
   useEffect(() => {
     if (!active) return;
     let current = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const open = async () => {
+      const id = await localDriveId();
 
-    existingDrive().then(
-      (found) => current && setDrive(found),
-      () => current && setDrive(null),
-    );
+      if (current) setOffered(id !== null);
+      const found = await existingDrive();
+
+      if (current) setDrive(found);
+    };
+
+    open().catch(() => {
+      if (!current) return;
+      setDrive((known) => known ?? null);
+      retry = setTimeout(() => setFailures((n) => n + 1), DRIVE_RETRY_MS);
+    });
 
     return () => {
       current = false;
+      clearTimeout(retry);
     };
-  }, [active]);
+  }, [active, failures]);
 
-  return drive;
+  return { drive, offered };
 }
 
 function useDriveHits(
@@ -222,8 +236,8 @@ export function useSearch(book: Notebook, active: boolean) {
   const revealed = useCallback(() => setReveal(null), []);
   const { semantic, mode, setMode } = useSearchMode(book, active);
   const [chosenScope, setScope] = useState<SearchScope>("all");
-  const driveBook = useSearchDrive(active);
-  const scope = driveBook ? chosenScope : "all";
+  const { drive: driveBook, offered: driveOffered } = useSearchDrive(active);
+  const scope = driveOffered ? chosenScope : "all";
   const restart = useCallback(() => {
     setQuery("");
     setMode(null);
@@ -261,6 +275,7 @@ export function useSearch(book: Notebook, active: boolean) {
     similar,
     drive,
     driveBook: driveBook ?? null,
+    driveOffered,
     scope,
     setScope,
     hitsFor: complete ? resultKey(query, mode) : "",

@@ -21,6 +21,7 @@ import type { T } from "../locale/locale";
 import type { Reveal } from "../search/reveal";
 import { useAiOn } from "../ai/aiSwitch";
 import { Panel, listKeys } from "../ui/dialog";
+import { LoadingLine } from "../ui/LoadingLine";
 import { PageIcon } from "./tree";
 import { Highlight } from "../search/Highlight";
 import { FileResult } from "../search/FileResult";
@@ -396,7 +397,7 @@ function SearchModes({ search, t }: { search: SearchState; t: T }) {
 }
 
 function SearchScopes({ search, t }: { search: SearchState; t: T }) {
-  if (!search.driveBook) return null;
+  if (!search.driveOffered) return null;
 
   const step = (e: KeyboardEvent<HTMLDivElement>) => {
     const by = SCOPE_STEPS[e.key];
@@ -623,6 +624,9 @@ export function SearchPalette({
             t={t}
             open={actions.openInDrive}
           />
+          {search.scope === "drive" && !search.driveBook && (
+            <LoadingLine t={t} />
+          )}
           <SearchStatus
             search={search}
             empty={found.length === 0 && inDrive.length === 0}

@@ -72,16 +72,15 @@ pub(super) fn choose(drives: &BTreeSet<Uuid>, remote: &BTreeSet<Uuid>) -> DriveS
 }
 
 pub(crate) fn status(app: &AppHandle, vault: &Vault) -> Result<DriveStatus, String> {
-    let roots = vault.access(app, |store| store.roots())?;
+    let (roots, off) = vault.read(app, |store| {
+        Ok((store.roots()?, switch::switched_off(store)?.is_some()))
+    })?;
+
     let drives = roots
         .into_iter()
         .filter(|(_, _, kind)| kind == DRIVE)
         .map(|(id, _, _)| id)
         .collect();
-
-    let off = vault
-        .access(app, |store| switch::switched_off(store))?
-        .is_some();
 
     Ok(DriveStatus {
         off,
