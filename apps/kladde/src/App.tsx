@@ -216,6 +216,12 @@ function ErrorPanel({
   t: T;
   recover: () => void;
 }) {
+  const retry = async () => {
+    session.setError("");
+    await session.book?.flush();
+    if (!session.book || !session.ready) await session.refresh();
+  };
+
   return (
     <Panel t={t} title={t("err")} close={() => session.setError("")}>
       <p role="alert">{session.error}</p>
@@ -230,13 +236,7 @@ function ErrorPanel({
             {t("snapshotRecover")}
           </button>
         )}
-        <button
-          className="primary"
-          onClick={() => {
-            session.setError("");
-            void (session.book?.flush() ?? session.refresh());
-          }}
-        >
+        <button className="primary" onClick={() => void retry()}>
           {t("retry")}
         </button>
       </footer>
