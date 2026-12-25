@@ -4,7 +4,11 @@ import type { T } from "../locale/locale";
 import type { Ask } from "../ui/dialog";
 import { localDate } from "../database/rules";
 import { addView, fields, views } from "../database/fields";
-import { selectRows, summarize } from "../database/selectRows";
+import {
+  selectRows,
+  summarize,
+  usesLinkedTitles,
+} from "../database/selectRows";
 import { MANUAL_ORDER } from "../database/types";
 import { recallOnDevice, rememberOnDevice } from "../platform/deviceMemory";
 import { CARD_STEP } from "./BoardView";
@@ -48,8 +52,10 @@ export function useDatabaseState(props: DatabaseProps) {
     if (!views(db).size)
       addView(db, t(mobile ? "list" : "table"), mobile ? "list" : "table");
   }, [db, t, mobile]);
-  const linked = schema.some((field) => field.type === "relation");
-  const titles = linked ? book.pages.version : 0;
+  const titles =
+    active && usesLinkedTitles(active, panels.query, schema)
+      ? book.pages.version
+      : 0;
   const result = useMemo(
     () =>
       active

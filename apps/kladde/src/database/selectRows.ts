@@ -134,6 +134,13 @@ function foundBy(
   );
 }
 
+export function usesLinkedTitles(view: View, query: string, schema: Field[]) {
+  const sorted = [view.sort, ...(view.thenSort ?? []).map((key) => key.field)];
+  const linked = schema.filter((field) => field.type === "relation");
+
+  return linked.some((field) => !!query || sorted.includes(field.id));
+}
+
 export function selectRows(
   rows: Row[],
   view: View,
