@@ -38,7 +38,7 @@ pub fn excluded_state(account: Uuid, space: Uuid) -> String {
 }
 
 fn spaces_under(vault: &Vault, app: &AppHandle, prefix: &str) -> Result<BTreeSet<Uuid>, String> {
-    let keys = vault.access(app, |store| store.state_keys(prefix))?;
+    let keys = vault.read(app, |store| store.state_keys(prefix))?;
 
     Ok(keys
         .iter()
@@ -72,7 +72,7 @@ pub fn is_excluded(
     account: Uuid,
     space: Uuid,
 ) -> Result<bool, String> {
-    let marker = vault.access(app, |store| store.state(&excluded_state(account, space)))?;
+    let marker = vault.read(app, |store| store.state(&excluded_state(account, space)))?;
 
     Ok(marker.is_some())
 }
@@ -126,14 +126,14 @@ pub fn forget_space(
 
 pub fn stored_access(vault: &Vault, app: &AppHandle) -> Result<Option<Access>, String> {
     vault
-        .access(app, |store| store.state(ACCOUNT))?
+        .read(app, |store| store.state(ACCOUNT))?
         .map(|bytes| Access::from_json(&Zeroizing::new(bytes)).map_err(to_message))
         .transpose()
 }
 
 fn expected_keys(vault: &Vault, app: &AppHandle) -> Result<Option<Expected>, String> {
     vault
-        .access(app, |store| store.state(EXPECTED_KEYS))?
+        .read(app, |store| store.state(EXPECTED_KEYS))?
         .map(|bytes| Expected::from_json(&Zeroizing::new(bytes)).map_err(to_message))
         .transpose()
 }
@@ -183,7 +183,7 @@ pub fn space_access(vault: &Vault, app: &AppHandle, space: Uuid) -> Result<Acces
 
     if access.space != space {
         let raw = vault
-            .access(app, |store| {
+            .read(app, |store| {
                 store.state(&space_state(access.account, space))
             })?
             .ok_or("Workspace not connected")?;

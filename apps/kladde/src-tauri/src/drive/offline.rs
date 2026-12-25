@@ -539,7 +539,7 @@ pub(super) fn usage(store: &Store, disk: &Disk<'_>) -> Result<OfflineUsage, klad
 
 #[tauri::command(async)]
 pub fn drive_pins(app: AppHandle, vault: State<Vault>, space: Uuid) -> Result<Vec<Uuid>, String> {
-    vault.access(&app, |store| store.direct_pins(space))
+    vault.read(&app, |store| store.direct_pins(space))
 }
 
 #[tauri::command(async)]
@@ -609,7 +609,7 @@ pub fn drive_offline_settings(
     app: AppHandle,
     vault: State<Vault>,
 ) -> Result<OfflineSettings, String> {
-    vault.access(&app, |store| settings(store))
+    vault.read(&app, settings)
 }
 
 #[tauri::command(async)]
@@ -658,7 +658,7 @@ pub fn drive_offline_usage(
     let free = free_space(&dir);
 
     vault
-        .access(&app, |store| {
+        .read(&app, |store| {
             usage(store, &disk(store, &dir, &access, free)?)
         })
         .map(Some)

@@ -169,7 +169,7 @@ pub fn read_local(
     id: Uuid,
 ) -> Result<Option<Local>, String> {
     let dir = part_files::folder(app)?;
-    let Some(part) = vault.access(app, |store| store.part_key(space, id))? else {
+    let Some(part) = vault.read(app, |store| store.part_key(space, id))? else {
         return vault.with(app, |store| legacy_asset(store, space, id));
     };
 

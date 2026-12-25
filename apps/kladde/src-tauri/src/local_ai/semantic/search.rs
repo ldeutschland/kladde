@@ -70,12 +70,12 @@ fn similar(
 ) -> Result<Vec<SearchHit>, String> {
     let wanted = engine::embedded(app, &format!("{QUERY_PREFIX}{query}"))?;
     let vault = app.state::<Vault>();
-    let mut vectors = vault.access(app, |store| store.passage_vectors(space, INDEX_KEY, parent))?;
+    let mut vectors = vault.read(app, |store| store.passage_vectors(space, INDEX_KEY, parent))?;
 
     vectors.retain(|passage| !hidden.contains(source_doc(&passage.source)));
     let best = best_passages(&wanted, &vectors);
 
-    vault.access(app, |store| {
+    vault.read(app, |store| {
         best.iter()
             .filter_map(|id| store.found_passage(*id).transpose())
             .collect()

@@ -624,7 +624,7 @@ pub(super) fn listed(mut jobs: Vec<JobView>) -> JobList {
 
 #[tauri::command(async)]
 pub fn transfer_jobs(app: AppHandle, vault: State<Vault>) -> Result<JobList, String> {
-    let (stored, rules) = vault.access(&app, |store| {
+    let (stored, rules) = vault.read(&app, |store| {
         Ok((store.transfer_jobs()?, offline::transfer_rules(store)?))
     })?;
     let network = network::current();

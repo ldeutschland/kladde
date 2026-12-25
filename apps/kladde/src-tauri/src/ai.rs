@@ -37,7 +37,7 @@ pub fn policy_key(space: Uuid) -> String {
 }
 
 pub fn policy(app: &AppHandle, vault: &Vault, space: Uuid) -> Result<Policy, String> {
-    let stored = vault.access(app, |store| store.state(&policy_key(space)))?;
+    let stored = vault.read(app, |store| store.state(&policy_key(space)))?;
 
     match stored {
         None => Ok(Policy::default()),

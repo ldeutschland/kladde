@@ -120,7 +120,7 @@ pub fn remote(app: &AppHandle) -> Result<IcloudRemote, String> {
 }
 
 pub fn uses_icloud(vault: &Vault, app: &AppHandle) -> Result<bool, String> {
-    let marker = vault.access(app, |store| store.state(BACKEND_KEY))?;
+    let marker = vault.read(app, |store| store.state(BACKEND_KEY))?;
 
     Ok(marker.as_deref() == Some(ICLOUD))
 }
