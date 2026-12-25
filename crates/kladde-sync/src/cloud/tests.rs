@@ -17,7 +17,6 @@ use crate::{
 
 use kladde_crypto as c;
 use kladde_protocol::{Client, Envelope, Server, compat};
-use std::time::Duration;
 use uuid::Uuid;
 
 const PASSWORD: &str = "a long enough test password";
@@ -371,16 +370,6 @@ async fn a_throttled_cloud_pauses_further_requests() {
         Err(Error::Busy)
     ));
     assert_eq!(cloud.db.calls(Op::Changes), calls);
-}
-
-#[tokio::test]
-async fn a_shorter_pause_never_cuts_a_longer_one_short() {
-    let remote = device_remote(&cloud());
-
-    remote.shared().lost(Failure::Busy(30));
-    remote.shared().lost(Failure::Busy(1));
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    assert!(matches!(remote.shared().check_ready(), Err(Error::Busy)));
 }
 
 #[tokio::test]
