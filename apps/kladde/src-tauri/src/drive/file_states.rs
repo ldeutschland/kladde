@@ -118,8 +118,9 @@ fn states(
             .iter()
             .filter_map(|shown| {
                 let state = shown_state(store, &dir, space, shown, access.as_ref()).ok()?;
-                let wanted =
-                    !only_new || is_unsent_new_file(store, shown.doc, access.as_ref()).ok()?;
+                let wanted = !only_new
+                    || state == FileState::Waiting
+                        && is_unsent_new_file(store, shown.doc, access.as_ref()).ok()?;
 
                 wanted.then_some((shown.doc, state))
             })
