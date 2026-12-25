@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { Notebook, Page } from "../notebook/notebook";
 import type { T } from "../locale/locale";
 import { aiReady, type Policy } from "../ai/assistant";
@@ -96,6 +97,7 @@ function ThreadItems(props: ChatPaneProps) {
           review: last && !agent.busy ? agent.run : null,
         }}
         actions={actions}
+        follow={chat.follow}
       />
     );
   });
@@ -148,9 +150,11 @@ function ChatComposer(props: ChatPaneProps) {
 export function ChatPane(props: ChatPaneProps) {
   const { t, chat, composer } = props;
 
+  useEffect(chat.scrollToEnd, []);
+
   return (
     <>
-      <div className="aithread" ref={chat.scroller}>
+      <div className="aithread" ref={chat.scroller} {...chat.scrollHandlers}>
         {chat.thread.length === 0 && (
           <AiWelcome
             t={t}

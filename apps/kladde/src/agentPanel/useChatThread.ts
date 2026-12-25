@@ -10,13 +10,14 @@ import {
 } from "./chatStore";
 import { withMemory } from "./memoryMarks";
 import type { Item } from "./types";
+import { useFollowedScroll } from "./useFollowedScroll";
 
 export function useChatThread(book: Notebook, t: T) {
   const [thread, setThread] = useState<Item[]>([]),
     [chat, setChat] = useState<string | null>(null);
   const alive = useRef(true),
-    shownChat = useRef<string | null>(null),
-    scroller = useRef<HTMLDivElement>(null);
+    shownChat = useRef<string | null>(null);
+  const { scroller, scrollHandlers, follow, scrollToEnd } = useFollowedScroll();
 
   shownChat.current = chat;
 
@@ -28,9 +29,8 @@ export function useChatThread(book: Notebook, t: T) {
     };
   }, [book]);
 
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [thread]);
+  useEffect(follow, [thread]);
+  useEffect(scrollToEnd, [thread.length]);
 
   async function show(id: string) {
     const saved = await loadChat(book, id);
@@ -82,6 +82,9 @@ export function useChatThread(book: Notebook, t: T) {
     chat,
     alive,
     scroller,
+    scrollHandlers,
+    follow,
+    scrollToEnd,
     show,
     clear,
     save,

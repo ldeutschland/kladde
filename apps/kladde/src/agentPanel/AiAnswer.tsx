@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   Check,
   Copy,
@@ -20,6 +21,7 @@ import {
   Review,
 } from "./AnswerParts";
 import type { Item } from "./types";
+import { useRevealedText } from "./useRevealedText";
 
 const stepWords: Record<string, Word> = {
   get_context: "stepContext",
@@ -248,53 +250,40 @@ function AnswerSources({
   );
 }
 
-export function AiAnswer({
-  book,
-  item,
-  state,
-  t,
-  actions,
-}: {
+interface AnswerProps {
   book: Notebook;
   item: Item;
   state: AnswerState;
   t: T;
   actions: AnswerActions;
-}) {
-  const { working, review } = state;
+}
+
+function AnswerSteps({ steps, t }: { steps: string[]; t: T }) {
+  return (
+    <ul className="aisteps">
+      {steps.map((step, i) => (
+        <li key={i}>
+          <Check />
+          {stepLabel(step, t)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AnswerDetails({ book, item, state, t, actions }: AnswerProps) {
+  const { review } = state;
 
   return (
-    <div className="aianswer" data-last={state.last || undefined}>
-      {item.steps && item.steps.length > 0 && (
-        <ul className="aisteps">
-          {item.steps.map((step, i) => (
-            <li key={i}>
-              <Check />
-              {stepLabel(step, t)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {item.text && (
-        <Markdown text={item.text} resolve={resolveLink(item, actions)} />
-      )}
+    <>
       <AnswerSources book={book} item={item} t={t} actions={actions} />
-      {working && <p className="thinking">{t("thinking")}</p>}
-      {item.error && (
-        <p role="alert">
-          {item.error}{" "}
-          {state.retriable && (
-            <button onClick={actions.retry}>{t("retry")}</button>
-          )}
-        </p>
-      )}
-      {!working && item.text && (
+      {item.text && (
         <AnswerTools item={item} state={state} t={t} actions={actions} />
       )}
       {item.memory && (
         <MemoryNote mark={item.memory} t={t} open={actions.open} />
       )}
-      {!working && !!item.changes?.length && (
+      {!!item.changes?.length && (
         <AppliedChanges
           item={item}
           book={book}
@@ -313,6 +302,33 @@ export function AiAnswer({
           applied={() => actions.applied(review)}
         />
       )}
+    </>
+  );
+}
+
+export function AiAnswer(props: AnswerProps & { follow: () => void }) {
+  const { item, state, t, actions, follow } = props;
+  const { working } = state;
+  const reveal = useRevealedText(item.text, working);
+  const text = item.error ? item.text : reveal.text;
+  const writing = working || (reveal.revealing && !item.error);
+
+  useEffect(follow, [text, writing]);
+
+  return (
+    <div className="aianswer" data-last={state.last || undefined}>
+      {!!item.steps?.length && <AnswerSteps steps={item.steps} t={t} />}
+      {text && <Markdown text={text} resolve={resolveLink(item, actions)} />}
+      {working && <p className="thinking">{t("thinking")}</p>}
+      {item.error && (
+        <p role="alert">
+          {item.error}{" "}
+          {state.retriable && (
+            <button onClick={actions.retry}>{t("retry")}</button>
+          )}
+        </p>
+      )}
+      {!writing && <AnswerDetails {...props} />}
     </div>
   );
 }
