@@ -44,19 +44,26 @@ function place(sheet: HTMLElement, offset: number, animated: boolean) {
   sheet.style.translate = offset ? `0 ${offset}px` : "";
 }
 
+function putBack(sheet: HTMLElement) {
+  place(sheet, 0, true);
+  setTimeout(() => (sheet.style.transition = ""), SETTLE_MS);
+}
+
 function settle(sheet: HTMLElement, drag: Drag, close: () => void) {
   const offset = drag.lastY - drag.startY;
   const dismiss = offset > DISMISS_DISTANCE || drag.speed > DISMISS_SPEED;
 
   if (dismiss) {
     place(sheet, sheet.offsetHeight + offset, true);
-    setTimeout(close, SETTLE_MS);
+    setTimeout(() => {
+      close();
+      setTimeout(() => sheet.isConnected && putBack(sheet), SETTLE_MS);
+    }, SETTLE_MS);
 
     return;
   }
 
-  place(sheet, 0, true);
-  setTimeout(() => (sheet.style.transition = ""), SETTLE_MS);
+  putBack(sheet);
 }
 
 function follow(e: TouchEvent, sheet: HTMLElement, drag: Drag) {
@@ -97,6 +104,7 @@ export function followSheetDrag(sheet: HTMLElement, close: () => void) {
   sheet.addEventListener("touchcancel", end, { passive: true });
 
   return () => {
+    if (drag?.active) putBack(sheet);
     sheet.removeEventListener("touchstart", start);
     sheet.removeEventListener("touchmove", move);
     sheet.removeEventListener("touchend", end);
