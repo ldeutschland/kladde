@@ -164,7 +164,8 @@ private final class Chrome: NSObject {
     static let shared = Chrome()
     private var notice: ChromeNotice?
     private var state: ChromeState?
-    private var typing = false
+    private var waiting: ChromeState?
+    private var keyboardOpen = false
     private var compact = false
     private var stretchPin: NSLayoutConstraint?
     private var compactPin: NSLayoutConstraint?
@@ -211,9 +212,23 @@ private final class Chrome: NSObject {
         return glass
     }
 
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(becameActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+    }
+
     func apply(_ next: ChromeState, _ notice: ChromeNotice) {
         self.notice = notice
-        guard install() else { return }
+        guard install() else {
+            waiting = next
+            return
+        }
+        waiting = nil
         guard next != state else { return }
         state = next
         refresh()
@@ -873,6 +888,11 @@ private final class Chrome: NSObject {
         ) { _ in finish() }
     }
 
+    private var typing: Bool {
+        guard keyboardOpen, let host else { return false }
+        return host.keyboardLayoutGuide.layoutFrame.height > host.safeAreaInsets.bottom
+    }
+
     private func showBar() {
         let visible = state?.bar == true && !typing
         reveal(bar, barGlass, visible && !selecting)
@@ -921,14 +941,21 @@ private final class Chrome: NSObject {
         action.withCString { notice($0) }
     }
 
-    @objc private func keyboardShown() {
-        typing = true
+    @objc private func keyboardShown(_ message: Notification) {
+        let own = message.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool ?? true
+        guard own else { return }
+        keyboardOpen = true
         showBar()
     }
 
     @objc private func keyboardHidden() {
-        typing = false
+        keyboardOpen = false
         showBar()
+    }
+
+    @objc private func becameActive() {
+        guard let waiting, let notice else { return showBar() }
+        apply(waiting, notice)
     }
 
     @objc private func textSizeChanged() {
