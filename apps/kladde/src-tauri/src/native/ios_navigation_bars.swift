@@ -992,6 +992,7 @@ private final class Chrome: NSObject {
     }
 
     private func openShareWindow(in scene: UIWindowScene) -> UIWindow {
+        host?.endEditing(true)
         let stage = UIWindow(windowScene: scene)
         stage.rootViewController = UIViewController()
         stage.tintColor = Palette.tint
