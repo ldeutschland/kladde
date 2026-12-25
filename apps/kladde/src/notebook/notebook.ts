@@ -247,7 +247,6 @@ export function branchOf(
 
   for (const p of pages.values()) {
     if (!p.parent || p.archived !== root.archived) continue;
-    if (startsCycle(pages, p)) continue;
     const list = children.get(p.parent) ?? [];
 
     list.push(p.id);
@@ -256,13 +255,14 @@ export function branchOf(
 
   const pending = [id],
     seen = new Set<string>();
+  const hangsHere = (child: string) => !startsCycle(pages, pages.get(child)!);
 
   for (let i = 0; i < pending.length; i++) {
     const target = pending[i];
 
     if (seen.has(target)) continue;
     seen.add(target);
-    pending.push(...(children.get(target) ?? []));
+    pending.push(...(children.get(target) ?? []).filter(hangsHere));
   }
 
   return [...seen];
