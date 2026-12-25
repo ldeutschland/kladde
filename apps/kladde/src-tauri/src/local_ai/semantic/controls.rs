@@ -25,7 +25,7 @@ fn setting_key(space: Uuid) -> String {
 
 fn flag(app: &AppHandle, vault: &Vault, key: &str) -> bool {
     vault
-        .access(app, |store| store.state(key))
+        .read(app, |store| store.state(key))
         .ok()
         .flatten()
         .is_some_and(|value| value == ON)
@@ -161,7 +161,7 @@ pub fn semantic_status(
     vault: State<Vault>,
     space: Uuid,
 ) -> Result<SemanticStatus, String> {
-    let progress = vault.access(&app, |store| store.passage_progress(space, INDEX_KEY))?;
+    let progress = vault.read(&app, |store| store.passage_progress(space, INDEX_KEY))?;
     let mut status = SemanticStatus {
         supported: models::search_supported(),
         enabled: enabled(&app, &vault, space),

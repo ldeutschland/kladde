@@ -141,11 +141,24 @@ export function rebuildSemantic(space: string) {
   return command("semantic_rebuild", { space });
 }
 
+interface KnownStatus {
+  space: string;
+  status: SemanticStatus;
+}
+
 export function useSemanticStatus(space: string, active = true) {
-  const [status, setStatus] = useState<SemanticStatus | null>(null);
-  const refresh = useCallback(async () => {
-    setStatus(await semanticStatus(space));
-  }, [space]);
+  const [known, setKnown] = useState<KnownStatus | null>(null);
+  const status = known?.space === space ? known.status : null;
+  const keep = useCallback(
+    (next: SemanticStatus | null) => {
+      if (next) setKnown({ space, status: next });
+    },
+    [space],
+  );
+  const refresh = useCallback(
+    async () => keep(await semanticStatus(space)),
+    [space, keep],
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -153,7 +166,7 @@ export function useSemanticStatus(space: string, active = true) {
     const load = async () => {
       const next = await semanticStatus(space);
 
-      if (alive) setStatus(next);
+      if (alive) keep(next);
     };
 
     void load();
@@ -163,7 +176,7 @@ export function useSemanticStatus(space: string, active = true) {
       alive = false;
       clearInterval(timer);
     };
-  }, [space, active]);
+  }, [space, active, keep]);
 
-  return { status, refresh };
+  return { status, loading: !status && isTauri(), refresh };
 }
